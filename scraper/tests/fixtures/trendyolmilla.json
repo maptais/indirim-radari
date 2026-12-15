@@ -1,0 +1,115 @@
+{
+  "brand": "trendyolmilla",
+  "group": "mango/trendyol",
+  "api_mode": "trendyol_discovery",
+  "description": "TrendyolMilla deterministik fixture (women/unisex/men, çocuk elemesi, gerçek indirim, kritik stok ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "72000000-0000-4000-8000-000000000001",
+      "brand": "trendyolmilla",
+      "external_id": "TYM-W-101",
+      "current_price": "900.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "S", "status": "in_stock", "qty": 8},
+        {"size": "M", "status": "in_stock", "qty": 6}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyolmilla-kadin-x-b101476-g1?pi=1": {
+        "result": {
+          "products": [
+            {
+              "id": "TYM-W-101",
+              "name": "Siyah Boyfriend Fit Yüksek Bel Jean",
+              "gender": {"name": "Kadın"},
+              "categoryName": "Jean",
+              "categoryHierarchy": "Kadın / Giyim / Jean",
+              "url": "/trendyolmilla/siyah-boyfriend-jean-p-tym-w-101",
+              "price": {"discountedPrice": 720.0, "originalPrice": 1099.9},
+              "images": ["/ty123/product/media/images/tym-w-101.jpg"]
+            },
+            {
+              "id": "TYM-KIDS-999",
+              "name": "Trendyol Kids Kız Çocuk Elbise 7-8 Yaş",
+              "gender": {"name": "Kız Çocuk"},
+              "categoryName": "Çocuk Elbise",
+              "url": "/trendyol-kids/kiz-cocuk-elbise-p-tym-kids-999",
+              "price": {"discountedPrice": 399.9}
+            }
+          ]
+        }
+      },
+      "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyolmilla-unisex-x-b101476?pi=1": {
+        "result": {
+          "products": [
+            {
+              "id": "TYM-U-201",
+              "name": "Unisex Oversize Kapüşonlu Sweatshirt",
+              "gender": {"name": "Unisex"},
+              "categoryName": "Sweatshirt",
+              "categoryHierarchy": "Unisex / Sweatshirt",
+              "url": "/trendyolmilla/unisex-oversize-sweatshirt-p-tym-u-201",
+              "price": {"sellingPrice": 549.9, "originalPrice": 799.9},
+              "images": ["https://cdn.dsmcdn.com/ty123/product/media/images/tym-u-201.jpg"]
+            }
+          ]
+        }
+      },
+      "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyolmilla-erkek-x-b101476-g2?pi=1": {
+        "result": {
+          "products": [
+            {
+              "id": "TYM-M-301",
+              "name": "Basic Pamuklu Bisiklet Yaka Tişört",
+              "gender": {"name": "Erkek"},
+              "categoryName": "Tişört",
+              "categoryHierarchy": "Erkek / Tişört",
+              "url": "/trendyolmilla/basic-tisort-p-tym-m-301",
+              "price": {"sellingPrice": 299.9, "originalPrice": 449.9},
+              "images": ["/ty123/product/media/images/tym-m-301.jpg"]
+            }
+          ]
+        }
+      }
+    },
+    "details": {
+      "/discovery-web-productgw-service/api/productDetail/TYM-W-101": {
+        "result": {
+          "id": "TYM-W-101",
+          "price": {"discountedPrice": 720.0, "originalPrice": 1099.9},
+          "allVariants": [
+            {"attributeValue": "TR 36", "inStock": true, "quantity": 10},
+            {"attributeValue": "M (38)", "inStock": true, "quantity": 2},
+            {"attributeValue": "L", "inStock": false, "quantity": 0},
+            {"attributeValue": "2XL", "status": "unknown", "quantity": null}
+          ]
+        }
+      },
+      "/discovery-web-productgw-service/api/productDetail/TYM-U-201": {
+        "result": {
+          "id": "TYM-U-201",
+          "price": {"sellingPrice": 549.9, "originalPrice": 799.9},
+          "allVariants": [
+            {"attributeValue": "S/M", "inStock": true, "quantity": 7},
+            {"attributeValue": "L/XL", "inStock": true, "quantity": 4}
+          ]
+        }
+      },
+      "/discovery-web-productgw-service/api/productDetail/TYM-M-301": {
+        "result": {
+          "id": "TYM-M-301",
+          "price": {"sellingPrice": 299.9, "originalPrice": 449.9},
+          "allVariants": [
+            {"attributeValue": "M", "inStock": true, "quantity": 12},
+            {"attributeValue": "XL", "inStock": false, "quantity": 0}
+          ]
+        }
+      }
+    }
+  }
+}

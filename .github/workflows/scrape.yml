@@ -1,0 +1,113 @@
+# İndirim Radarı — 5 Paralel Grup Tarama ve Bağımlı Web Push Bildirim İş Akışı
+#
+# Zaman Aşımı Hesabı (config/brands.json, marka başı 210 sn yumuşak bütçe):
+#   - En uzun grup: independent_shoes (6 marka × 210 sn = 1260 sn = 21 dk)
+#   - Kurulum, bağımlılık önbelleği ve veritabanı kapanış payı: ~9 dk
+#   - Seçilen iş zaman aşımı: timeout-minutes: 30
+#
+# Cron Sıklığı ve Tespitten Gönderime Hedef Gecikme:
+#   - Zamanlama: her saat 17. dakikada (`17 * * * *`). Saat başı (:00) ve yarım saat (:30)
+#     yoğunluğundan kaçınmak için :17 ofseti seçilmiştir.
+#   - En kötü durumda toplam çalışma süresi 30 dk (scrape) + 10 dk (notify) = 40 dk < 60 dk.
+#   - Tarama içi olay tespiti -> notify gönderimi hedef gecikmesi: tipik 5–25 dk
+#     (matrisin en uzun grubunun tamamlanmasına bağlı; en kötü <= 35 dk).
+#   - Uçtan uca (mağazada indirim çıkışı -> kullanıcı cihazına push) gecikme:
+#     <= 60 dk tarama periyodu + tarama/bildirim süresi + GitHub Actions cron sapması.
+#   - GitHub Actions Cron Sapma Notu: GitHub Actions `schedule` tetikleyicisi yüksek yük
+#     altında genellikle 5–20 dk (nadiren daha fazla) kuyruk gecikmesi/sapması yaşayabilir
+#     ve kesin SLA garantisi sunmaz. Olası çakışmalarda yarım kalan yazım/bildirim kaybını
+#     önlemek için `concurrency.cancel-in-progress: false` uygulanır.
+
+name: İndirim Radarı — Tarama ve Bildirim
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Simülasyon modu (--dry-run: 0 DB yazımı ve 0 push gönderimi)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scrape-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    name: Tara (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group:
+          - inditex
+          - eren
+          - mango/trendyol
+          - independent_clothing
+          - independent_shoes
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Python 3.14 kur
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+
+      - name: Scraper bağımlılıklarını kur
+        run: python -m pip install --disable-pip-version-check -r scraper/requirements.txt
+
+      - name: Marka grubunu tara
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          if [ "${DRY_RUN}" = "true" ]; then
+            python -m scraper.main --section all --group "${{ matrix.group }}" --dry-run
+          else
+            python -m scraper.main --section all --group "${{ matrix.group }}"
+          fi
+
+  notify:
+    name: Web Push Bildirimleri
+    needs: [scrape]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Python 3.14 kur
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+
+      - name: Scraper bağımlılıklarını kur
+        run: python -m pip install --disable-pip-version-check -r scraper/requirements.txt
+
+      - name: Doğrulanmış olaylar için bildirim gönder
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_CLAIMS_SUB: ${{ secrets.VAPID_CLAIMS_SUB }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          if [ "${DRY_RUN}" = "true" ]; then
+            python -m scraper.notifier --dry-run
+          else
+            python -m scraper.notifier
+          fi

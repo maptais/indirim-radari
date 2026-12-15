@@ -1,0 +1,373 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  escapeIlikePattern,
+  normalizeCatalogQuery,
+  sanitizeCatalogProduct,
+} from "./sanitize";
+import {
+  PRODUCT_CARD_COLUMNS,
+  PRODUCT_COUNT_COLUMN,
+  type CatalogOverview,
+  type CatalogPageResult,
+  type CatalogProduct,
+  type CatalogQuery,
+  type CatalogSortOption,
+  type RawProductRow,
+} from "./types";
+
+export interface CatalogPageSlice {
+  rows: RawProductRow[];
+  totalMatched: number;
+}
+
+export interface CatalogRepository {
+  fetchPage(query: CatalogQuery): Promise<CatalogPageSlice>;
+  fetchOverview(): Promise<CatalogOverview>;
+}
+
+/**
+ * Supabase `anon` salt-okunur katalog deposu.
+ * - Yalnızca halka açık `anon` anahtarı kullanılır (RLS: `is_active = true`).
+ * - `select('*')` asla kullanılmaz (`PRODUCT_CARD_COLUMNS` ve `PRODUCT_COUNT_COLUMN`).
+ * - Tüm filtreler ve kararlı sıralama (`.order(..., { ascending: ... })`)
+ *   sayfalama (`.range(from, to)`) öncesinde tüm katalog üzerinde uygulanır.
+ */
+export class SupabaseCatalogRepository implements CatalogRepository {
+  private readonly client: SupabaseClient;
+
+  constructor(supabaseUrl: string, supabaseAnonKey: string) {
+    this.client = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+  }
+
+  async fetchPage(query: CatalogQuery): Promise<CatalogPageSlice> {
+    let builder = this.client
+      .from("products")
+      .select(PRODUCT_CARD_COLUMNS, { count: "exact" })
+      .eq("is_active", true);
+
+    if (query.gender !== "all") {
+      builder = builder.eq("gender", query.gender);
+    }
+
+    if (query.brand !== "") {
+      builder = builder.eq("brand", query.brand);
+    }
+
+    if (query.size !== "") {
+      builder = builder.overlaps("in_stock_sizes", [query.size]);
+    }
+
+    if (query.onlyDiscounted) {
+      builder = builder.gt("discount_rate", 0);
+    }
+
+    if (query.onlyCritical) {
+      builder = builder.eq("has_critical_stock", true);
+    }
+
+    if (query.q !== "") {
+      const escaped = escapeIlikePattern(query.q);
+      builder = builder.ilike("title", `%${escaped}%`);
+    }
+
+    // Kararlı sıralama (her zaman `id ASC` eşitlik bozucusuyla biter)
+    switch (query.sort) {
+      case "newest":
+        builder = builder
+          .order("updated_at", { ascending: false })
+          .order("discount_rate", { ascending: false })
+          .order("id", { ascending: true });
+        break;
+      case "critical_first":
+        builder = builder
+          .order("has_critical_stock", { ascending: false })
+          .order("discount_rate", { ascending: false })
+          .order("updated_at", { ascending: false })
+          .order("id", { ascending: true });
+        break;
+      case "price_asc":
+        builder = builder
+          .order("current_price", { ascending: true })
+          .order("discount_rate", { ascending: false })
+          .order("id", { ascending: true });
+        break;
+      case "price_desc":
+        builder = builder
+          .order("current_price", { ascending: false })
+          .order("discount_rate", { ascending: false })
+          .order("id", { ascending: true });
+        break;
+      case "discount_desc":
+      default:
+        builder = builder
+          .order("discount_rate", { ascending: false })
+          .order("updated_at", { ascending: false })
+          .order("id", { ascending: true });
+        break;
+    }
+
+    // Sayfalama filtreden ve kararlı sıralamadan SONRA uygulanır
+    const from = (query.page - 1) * query.pageSize;
+    const to = from + query.pageSize - 1;
+    const { data, count, error } = await builder.range(from, to);
+
+    if (error) {
+      throw new Error(`CATALOG_QUERY_FAILED:${error.code ?? "UNKNOWN"}`);
+    }
+
+    return {
+      rows: (data ?? []) as unknown as RawProductRow[],
+      totalMatched: count ?? 0,
+    };
+  }
+
+  async fetchOverview(): Promise<CatalogOverview> {
+    // 3 bağımsız sayım sorgusu `Promise.all` ile paralelleştirilir (satır aktarımı yok: head=true)
+    const [totalRes, discountedRes, criticalRes] = await Promise.all([
+      this.client
+        .from("products")
+        .select(PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
+        .eq("is_active", true),
+      this.client
+        .from("products")
+        .select(PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
+        .eq("is_active", true)
+        .gt("discount_rate", 0),
+      this.client
+        .from("products")
+        .select(PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
+        .eq("is_active", true)
+        .eq("has_critical_stock", true),
+    ]);
+
+    if (totalRes.error || discountedRes.error || criticalRes.error) {
+      throw new Error("CATALOG_OVERVIEW_FAILED");
+    }
+
+    return {
+      totalActive: totalRes.count ?? 0,
+      verifiedDiscountCount: discountedRes.count ?? 0,
+      criticalStockCount: criticalRes.count ?? 0,
+    };
+  }
+}
+
+export interface SyntheticProductRecord extends RawProductRow {
+  is_active?: boolean;
+}
+
+function compareRows(
+  a: RawProductRow,
+  b: RawProductRow,
+  sort: CatalogSortOption
+): number {
+  const aDiscount = Number(a.discount_rate) || 0;
+  const bDiscount = Number(b.discount_rate) || 0;
+  const aPrice = Number(a.current_price) || 0;
+  const bPrice = Number(b.current_price) || 0;
+  const aUpdated = Date.parse(a.updated_at) || 0;
+  const bUpdated = Date.parse(b.updated_at) || 0;
+  const aCritical = a.has_critical_stock ? 1 : 0;
+  const bCritical = b.has_critical_stock ? 1 : 0;
+
+  switch (sort) {
+    case "newest": {
+      if (bUpdated !== aUpdated) return bUpdated - aUpdated;
+      if (bDiscount !== aDiscount) return bDiscount - aDiscount;
+      return a.id.localeCompare(b.id, "en");
+    }
+    case "critical_first": {
+      if (bCritical !== aCritical) return bCritical - aCritical;
+      if (bDiscount !== aDiscount) return bDiscount - aDiscount;
+      if (bUpdated !== aUpdated) return bUpdated - aUpdated;
+      return a.id.localeCompare(b.id, "en");
+    }
+    case "price_asc": {
+      if (aPrice !== bPrice) return aPrice - bPrice;
+      if (bDiscount !== aDiscount) return bDiscount - aDiscount;
+      return a.id.localeCompare(b.id, "en");
+    }
+    case "price_desc": {
+      if (bPrice !== aPrice) return bPrice - aPrice;
+      if (bDiscount !== aDiscount) return bDiscount - aDiscount;
+      return a.id.localeCompare(b.id, "en");
+    }
+    case "discount_desc":
+    default: {
+      if (bDiscount !== aDiscount) return bDiscount - aDiscount;
+      if (bUpdated !== aUpdated) return bUpdated - aUpdated;
+      return a.id.localeCompare(b.id, "en");
+    }
+  }
+}
+
+/**
+ * Ağsız deterministik testler (10.000+ ürün ölçeği dahil) için bellek içi depo.
+ * PostgreSQL sorgu sırası ile birebir aynıdır:
+ * 1) `is_active = true` ve tüm kullanıcı filtreleri tüm katalog üzerinde uygulanır
+ * 2) Kararlı çok sütunlu sıralama uygulanır (`id ASC` eşitlik bozucusu dahil)
+ * 3) Sayfalama dilimi (`.slice(from, to)`) en son uygulanır.
+ */
+export class InMemoryCatalogRepository implements CatalogRepository {
+  private readonly rows: readonly SyntheticProductRecord[];
+  public fetchPageCalls = 0;
+  public fetchOverviewCalls = 0;
+
+  constructor(rows: readonly SyntheticProductRecord[]) {
+    this.rows = rows;
+  }
+
+  async fetchPage(query: CatalogQuery): Promise<CatalogPageSlice> {
+    this.fetchPageCalls += 1;
+
+    const normalizedQ = query.q.toLocaleLowerCase("tr-TR");
+    const filtered = this.rows.filter((row) => {
+      if (row.is_active === false) return false;
+      if (query.gender !== "all" && row.gender !== query.gender) return false;
+      if (query.brand !== "" && row.brand !== query.brand) return false;
+      if (query.size !== "") {
+        const sizes = Array.isArray(row.in_stock_sizes)
+          ? row.in_stock_sizes.map((s) => s.trim().toUpperCase())
+          : [];
+        if (!sizes.includes(query.size)) return false;
+      }
+      if (query.onlyDiscounted && !(Number(row.discount_rate) > 0)) {
+        return false;
+      }
+      if (query.onlyCritical && row.has_critical_stock !== true) {
+        return false;
+      }
+      if (normalizedQ !== "") {
+        const titleLower = row.title.toLocaleLowerCase("tr-TR");
+        if (!titleLower.includes(normalizedQ)) return false;
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) => compareRows(a, b, query.sort));
+
+    const from = (query.page - 1) * query.pageSize;
+    const pageRows = filtered.slice(from, from + query.pageSize);
+
+    return {
+      rows: pageRows,
+      totalMatched: filtered.length,
+    };
+  }
+
+  async fetchOverview(): Promise<CatalogOverview> {
+    this.fetchOverviewCalls += 1;
+
+    let totalActive = 0;
+    let verifiedDiscountCount = 0;
+    let criticalStockCount = 0;
+
+    for (const row of this.rows) {
+      if (row.is_active === false) continue;
+      totalActive += 1;
+      if (Number(row.discount_rate) > 0) verifiedDiscountCount += 1;
+      if (row.has_critical_stock === true) criticalStockCount += 1;
+    }
+
+    return {
+      totalActive,
+      verifiedDiscountCount,
+      criticalStockCount,
+    };
+  }
+}
+
+export function createConfigMissingResult(
+  query: CatalogQuery
+): CatalogPageResult {
+  return {
+    ok: false,
+    errorCode: "config_missing",
+    errorMessage:
+      "Katalog bağlantısı henüz yapılandırılmadı. Ortam değişkenleri tanımlandıktan sonra tekrar deneyebilirsiniz.",
+    items: [],
+    totalMatched: 0,
+    page: query.page,
+    pageSize: query.pageSize,
+    totalPages: 0,
+    overview: {
+      totalActive: 0,
+      verifiedDiscountCount: 0,
+      criticalStockCount: 0,
+    },
+    appliedQuery: query,
+  };
+}
+
+export function createFetchFailedResult(
+  query: CatalogQuery
+): CatalogPageResult {
+  return {
+    ok: false,
+    errorCode: "fetch_failed",
+    errorMessage:
+      "Katalog verileri şu anda alınamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+    items: [],
+    totalMatched: 0,
+    page: query.page,
+    pageSize: query.pageSize,
+    totalPages: 0,
+    overview: {
+      totalActive: 0,
+      verifiedDiscountCount: 0,
+      criticalStockCount: 0,
+    },
+    appliedQuery: query,
+  };
+}
+
+/**
+ * Bağımsız sayfa sorgusu ile genel katalog özetini `Promise.all` ile
+ * paralel çalıştırır ve tüm satırları güvenlik/doğrulama katmanından geçirir.
+ */
+export async function executeCatalogQuery(
+  repo: CatalogRepository,
+  rawQuery?: Partial<CatalogQuery> | Record<string, unknown> | URLSearchParams
+): Promise<CatalogPageResult> {
+  const query = normalizeCatalogQuery(rawQuery);
+
+  try {
+    const [pageSlice, overview] = await Promise.all([
+      repo.fetchPage(query),
+      repo.fetchOverview(),
+    ]);
+
+    const items: CatalogProduct[] = [];
+    for (const row of pageSlice.rows) {
+      const sanitized = sanitizeCatalogProduct(row);
+      if (sanitized) {
+        items.push(sanitized);
+      }
+    }
+
+    const totalPages =
+      pageSlice.totalMatched === 0
+        ? 0
+        : Math.ceil(pageSlice.totalMatched / query.pageSize);
+
+    return {
+      ok: true,
+      errorCode: null,
+      errorMessage: null,
+      items,
+      totalMatched: pageSlice.totalMatched,
+      page: query.page,
+      pageSize: query.pageSize,
+      totalPages,
+      overview,
+      appliedQuery: query,
+    };
+  } catch {
+    return createFetchFailedResult(query);
+  }
+}

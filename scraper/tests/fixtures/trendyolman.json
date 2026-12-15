@@ -1,0 +1,113 @@
+{
+  "brand": "trendyolman",
+  "group": "mango/trendyol",
+  "api_mode": "trendyol_discovery",
+  "description": "TrendyolMan deterministik fixture (men/unisex/women, çocuk elemesi, gerçek indirim, kritik stok, denim bel/boy ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "73000000-0000-4000-8000-000000000001",
+      "brand": "trendyolman",
+      "external_id": "TYMAN-M-101",
+      "current_price": "1200.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "32/32", "status": "in_stock", "qty": 9}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyol-man-erkek-x-b104725-g2?pi=1": {
+        "result": {
+          "products": [
+            {
+              "id": "TYMAN-M-101",
+              "name": "Lacivert Slim Fit Esnek Denim Pantolon",
+              "gender": {"name": "Erkek"},
+              "categoryName": "Jean",
+              "categoryHierarchy": "Erkek / Jean",
+              "url": "/trendyol-man/lacivert-slim-jean-p-tyman-m-101",
+              "price": {"discountedPrice": 960.0, "originalPrice": 1399.9},
+              "images": ["/ty124/product/media/images/tyman-m-101.jpg"]
+            },
+            {
+              "id": "TYMAN-KIDS-999",
+              "name": "Erkek Çocuk Polar Eşofman Takımı 8-9 Yaş",
+              "gender": {"name": "Erkek Çocuk"},
+              "categoryName": "Çocuk Eşofman",
+              "url": "/trendyol-kids/erkek-cocuk-esofman-p-tyman-kids-999",
+              "price": {"discountedPrice": 449.9}
+            }
+          ]
+        }
+      },
+      "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyol-man-unisex-x-b104725?pi=1": {
+        "result": {
+          "products": [
+            {
+              "id": "TYMAN-U-201",
+              "name": "Unisex Şişme Yelek",
+              "gender": {"name": "Unisex"},
+              "categoryName": "Yelek",
+              "categoryHierarchy": "Unisex / Dış Giyim",
+              "url": "/trendyol-man/unisex-sisme-yelek-p-tyman-u-201",
+              "price": {"sellingPrice": 899.9, "originalPrice": 1299.9},
+              "images": ["https://cdn.dsmcdn.com/ty124/product/media/images/tyman-u-201.jpg"]
+            }
+          ]
+        }
+      },
+      "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyol-man-kadin-x-b104725-g1?pi=1": {
+        "result": {
+          "products": [
+            {
+              "id": "TYMAN-W-301",
+              "name": "Oversize Ekose Oduncu Gömlek",
+              "gender": {"name": "Kadın"},
+              "categoryName": "Gömlek",
+              "categoryHierarchy": "Kadın / Gömlek",
+              "url": "/trendyol-man/ekose-oduncu-gomlek-p-tyman-w-301",
+              "price": {"sellingPrice": 499.9, "originalPrice": 699.9},
+              "images": ["/ty124/product/media/images/tyman-w-301.jpg"]
+            }
+          ]
+        }
+      }
+    },
+    "details": {
+      "/discovery-web-productgw-service/api/productDetail/TYMAN-M-101": {
+        "result": {
+          "id": "TYMAN-M-101",
+          "price": {"discountedPrice": 960.0, "originalPrice": 1399.9},
+          "allVariants": [
+            {"attributeValue": "W32 L32", "inStock": true, "quantity": 1},
+            {"attributeValue": "34/32", "inStock": true, "quantity": 8},
+            {"attributeValue": "30-32", "inStock": false, "quantity": 0},
+            {"attributeValue": "W36", "status": "unknown", "quantity": null}
+          ]
+        }
+      },
+      "/discovery-web-productgw-service/api/productDetail/TYMAN-U-201": {
+        "result": {
+          "id": "TYMAN-U-201",
+          "price": {"sellingPrice": 899.9, "originalPrice": 1299.9},
+          "allVariants": [
+            {"attributeValue": "M", "inStock": true, "quantity": 6},
+            {"attributeValue": "2XL", "inStock": true, "quantity": 5}
+          ]
+        }
+      },
+      "/discovery-web-productgw-service/api/productDetail/TYMAN-W-301": {
+        "result": {
+          "id": "TYMAN-W-301",
+          "price": {"sellingPrice": 499.9, "originalPrice": 699.9},
+          "allVariants": [
+            {"attributeValue": "S", "inStock": true, "quantity": 10}
+          ]
+        }
+      }
+    }
+  }
+}

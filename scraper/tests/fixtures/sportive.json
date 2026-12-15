@@ -1,0 +1,98 @@
+{
+  "brand": "sportive",
+  "group": "independent_shoes",
+  "api_mode": "sportive_catalog",
+  "description": "Sportive deterministik ayakkabı fixture (EU numara normalizasyonu, men/women/unisex, çocuk elemesi, gerçek indirim ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "91000000-0000-4000-8000-000000000001",
+      "brand": "sportive",
+      "external_id": "SPT-M-101",
+      "current_price": "3500.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "43", "status": "in_stock", "qty": 7}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/api/catalog/erkek-ayakkabi?page=1": {
+        "products": [
+          {
+            "id": "SPT-M-101",
+            "name": "Asics Gel-Kayano Erkek Koşu Ayakkabısı",
+            "gender": "Erkek",
+            "category": "Erkek / Koşu Ayakkabısı",
+            "url": "/asics-gel-kayano-spt-m-101",
+            "price": {"salePrice": 2800.0, "originalPrice": 4199.9},
+            "imageUrl": "https://www.sportive.com.tr/cdn/spt-m-101.jpg"
+          }
+        ]
+      },
+      "/api/catalog/kadin-ayakkabi?page=1": {
+        "products": [
+          {
+            "id": "SPT-W-201",
+            "name": "Skechers D'Lites Kadın Günlük Ayakkabı",
+            "gender": "Kadın",
+            "category": "Kadın / Ayakkabı",
+            "url": "/skechers-dlites-spt-w-201",
+            "price": {"salePrice": 2699.9, "originalPrice": 3299.9},
+            "imageUrl": "https://www.sportive.com.tr/cdn/spt-w-201.jpg"
+          },
+          {
+            "id": "SPT-KIDS-999",
+            "name": "Nike Flex Runner (TD) Bebek Ayakkabısı",
+            "gender": "Bebek",
+            "category": "Bebek / Ayakkabı",
+            "url": "/bebek/nike-flex-runner-td-spt-kids-999",
+            "price": {"salePrice": 1299.9}
+          }
+        ]
+      },
+      "/api/catalog/unisex-ayakkabi?page=1": {
+        "products": [
+          {
+            "id": "SPT-U-301",
+            "name": "Arena Unisex Havuz Terliği",
+            "gender": "Unisex",
+            "category": "Unisex / Terlik",
+            "url": "/arena-unisex-terlik-spt-u-301",
+            "price": {"salePrice": 799.9, "originalPrice": 999.9},
+            "imageUrl": "https://www.sportive.com.tr/cdn/spt-u-301.jpg"
+          }
+        ]
+      }
+    },
+    "details": {
+      "/api/products/SPT-M-101": {
+        "id": "SPT-M-101",
+        "price": {"salePrice": 2800.0, "originalPrice": 4199.9},
+        "variants": [
+          {"sizeLabel": "TR 42", "inStock": true, "stock": 6},
+          {"sizeLabel": "EU 43", "inStock": true, "stock": 1},
+          {"sizeLabel": "44,5", "inStock": false, "stock": 0},
+          {"sizeLabel": "45", "status": "unknown", "stock": null}
+        ]
+      },
+      "/api/products/SPT-W-201": {
+        "id": "SPT-W-201",
+        "price": {"salePrice": 2699.9, "originalPrice": 3299.9},
+        "variants": [
+          {"sizeLabel": "37", "inStock": true, "stock": 8},
+          {"sizeLabel": "38 1/2", "inStock": true, "stock": 5}
+        ]
+      },
+      "/api/products/SPT-U-301": {
+        "id": "SPT-U-301",
+        "price": {"salePrice": 799.9, "originalPrice": 999.9},
+        "variants": [
+          {"sizeLabel": "EU 42-43", "inStock": true, "stock": 10}
+        ]
+      }
+    }
+  }
+}

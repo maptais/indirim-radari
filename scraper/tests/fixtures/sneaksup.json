@@ -1,0 +1,97 @@
+{
+  "brand": "sneaksup",
+  "group": "independent_shoes",
+  "api_mode": "sneaksup_catalog",
+  "description": "SneaksUp deterministik ayakkabı fixture (EU 42 2/3 & 42.5 normalizasyonu, men/women/unisex, çocuk elemesi, gerçek indirim ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "93000000-0000-4000-8000-000000000001",
+      "brand": "sneaksup",
+      "external_id": "SNK-M-101",
+      "current_price": "5000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "42 2/3", "status": "in_stock", "qty": 5}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/api/catalog/erkek-sneaker?page=1": {
+        "products": [
+          {
+            "id": "SNK-M-101",
+            "name": "Adidas Samba OG Erkek Sneaker",
+            "gender": "Erkek",
+            "category": "Erkek / Sneaker",
+            "url": "/adidas-samba-og-snk-m-101",
+            "price": {"salePrice": 4000.0, "originalPrice": 5299.9},
+            "imageUrl": "https://www.sneaksup.com/content/images/snk-m-101.jpg"
+          }
+        ]
+      },
+      "/api/catalog/kadin-sneaker?page=1": {
+        "products": [
+          {
+            "id": "SNK-W-201",
+            "name": "Nike Air Force 1 '07 Kadın Sneaker",
+            "gender": "Kadın",
+            "category": "Kadın / Sneaker",
+            "url": "/nike-air-force-1-07-snk-w-201",
+            "price": {"salePrice": 4499.9, "originalPrice": 5199.9},
+            "imageUrl": "https://www.sneaksup.com/content/images/snk-w-201.jpg"
+          },
+          {
+            "id": "SNK-KIDS-999",
+            "name": "Jordan 1 Mid (GS) Junior Basketbol Ayakkabısı",
+            "gender": "Junior",
+            "category": "Junior / Sneaker",
+            "url": "/junior/jordan-1-mid-gs-snk-kids-999",
+            "price": {"salePrice": 3299.9}
+          }
+        ]
+      },
+      "/api/catalog/unisex-sneaker?page=1": {
+        "products": [
+          {
+            "id": "SNK-U-301",
+            "name": "New Balance 550 Unisex Sneaker",
+            "gender": "Unisex",
+            "category": "Unisex / Sneaker",
+            "url": "/new-balance-550-snk-u-301",
+            "price": {"salePrice": 4199.9, "originalPrice": 4999.9},
+            "imageUrl": "https://www.sneaksup.com/content/images/snk-u-301.jpg"
+          }
+        ]
+      }
+    },
+    "details": {
+      "/api/product/SNK-M-101": {
+        "id": "SNK-M-101",
+        "price": {"salePrice": 4000.0, "originalPrice": 5299.9},
+        "sizeOptions": [
+          {"euSize": "42", "inStock": true, "stock": 6},
+          {"euSize": "EU 42 2/3", "inStock": true, "stock": 2},
+          {"euSize": "43 1/3", "inStock": false, "stock": 0},
+          {"euSize": "44", "status": "unknown", "stock": null}
+        ]
+      },
+      "/api/product/SNK-W-201": {
+        "id": "SNK-W-201",
+        "price": {"salePrice": 4499.9, "originalPrice": 5199.9},
+        "sizeOptions": [
+          {"euSize": "38.5", "inStock": true, "stock": 7}
+        ]
+      },
+      "/api/product/SNK-U-301": {
+        "id": "SNK-U-301",
+        "price": {"salePrice": 4199.9, "originalPrice": 4999.9},
+        "sizeOptions": [
+          {"euSize": "41,5", "inStock": true, "stock": 9}
+        ]
+      }
+    }
+  }
+}

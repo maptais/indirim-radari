@@ -1,0 +1,167 @@
+{
+  "brand": "pullandbear",
+  "group": "inditex",
+  "api_mode": "itxrest",
+  "description": "Pull&Bear TR ITXREST deterministik fixture (men/women/unisex, çocuk kategori/ürün elemesi, indirim ve tüm beden durumları).",
+  "existing_state": [
+    {
+      "id": "20000000-0000-4000-8000-000000000001",
+      "brand": "pullandbear",
+      "external_id": "610001",
+      "current_price": "1250.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "M", "status": "in_stock", "qty": 7}
+      ]
+    }
+  ],
+  "responses": {
+    "categories": {
+      "categories": [
+        {
+          "id": 1030204616,
+          "name": "Kadın",
+          "sectionName": "WOMAN",
+          "subcategories": [
+            {"id": 1030204701, "name": "Denim Ceket", "sectionName": "WOMAN", "subcategories": []}
+          ]
+        },
+        {
+          "id": 1030204617,
+          "name": "Erkek",
+          "sectionName": "MAN",
+          "subcategories": [
+            {"id": 1030204702, "name": "Sweatshirt", "sectionName": "MAN", "subcategories": []}
+          ]
+        },
+        {
+          "id": 1030204618,
+          "name": "Unisex",
+          "sectionName": "UNISEX",
+          "subcategories": [
+            {"id": 1030204703, "name": "Şapka ve Çanta", "sectionName": "UNISEX", "subcategories": []}
+          ]
+        },
+        {
+          "id": 1030204999,
+          "name": "Teen Kids",
+          "sectionName": "KID",
+          "subcategories": [
+            {"id": 1030204998, "name": "Genç Çocuk", "sectionName": "KID", "subcategories": []}
+          ]
+        }
+      ]
+    },
+    "listings": {
+      "1030204701": {
+        "products": [
+          {
+            "id": 610001,
+            "name": "Boyfriend Oversize Denim Ceket",
+            "productUrl": "/tr/boyfriend-oversize-denim-ceket-l0610001",
+            "bundleProductSummaries": [
+              {
+                "name": "Boyfriend Oversize Denim Ceket",
+                "detail": {
+                  "colors": [
+                    {
+                      "image": {"url": "/2/photos/610001.jpg"},
+                      "sizes": [{"name": "M", "price": "100000", "oldPrice": "125000", "availability": "in_stock"}]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": 610999,
+            "name": "Erkek Çocuk Baskılı Tişört 8-9 Yaş",
+            "productUrl": "/tr/kids/erkek-cocuk-tisort-l0610999",
+            "price": 34900
+          }
+        ]
+      },
+      "1030204702": {
+        "productIds": [610002]
+      },
+      "1030204703": {
+        "products": [
+          {
+            "id": 610003,
+            "name": "Unisex Kanvas Tote Çanta",
+            "productUrl": "/tr/unisex-kanvas-tote-l0610003",
+            "price": 45990
+          }
+        ]
+      }
+    },
+    "details": {
+      "610001": {
+        "products": [
+          {
+            "id": 610001,
+            "name": "Boyfriend Oversize Denim Ceket",
+            "bundleProductSummaries": [
+              {
+                "detail": {
+                  "colors": [
+                    {
+                      "sizes": [
+                        {"name": "S", "price": "100000", "oldPrice": "125000", "availability": "in_stock", "stock": 5},
+                        {"name": "M", "price": "100000", "oldPrice": "125000", "availability": "low_on_stock", "stock": 1},
+                        {"name": "L", "price": "100000", "oldPrice": "125000", "availability": "out_of_stock", "stock": 0}
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "610002": {
+        "products": [
+          {
+            "id": 610002,
+            "name": "Ağır Gramaj Kapüşonlu Sweatshirt",
+            "productUrl": "/tr/agir-gramaj-sweatshirt-l0610002",
+            "bundleProductSummaries": [
+              {
+                "detail": {
+                  "colors": [
+                    {
+                      "image": {"url": "/2/photos/610002.jpg"},
+                      "sizes": [
+                        {"name": "M", "price": "99990", "oldPrice": "129990", "availability": "in_stock", "stock": 10},
+                        {"name": "2XL", "price": "99990", "oldPrice": "129990", "availability": null}
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "610003": {
+        "products": [
+          {
+            "id": 610003,
+            "name": "Unisex Kanvas Tote Çanta",
+            "detail": {
+              "colors": [
+                {
+                  "sizes": [
+                    {"name": "Tek Beden", "price": "45990", "availability": "in_stock"}
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

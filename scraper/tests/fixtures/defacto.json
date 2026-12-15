@@ -1,0 +1,116 @@
+{
+  "brand": "defacto",
+  "group": "independent_clothing",
+  "api_mode": "defacto_catalog",
+  "description": "DeFacto TR deterministik fixture (men/women/unisex, çocuk elemesi, gerçek indirim, kritik stok ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "80000000-0000-4000-8000-000000000001",
+      "brand": "defacto",
+      "external_id": "DF-M-101",
+      "current_price": "1000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "L", "status": "in_stock", "qty": 10}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/api/catalog/erkek?page=1": {
+        "Data": {
+          "SearchResponse": {
+            "Documents": [
+              {
+                "ProductId": "DF-M-101",
+                "ProductName": "Regular Fit Su İtici Kapüşonlu Mont",
+                "Gender": "Erkek",
+                "CategoryName": "Erkek / Mont",
+                "ProductSeoName": "/regular-fit-kapusonlu-mont-df-m-101",
+                "ProductPriceInclTax": 750.0,
+                "ProductOldPriceInclTax": 1299.9,
+                "PicturePath": "https://dfcdn.defacto.com.tr/7/df-m-101.jpg"
+              }
+            ]
+          }
+        }
+      },
+      "/api/catalog/kadin?page=1": {
+        "Data": {
+          "SearchResponse": {
+            "Documents": [
+              {
+                "ProductId": "DF-W-201",
+                "ProductName": "Midi Boy Triko Kazak Elbise",
+                "Gender": "Kadın",
+                "CategoryName": "Kadın / Elbise",
+                "ProductSeoName": "/midi-boy-triko-elbise-df-w-201",
+                "ProductPriceInclTax": 599.9,
+                "ProductOldPriceInclTax": 899.9,
+                "PicturePath": "/7/df-w-201.jpg"
+              },
+              {
+                "ProductId": "DF-KIDS-999",
+                "ProductName": "Erkek Çocuk Baskılı Sweatshirt 9-10 Yaş",
+                "Gender": "Erkek Çocuk",
+                "CategoryName": "Çocuk / Sweatshirt",
+                "ProductSeoName": "/cocuk/erkek-cocuk-sweatshirt-df-kids-999",
+                "ProductPriceInclTax": 299.9
+              }
+            ]
+          }
+        }
+      },
+      "/api/catalog/unisex?page=1": {
+        "Data": {
+          "SearchResponse": {
+            "Documents": [
+              {
+                "ProductId": "DF-U-301",
+                "ProductName": "Unisex Oversize Fit Polar Sweatshirt",
+                "Gender": "Unisex",
+                "CategoryName": "Unisex / Sweatshirt",
+                "ProductSeoName": "/unisex-polar-sweatshirt-df-u-301",
+                "ProductPriceInclTax": 449.9,
+                "ProductOldPriceInclTax": 649.9,
+                "PicturePath": "https://dfcdn.defacto.com.tr/7/df-u-301.jpg"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "details": {
+      "/api/product/DF-M-101": {
+        "ProductId": "DF-M-101",
+        "ProductPriceInclTax": 750.0,
+        "ProductOldPriceInclTax": 1299.9,
+        "ProductSizes": [
+          {"SizeName": "M", "IsInStock": true, "Stock": 8},
+          {"SizeName": "L", "IsInStock": true, "Stock": 2},
+          {"SizeName": "3XL", "IsInStock": false, "Stock": 0},
+          {"SizeName": "4XL", "Availability": "unknown", "Stock": null}
+        ]
+      },
+      "/api/product/DF-W-201": {
+        "ProductId": "DF-W-201",
+        "ProductPriceInclTax": 599.9,
+        "ProductOldPriceInclTax": 899.9,
+        "ProductSizes": [
+          {"SizeName": "XS", "IsInStock": true, "Stock": 5},
+          {"SizeName": "S/M", "IsInStock": true, "Stock": 6}
+        ]
+      },
+      "/api/product/DF-U-301": {
+        "ProductId": "DF-U-301",
+        "ProductPriceInclTax": 449.9,
+        "ProductOldPriceInclTax": 649.9,
+        "ProductSizes": [
+          {"SizeName": "Standart", "IsInStock": true, "Stock": 14}
+        ]
+      }
+    }
+  }
+}

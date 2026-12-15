@@ -1,0 +1,330 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  SUBSCRIPTION_AUTH_COLUMNS,
+  SUBSCRIPTION_DELIVERY_COLUMNS,
+  SUBSCRIPTION_PUBLIC_COLUMNS,
+  type AdultGender,
+  type BrandSlug,
+} from "./constants";
+
+export type DeactivatedReason =
+  | "user_unsubscribed"
+  | "http_404"
+  | "http_410"
+  | "manual";
+
+/** İstemciye güvenle dönebilecek abonelik özeti (endpoint, p256dh, auth ve hash HARİÇ). */
+export interface PublicSubscriptionSummary {
+  id: string;
+  genders: AdultGender[];
+  sizes: string[];
+  brands: BrandSlug[];
+  min_discount: number;
+  notify_price_drop: boolean;
+  notify_critical_stock: boolean;
+  is_active: boolean;
+  last_test_push_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubscriptionAuthRecord extends PublicSubscriptionSummary {
+  owner_token_hash: string;
+}
+
+export interface SubscriptionDeliveryRecord {
+  id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  owner_token_hash: string;
+  is_active: boolean;
+  last_test_push_at: string | null;
+}
+
+export interface CreateSubscriptionRowInput {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  owner_token_hash: string;
+  genders: AdultGender[];
+  sizes: string[];
+  brands: BrandSlug[];
+  min_discount: number;
+  notify_price_drop: boolean;
+  notify_critical_stock: boolean;
+}
+
+export interface UpdateSubscriptionPreferencesInput {
+  genders?: AdultGender[];
+  sizes?: string[];
+  brands?: BrandSlug[];
+  min_discount?: number;
+  notify_price_drop?: boolean;
+  notify_critical_stock?: boolean;
+}
+
+export interface ReactivateSubscriptionInput extends UpdateSubscriptionPreferencesInput {
+  p256dh: string;
+  auth: string;
+  owner_token_hash?: string;
+}
+
+export interface PushSubscriptionRepository {
+  findAuthById(id: string): Promise<SubscriptionAuthRecord | null>;
+  findAuthByEndpoint(endpoint: string): Promise<SubscriptionAuthRecord | null>;
+  findAuthByOwnerTokenHash(ownerTokenHash: string): Promise<SubscriptionAuthRecord | null>;
+  findDeliveryById(id: string): Promise<SubscriptionDeliveryRecord | null>;
+  findDeliveryByOwnerTokenHash(ownerTokenHash: string): Promise<SubscriptionDeliveryRecord | null>;
+  insertSubscription(input: CreateSubscriptionRowInput): Promise<PublicSubscriptionSummary>;
+  reactivateSubscription(
+    id: string,
+    input: ReactivateSubscriptionInput
+  ): Promise<PublicSubscriptionSummary>;
+  updatePreferences(
+    id: string,
+    patch: UpdateSubscriptionPreferencesInput
+  ): Promise<PublicSubscriptionSummary | null>;
+  deactivate(id: string, reason: DeactivatedReason): Promise<boolean>;
+  markTestPushSent(id: string, sentAtIso: string): Promise<void>;
+}
+
+export function toPublicSubscriptionSummary(
+  row: SubscriptionAuthRecord | PublicSubscriptionSummary
+): PublicSubscriptionSummary {
+  return {
+    id: row.id,
+    genders: row.genders,
+    sizes: row.sizes,
+    brands: row.brands,
+    min_discount: row.min_discount,
+    notify_price_drop: row.notify_price_drop,
+    notify_critical_stock: row.notify_critical_stock,
+    is_active: row.is_active,
+    last_test_push_at: row.last_test_push_at,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+let cachedServiceClient: SupabaseClient | null = null;
+
+function getSupabaseServiceClient(): SupabaseClient {
+  if (cachedServiceClient) {
+    return cachedServiceClient;
+  }
+  const url = (
+    process.env.SUPABASE_URL ??
+    process.env.NEXT_PUBLIC_SUPABASE_URL ??
+    ""
+  ).trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+
+  if (!url || !serviceRoleKey) {
+    throw new Error(
+      "Sunucu yapılandırması eksik: SUPABASE_URL ve SUPABASE_SERVICE_ROLE_KEY tanımlanmalıdır."
+    );
+  }
+
+  cachedServiceClient = createClient(url, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+  return cachedServiceClient;
+}
+
+export class SupabasePushRepository implements PushSubscriptionRepository {
+  private readonly client: SupabaseClient;
+
+  constructor(client?: SupabaseClient) {
+    this.client = client ?? getSupabaseServiceClient();
+  }
+
+  async findAuthById(id: string): Promise<SubscriptionAuthRecord | null> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .select(SUBSCRIPTION_AUTH_COLUMNS)
+      .eq("id", id)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`DB_READ_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+    return (data as SubscriptionAuthRecord | null) ?? null;
+  }
+
+  async findAuthByEndpoint(endpoint: string): Promise<SubscriptionAuthRecord | null> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .select(SUBSCRIPTION_AUTH_COLUMNS)
+      .eq("endpoint", endpoint)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`DB_READ_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+    return (data as SubscriptionAuthRecord | null) ?? null;
+  }
+
+  async findAuthByOwnerTokenHash(
+    ownerTokenHash: string
+  ): Promise<SubscriptionAuthRecord | null> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .select(SUBSCRIPTION_AUTH_COLUMNS)
+      .eq("owner_token_hash", ownerTokenHash)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`DB_READ_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+    return (data as SubscriptionAuthRecord | null) ?? null;
+  }
+
+  async findDeliveryById(id: string): Promise<SubscriptionDeliveryRecord | null> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .select(SUBSCRIPTION_DELIVERY_COLUMNS)
+      .eq("id", id)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`DB_READ_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+    return (data as SubscriptionDeliveryRecord | null) ?? null;
+  }
+
+  async findDeliveryByOwnerTokenHash(
+    ownerTokenHash: string
+  ): Promise<SubscriptionDeliveryRecord | null> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .select(SUBSCRIPTION_DELIVERY_COLUMNS)
+      .eq("owner_token_hash", ownerTokenHash)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`DB_READ_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+    return (data as SubscriptionDeliveryRecord | null) ?? null;
+  }
+
+  async insertSubscription(
+    input: CreateSubscriptionRowInput
+  ): Promise<PublicSubscriptionSummary> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .insert({
+        endpoint: input.endpoint,
+        p256dh: input.p256dh,
+        auth: input.auth,
+        owner_token_hash: input.owner_token_hash,
+        genders: input.genders,
+        sizes: input.sizes,
+        brands: input.brands,
+        min_discount: input.min_discount,
+        notify_price_drop: input.notify_price_drop,
+        notify_critical_stock: input.notify_critical_stock,
+        is_active: true,
+        deactivated_reason: null,
+      })
+      .select(SUBSCRIPTION_PUBLIC_COLUMNS)
+      .single();
+
+    if (error || !data) {
+      throw new Error(`DB_INSERT_ERROR:${error?.code ?? "UNKNOWN"}`);
+    }
+    return data as PublicSubscriptionSummary;
+  }
+
+  async reactivateSubscription(
+    id: string,
+    input: ReactivateSubscriptionInput
+  ): Promise<PublicSubscriptionSummary> {
+    const updatePayload: Record<string, unknown> = {
+      p256dh: input.p256dh,
+      auth: input.auth,
+      is_active: true,
+      deactivated_reason: null,
+    };
+    if (input.owner_token_hash !== undefined) {
+      updatePayload.owner_token_hash = input.owner_token_hash;
+    }
+    if (input.genders !== undefined) updatePayload.genders = input.genders;
+    if (input.sizes !== undefined) updatePayload.sizes = input.sizes;
+    if (input.brands !== undefined) updatePayload.brands = input.brands;
+    if (input.min_discount !== undefined) {
+      updatePayload.min_discount = input.min_discount;
+    }
+    if (input.notify_price_drop !== undefined) {
+      updatePayload.notify_price_drop = input.notify_price_drop;
+    }
+    if (input.notify_critical_stock !== undefined) {
+      updatePayload.notify_critical_stock = input.notify_critical_stock;
+    }
+
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .update(updatePayload)
+      .eq("id", id)
+      .select(SUBSCRIPTION_PUBLIC_COLUMNS)
+      .single();
+
+    if (error || !data) {
+      throw new Error(`DB_UPDATE_ERROR:${error?.code ?? "UNKNOWN"}`);
+    }
+    return data as PublicSubscriptionSummary;
+  }
+
+  async updatePreferences(
+    id: string,
+    patch: UpdateSubscriptionPreferencesInput
+  ): Promise<PublicSubscriptionSummary | null> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .update(patch)
+      .eq("id", id)
+      .select(SUBSCRIPTION_PUBLIC_COLUMNS)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`DB_UPDATE_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+    return (data as PublicSubscriptionSummary | null) ?? null;
+  }
+
+  async deactivate(id: string, reason: DeactivatedReason): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .update({
+        is_active: false,
+        deactivated_reason: reason,
+      })
+      .eq("id", id)
+      .select("id")
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`DB_UPDATE_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+    return Boolean(data);
+  }
+
+  async markTestPushSent(id: string, sentAtIso: string): Promise<void> {
+    const { error } = await this.client
+      .from("push_subscriptions")
+      .update({ last_test_push_at: sentAtIso })
+      .eq("id", id);
+
+    if (error) {
+      throw new Error(`DB_UPDATE_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+  }
+}

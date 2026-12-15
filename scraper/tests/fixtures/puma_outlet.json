@@ -1,0 +1,98 @@
+{
+  "brand": "puma_outlet",
+  "group": "independent_shoes",
+  "api_mode": "puma_sfcc_outlet",
+  "description": "Puma Outlet TR deterministik ayakkabı fixture (EU half-size normalizasyonu, men/women/unisex, çocuk elemesi, gerçek indirim ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "95000000-0000-4000-8000-000000000001",
+      "brand": "puma_outlet",
+      "external_id": "PMA-M-101",
+      "current_price": "3000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "42.5", "status": "in_stock", "qty": 7}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/api/outlet/erkek-ayakkabi?page=1": {
+        "products": [
+          {
+            "id": "PMA-M-101",
+            "name": "RS-X Efekt Outlet Erkek Sneaker",
+            "gender": "men",
+            "category": "Erkek / Outlet Ayakkabı",
+            "url": "/outlet/rs-x-efekt-pma-m-101.html",
+            "price": {"salePrice": 2400.0, "originalPrice": 3999.0},
+            "imageUrl": "https://images.puma.com/image/upload/pma-m-101.jpg"
+          }
+        ]
+      },
+      "/api/outlet/kadin-ayakkabi?page=1": {
+        "products": [
+          {
+            "id": "PMA-W-201",
+            "name": "Cali Dream Outlet Kadın Ayakkabı",
+            "gender": "women",
+            "category": "Kadın / Outlet Ayakkabı",
+            "url": "/outlet/cali-dream-pma-w-201.html",
+            "price": {"salePrice": 2299.0, "originalPrice": 3499.0},
+            "imageUrl": "https://images.puma.com/image/upload/pma-w-201.jpg"
+          },
+          {
+            "id": "PMA-KIDS-999",
+            "name": "Puma Smash V2 Youth Çocuk Ayakkabı",
+            "gender": "youth",
+            "category": "Çocuk / Outlet",
+            "url": "/kids/puma-smash-youth-pma-kids-999.html",
+            "price": {"salePrice": 1499.0}
+          }
+        ]
+      },
+      "/api/outlet/unisex-ayakkabi?page=1": {
+        "products": [
+          {
+            "id": "PMA-U-301",
+            "name": "Suede Classic XXI Outlet Unisex Sneaker",
+            "gender": "unisex",
+            "category": "Unisex / Outlet Ayakkabı",
+            "url": "/outlet/suede-classic-xxi-pma-u-301.html",
+            "price": {"salePrice": 2199.0, "originalPrice": 3299.0},
+            "imageUrl": "https://images.puma.com/image/upload/pma-u-301.jpg"
+          }
+        ]
+      }
+    },
+    "details": {
+      "/api/products/PMA-M-101/variants": {
+        "id": "PMA-M-101",
+        "price": {"salePrice": 2400.0, "originalPrice": 3999.0},
+        "variants": [
+          {"size": "EU 42", "orderable": true, "ats": 8},
+          {"size": "42 1/2", "orderable": true, "ats": 2},
+          {"size": "43", "orderable": false, "ats": 0},
+          {"size": "44", "status": "unknown", "ats": null}
+        ]
+      },
+      "/api/products/PMA-W-201/variants": {
+        "id": "PMA-W-201",
+        "price": {"salePrice": 2299.0, "originalPrice": 3499.0},
+        "variants": [
+          {"size": "37,5", "orderable": true, "ats": 6},
+          {"size": "38.5", "orderable": true, "ats": 5}
+        ]
+      },
+      "/api/products/PMA-U-301/variants": {
+        "id": "PMA-U-301",
+        "price": {"salePrice": 2199.0, "originalPrice": 3299.0},
+        "variants": [
+          {"size": "EU 40,5", "orderable": true, "ats": 10}
+        ]
+      }
+    }
+  }
+}

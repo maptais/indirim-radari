@@ -1,0 +1,854 @@
+"""Inditex (Grup 1) ortak API istemcisi ve 5 marka adaptörü.
+
+Desteklenen markalar (`config/brands.json` -> `group == "inditex"`):
+- `zara` (Zara — Ajax katalog/detay uç noktaları)
+- `pullandbear` (Pull&Bear — ITXREST v2/v3 katalog/detay uç noktaları)
+- `bershka` (Bershka — ITXREST v2/v3 katalog/detay uç noktaları)
+- `lefties` (Lefties — ITXREST v2/v3 katalog/detay uç noktaları)
+- `massimodutti` (Massimo Dutti — ITXREST v2/v3 katalog/detay uç noktaları)
+
+Güvenlik ve performans garantileri:
+- Tüm HTTP çağrıları yalnızca `self.http` (`SafeHttpClient`) üzerinden, ilgili markanın
+  `config/brands.json` içindeki `allowed_domains` alan adlarına ve `https://` şemasıyla yapılır.
+- Çocuk/bebek/junior kategori dalları kategori ağacı aşamasında elenir; yetişkin kategorisi
+  içine sızabilecek çocuk ürünleri ayrıca `BaseScraper` -> `is_kids_product()` katmanında elenir.
+- Kategori ve detay istekleri `interleave_by_gender()` ile yetişkin cinsiyetler (`men`, `women`,
+  `unisex`) arasında dengeli yürütülür ve 210 sn yumuşak zaman bütçesine uyar.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import re
+from typing import Any
+from urllib.parse import quote, urljoin, urlsplit
+
+from scraper.base import BaseScraper
+from scraper.config import BrandConfig
+from scraper.http_client import SSRFBlockedError
+from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
+from scraper.normalization import (
+    fold_turkish_text,
+    interleave_by_gender,
+    is_kids_product,
+    normalize_gender,
+    normalize_size_stock,
+    parse_price,
+)
+
+_DIGITS_ONLY_RE = re.compile(r"^\d+$")
+_NON_APPAREL_SECTIONS: frozenset[str] = frozenset({
+    "home",
+    "zara home",
+    "beauty",
+    "perfumes",
+    "fragrance",
+    "cosmetics",
+    "giftcard",
+    "gift card",
+    "card",
+})
+_KIDS_SECTION_TOKENS: frozenset[str] = frozenset({
+    "kid",
+    "kids",
+    "child",
+    "children",
+    "cocuk",
+    "cocuklar",
+    "bebek",
+    "baby",
+    "babies",
+    "mini",
+    "zara mini",
+    "boy",
+    "boys",
+    "girl",
+    "girls",
+    "teen",
+    "teens",
+    "junior",
+    "juniors",
+    "newborn",
+    "yenidogan",
+    "infant",
+    "toddler",
+})
+
+_INDITEX_AVAILABILITY_MAP: dict[str, str] = {
+    "in_stock": "in_stock",
+    "instock": "in_stock",
+    "available": "in_stock",
+    "low_on_stock": "critical",
+    "low_stock": "critical",
+    "few_items_left": "critical",
+    "last_units": "critical",
+    "last_items": "critical",
+    "critical": "critical",
+    "out_of_stock": "out_of_stock",
+    "outofstock": "out_of_stock",
+    "back_soon": "out_of_stock",
+    "coming_soon": "out_of_stock",
+    "sold_out": "out_of_stock",
+    "unavailable": "out_of_stock",
+    "unknown": "unknown",
+}
+
+
+@dataclass(frozen=True)
+class InditexBrandSpec:
+    """Her Inditex markası için Türkiye (TR) mağaza ve API yapılandırması."""
+
+    slug: str
+    api_mode: str  # "zara_ajax" | "itxrest"
+    static_host: str
+    locale_prefix: str = "/tr/tr"
+    store_id: str | None = None
+    catalog_id: str | None = None
+    language_id: str = "-43"
+    currency: str = "TRY"
+    price_in_minor_units: bool = True
+
+
+@dataclass(frozen=True)
+class InditexCategoryTarget:
+    """Tarama için seçilmiş yetişkin Inditex kategori hedefi."""
+
+    category_id: str
+    name: str
+    gender: str
+    section_path: str
+
+
+INDITEX_BRAND_SPECS: dict[str, InditexBrandSpec] = {
+    "zara": InditexBrandSpec(
+        slug="zara",
+        api_mode="zara_ajax",
+        static_host="static.zara.net",
+        locale_prefix="/tr/tr",
+    ),
+    "pullandbear": InditexBrandSpec(
+        slug="pullandbear",
+        api_mode="itxrest",
+        static_host="static.pullandbear.net",
+        locale_prefix="/tr",
+        store_id="25009521",
+        catalog_id="20309457",
+        language_id="-43",
+    ),
+    "bershka": InditexBrandSpec(
+        slug="bershka",
+        api_mode="itxrest",
+        static_host="static.bershka.net",
+        locale_prefix="/tr",
+        store_id="45109521",
+        catalog_id="40259537",
+        language_id="-43",
+    ),
+    "lefties": InditexBrandSpec(
+        slug="lefties",
+        api_mode="itxrest",
+        static_host="static.lefties.com",
+        locale_prefix="/tr",
+        store_id="94009042",
+        catalog_id="90009033",
+        language_id="-43",
+    ),
+    "massimodutti": InditexBrandSpec(
+        slug="massimodutti",
+        api_mode="itxrest",
+        static_host="static.massimodutti.net",
+        locale_prefix="/tr",
+        store_id="35009521",
+        catalog_id="30359528",
+        language_id="-43",
+    ),
+}
+
+
+def parse_inditex_price(value: Any, *, minor_units: bool = True) -> Decimal | None:
+    """Inditex fiyatlarını (kuruş tam sayısı veya ondalıklı metin) pozitif `Decimal`'a çevirir."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, Decimal):
+        return parse_price(value)
+    if isinstance(value, int):
+        if value <= 0:
+            return None
+        if minor_units:
+            return (Decimal(value) / Decimal("100")).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        return parse_price(value)
+    if isinstance(value, float):
+        return parse_price(value)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return None
+        if minor_units and _DIGITS_ONLY_RE.fullmatch(stripped):
+            try:
+                raw_int = int(stripped)
+            except ValueError:
+                return None
+            if raw_int <= 0:
+                return None
+            return (Decimal(raw_int) / Decimal("100")).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        try:
+            return parse_price(stripped)
+        except InvalidOperation:
+            return None
+    return None
+
+
+def parse_inditex_size_entry(
+    entry: Mapping[str, Any],
+    *,
+    category_type: str = "clothing",
+    critical_threshold: int = 3,
+) -> SizeStock | None:
+    """Tek bir Inditex beden nesnesini Faz 2 uyumlu `SizeStock` kaydına dönüştürür."""
+    raw_label = (
+        entry.get("name")
+        or entry.get("size")
+        or entry.get("label")
+        or entry.get("description")
+    )
+    if not raw_label or not str(raw_label).strip():
+        return None
+
+    raw_avail = entry.get("availability")
+    if raw_avail is None:
+        raw_avail = entry.get("status")
+    if raw_avail is None:
+        raw_avail = entry.get("state")
+
+    mapped_status: str | None = None
+    if isinstance(raw_avail, str) and raw_avail.strip():
+        key = fold_turkish_text(raw_avail).strip().replace("-", "_").replace(" ", "_")
+        mapped_status = _INDITEX_AVAILABILITY_MAP.get(key)
+    elif isinstance(entry.get("isBuyable"), bool):
+        mapped_status = "in_stock" if entry["isBuyable"] else "out_of_stock"
+
+    raw_qty = entry.get("stock")
+    if raw_qty is None:
+        raw_qty = entry.get("qty")
+    if raw_qty is None:
+        raw_qty = entry.get("quantity")
+    if raw_qty is None:
+        raw_qty = entry.get("units")
+
+    try:
+        return normalize_size_stock(
+            str(raw_label),
+            status=mapped_status,
+            qty=raw_qty,
+            critical_threshold=critical_threshold,
+            category_type=category_type,
+        )
+    except ValueError:
+        return None
+
+
+def _is_skipped_category_node(
+    name: str,
+    *,
+    section_name: str | None = None,
+    key: str | None = None,
+    url: str | None = None,
+) -> bool:
+    """Çocuk/bebek/mini veya giyim-dışı ev/kozmetik dallarını kategori aşamasında eler."""
+    for raw in (name, section_name, key):
+        if not raw:
+            continue
+        folded = fold_turkish_text(str(raw)).strip()
+        if not folded:
+            continue
+        if folded in _KIDS_SECTION_TOKENS or folded in _NON_APPAREL_SECTIONS:
+            return True
+        tokens = {tok for tok in re.split(r"[\s/,_\-|]+", folded) if tok}
+        if tokens & _KIDS_SECTION_TOKENS:
+            return True
+
+    return is_kids_product(
+        name,
+        category=section_name or key,
+        url=url,
+        gender=section_name,
+    )
+
+
+def extract_adult_categories(
+    payload: Any,
+    *,
+    max_per_gender: int = 8,
+) -> list[InditexCategoryTarget]:
+    """Inditex kategori ağacından yalnız yetişkin (`men|women|unisex`) hedefleri çıkarır.
+
+    Çocuk/bebek/junior dalları özyineleme sırasında bütünüyle budanır; kalan yetişkin
+    kategoriler `interleave_by_gender()` ile dengeli sıraya sokulur.
+    """
+    if isinstance(payload, Mapping):
+        roots = payload.get("categories") or payload.get("data") or []
+    elif isinstance(payload, list):
+        roots = payload
+    else:
+        roots = []
+
+    if not isinstance(roots, list):
+        return []
+
+    by_gender: dict[str, list[InditexCategoryTarget]] = {g: [] for g in ADULT_GENDERS}
+    seen_ids: set[str] = set()
+
+    def _walk(
+        nodes: Sequence[Any],
+        inherited_gender: str | None,
+        path_parts: tuple[str, ...],
+    ) -> None:
+        for node in nodes:
+            if not isinstance(node, Mapping):
+                continue
+
+            name = str(node.get("name") or "").strip()
+            section_name = str(node.get("sectionName") or "").strip() or None
+            key = str(node.get("key") or "").strip() or None
+            category_url = str(node.get("categoryUrl") or "").strip() or None
+            if not category_url and isinstance(node.get("seo"), Mapping):
+                seo_kw = node["seo"].get("keyword")
+                if seo_kw:
+                    category_url = f"/{seo_kw}"
+
+            if _is_skipped_category_node(
+                name,
+                section_name=section_name,
+                key=key,
+                url=category_url,
+            ):
+                continue
+
+            resolved_gender = normalize_gender(
+                section_name,
+                category=name or key,
+                url=category_url,
+                default=inherited_gender,
+            )
+            if resolved_gender not in ADULT_GENDERS:
+                resolved_gender = inherited_gender
+
+            next_path = (*path_parts, name) if name else path_parts
+            raw_sub = node.get("subcategories")
+            subcategories = raw_sub if isinstance(raw_sub, list) else []
+
+            if subcategories:
+                _walk(subcategories, resolved_gender, next_path)
+                if not node.get("hasProducts") and not node.get("isProductCategory"):
+                    continue
+
+            raw_id = node.get("redirectCategoryId") or node.get("id")
+            if raw_id is None or resolved_gender not in ADULT_GENDERS:
+                continue
+
+            cat_id = str(raw_id).strip()
+            if not cat_id or cat_id in seen_ids:
+                continue
+
+            bucket = by_gender[resolved_gender]
+            if max_per_gender > 0 and len(bucket) >= max_per_gender:
+                continue
+
+            seen_ids.add(cat_id)
+            bucket.append(
+                InditexCategoryTarget(
+                    category_id=cat_id,
+                    name=name or cat_id,
+                    gender=resolved_gender,
+                    section_path=" / ".join(next_path) if next_path else resolved_gender,
+                )
+            )
+
+    _walk(roots, None, ())
+    return interleave_by_gender(by_gender)
+
+
+class InditexBaseScraper(BaseScraper):
+    """Inditex (Grup 1) markaları için ortak `BaseScraper` tabanı."""
+
+    BRAND_SLUG: str = ""
+
+    def __init__(
+        self,
+        brand_config: BrandConfig,
+        *,
+        spec: InditexBrandSpec | None = None,
+        max_categories_per_gender: int = 8,
+        itx_batch_size: int = 20,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(brand_config, **kwargs)
+        resolved_spec = spec or INDITEX_BRAND_SPECS.get(brand_config.slug)
+        if resolved_spec is None:
+            raise ValueError(f"Inditex marka yapılandırması bulunamadı: {brand_config.slug!r}")
+        self.spec: InditexBrandSpec = resolved_spec
+        self.max_categories_per_gender: int = max(1, int(max_categories_per_gender))
+        self.itx_batch_size: int = max(1, int(itx_batch_size))
+
+        parsed_base = urlsplit(brand_config.base_url)
+        self._origin: str = f"https://{parsed_base.hostname}"
+
+    # --- URL oluşturucular (tümü yalnız brand_config.allowed_domains üzerinde) ---
+
+    def build_categories_url(self) -> str:
+        if self.spec.api_mode == "zara_ajax":
+            return f"{self._origin}{self.spec.locale_prefix}/categories?ajax=true"
+        return (
+            f"{self._origin}/itxrest/2/catalog/store/"
+            f"{self.spec.store_id}/{self.spec.catalog_id}/category"
+            f"?languageId={self.spec.language_id}&typeCatalog=1&appId=1"
+        )
+
+    def build_category_products_url(self, category_id: str) -> str:
+        safe_id = quote(str(category_id).strip(), safe="")
+        if self.spec.api_mode == "zara_ajax":
+            return f"{self._origin}{self.spec.locale_prefix}/category/{safe_id}/products?ajax=true"
+        return (
+            f"{self._origin}/itxrest/3/catalog/store/"
+            f"{self.spec.store_id}/{self.spec.catalog_id}/category/{safe_id}/product"
+            f"?languageId={self.spec.language_id}&showProducts=true&appId=1"
+        )
+
+    def build_product_detail_url(self, external_id: str) -> str:
+        safe_id = quote(str(external_id).strip(), safe="")
+        if self.spec.api_mode == "zara_ajax":
+            return f"{self._origin}{self.spec.locale_prefix}/products-details?productIds={safe_id}&ajax=true"
+        return (
+            f"{self._origin}/itxrest/3/catalog/store/"
+            f"{self.spec.store_id}/{self.spec.catalog_id}/productsArray"
+            f"?languageId={self.spec.language_id}&productIds={safe_id}&appId=1"
+        )
+
+    def build_products_array_url(self, product_ids: Sequence[str]) -> str:
+        joined = ",".join(quote(str(pid).strip(), safe="") for pid in product_ids if str(pid).strip())
+        return (
+            f"{self._origin}/itxrest/3/catalog/store/"
+            f"{self.spec.store_id}/{self.spec.catalog_id}/productsArray"
+            f"?languageId={self.spec.language_id}&productIds={joined}&appId=1"
+        )
+
+    def _safe_allowed_url(self, raw_url: str | None, *, fallback_path: str | None = None) -> str:
+        """Harici/güvensiz URL'leri eler; yalnız markanın `allowed_domains` + `https://` URL'ini döner."""
+        if isinstance(raw_url, str) and raw_url.strip():
+            candidate = raw_url.strip()
+            if candidate.startswith("/"):
+                candidate = urljoin(f"{self._origin}/", candidate)
+            try:
+                return self.http.validate_url(candidate)
+            except SSRFBlockedError:
+                pass
+        if fallback_path:
+            fallback = urljoin(f"{self._origin}/", fallback_path.lstrip("/"))
+            return self.http.validate_url(fallback)
+        return ""
+
+    def _resolve_image_url(self, node: Mapping[str, Any]) -> str | None:
+        """Inditex `xmedia` veya görsel alanlarından yalnız izinli `https://` görsel URL'i çıkarır."""
+        direct = node.get("imageUrl") or node.get("image_url") or node.get("image")
+        if isinstance(direct, str) and direct.strip():
+            url = direct.strip()
+            if url.startswith("/"):
+                url = f"https://{self.spec.static_host}{url}"
+            try:
+                return self.http.validate_url(url)
+            except SSRFBlockedError:
+                return None
+
+        xmedia_sources: list[Any] = []
+        if isinstance(node.get("xmedia"), list):
+            xmedia_sources.extend(node["xmedia"])
+        detail = node.get("detail")
+        if isinstance(detail, Mapping):
+            colors = detail.get("colors")
+            if isinstance(colors, list):
+                for color in colors:
+                    if not isinstance(color, Mapping):
+                        continue
+                    if isinstance(color.get("xmedia"), list):
+                        xmedia_sources.extend(color["xmedia"])
+                    img = color.get("image")
+                    if isinstance(img, Mapping) and img.get("url"):
+                        xmedia_sources.append(img)
+
+        for media in xmedia_sources:
+            if not isinstance(media, Mapping):
+                continue
+            raw = media.get("url")
+            if isinstance(raw, str) and raw.strip():
+                candidate = raw.strip().replace("{width}", "750")
+                if candidate.startswith("/"):
+                    candidate = f"https://{self.spec.static_host}{candidate}"
+                try:
+                    return self.http.validate_url(candidate)
+                except SSRFBlockedError:
+                    continue
+            path = media.get("path")
+            name = media.get("name")
+            if isinstance(path, str) and isinstance(name, str) and path.strip() and name.strip():
+                candidate = f"https://{self.spec.static_host}{path.strip()}/{name.strip()}.jpg"
+                try:
+                    return self.http.validate_url(candidate)
+                except SSRFBlockedError:
+                    continue
+        return None
+
+    def _extract_product_url(self, item: Mapping[str, Any], external_id: str) -> str:
+        raw_url = item.get("productUrl") or item.get("product_url") or item.get("url")
+        if isinstance(raw_url, str) and raw_url.strip():
+            cleaned = raw_url.strip()
+            if not cleaned.startswith(("http://", "https://", "/")):
+                cleaned = f"{self.spec.locale_prefix}/{cleaned.lstrip('/')}"
+            resolved = self._safe_allowed_url(cleaned)
+            if resolved:
+                return resolved
+
+        seo = item.get("seo")
+        if isinstance(seo, Mapping):
+            keyword = str(seo.get("keyword") or "").strip().strip("/")
+            seo_pid = str(seo.get("seoProductId") or external_id).strip()
+            if keyword and seo_pid:
+                path = f"{self.spec.locale_prefix}/{keyword}-p{seo_pid}.html"
+                return self._safe_allowed_url(path)
+
+        return self._safe_allowed_url(f"{self.spec.locale_prefix}/p{external_id}.html")
+
+    def _extract_prices_and_sizes(
+        self,
+        item: Mapping[str, Any],
+    ) -> tuple[Decimal | None, Decimal | None, list[SizeStock]]:
+        """Ürün (veya `bundleProductSummaries`) içinden fiyatlar ve beden stoklarını çıkarır."""
+        minor = self.spec.price_in_minor_units
+        current_price = parse_inditex_price(item.get("price"), minor_units=minor)
+        list_price = parse_inditex_price(
+            item.get("oldPrice") or item.get("compareAtPrice") or item.get("listPrice"),
+            minor_units=minor,
+        )
+
+        raw_size_dicts: list[Mapping[str, Any]] = []
+        size_prices: list[Decimal] = []
+        size_old_prices: list[Decimal] = []
+
+        def _collect_from_product_node(node: Mapping[str, Any]) -> None:
+            nonlocal current_price, list_price
+            if current_price is None:
+                current_price = parse_inditex_price(node.get("price"), minor_units=minor)
+            if list_price is None:
+                list_price = parse_inditex_price(
+                    node.get("oldPrice") or node.get("compareAtPrice") or node.get("listPrice"),
+                    minor_units=minor,
+                )
+
+            if isinstance(node.get("sizes"), list):
+                for sz in node["sizes"]:
+                    if isinstance(sz, Mapping):
+                        raw_size_dicts.append(sz)
+
+            detail = node.get("detail")
+            if isinstance(detail, Mapping):
+                colors = detail.get("colors")
+                if isinstance(colors, list):
+                    for color in colors:
+                        if not isinstance(color, Mapping):
+                            continue
+                        if isinstance(color.get("sizes"), list):
+                            for sz in color["sizes"]:
+                                if isinstance(sz, Mapping):
+                                    raw_size_dicts.append(sz)
+
+        _collect_from_product_node(item)
+        bundles = item.get("bundleProductSummaries")
+        if isinstance(bundles, list):
+            for bundle in bundles:
+                if isinstance(bundle, Mapping):
+                    _collect_from_product_node(bundle)
+
+        parsed_sizes: list[SizeStock] = []
+        for sz in raw_size_dicts:
+            sz_price = parse_inditex_price(sz.get("price"), minor_units=minor)
+            if sz_price is not None:
+                size_prices.append(sz_price)
+            sz_old = parse_inditex_price(
+                sz.get("oldPrice") or sz.get("compareAtPrice"),
+                minor_units=minor,
+            )
+            if sz_old is not None:
+                size_old_prices.append(sz_old)
+
+            parsed = parse_inditex_size_entry(
+                sz,
+                category_type=self.brand_config.category_type,
+                critical_threshold=self.critical_stock_threshold,
+            )
+            if parsed is not None:
+                parsed_sizes.append(parsed)
+
+        if current_price is None and size_prices:
+            current_price = min(size_prices)
+        if list_price is None and size_old_prices:
+            list_price = max(size_old_prices)
+
+        return current_price, list_price, parsed_sizes
+
+    def _build_candidate_from_raw(
+        self,
+        item: Mapping[str, Any],
+        *,
+        category_target: InditexCategoryTarget,
+    ) -> ProductCandidate | None:
+        raw_id = item.get("id") or item.get("productId") or item.get("reference")
+        if raw_id is None:
+            return None
+        external_id = str(raw_id).strip()
+        if not external_id:
+            return None
+
+        title = str(item.get("name") or item.get("title") or "").strip()
+        if not title and isinstance(item.get("bundleProductSummaries"), list):
+            for bundle in item["bundleProductSummaries"]:
+                if isinstance(bundle, Mapping) and bundle.get("name"):
+                    title = str(bundle["name"]).strip()
+                    break
+        if not title:
+            return None
+
+        current_price, list_price, sizes = self._extract_prices_and_sizes(item)
+        product_url = self._extract_product_url(item, external_id)
+        image_url = self._resolve_image_url(item)
+        if image_url is None and isinstance(item.get("bundleProductSummaries"), list):
+            for bundle in item["bundleProductSummaries"]:
+                if isinstance(bundle, Mapping):
+                    image_url = self._resolve_image_url(bundle)
+                    if image_url:
+                        break
+
+        raw_section = item.get("sectionName") or item.get("section")
+        gender = str(raw_section).strip() if raw_section else category_target.gender
+
+        tags: list[str] = []
+        for field_name in ("familyName", "subfamilyName", "kind", "sectionName"):
+            val = item.get(field_name)
+            if isinstance(val, str) and val.strip():
+                tags.append(val.strip())
+        if isinstance(item.get("tags"), list):
+            tags.extend(str(t).strip() for t in item["tags"] if t)
+
+        raw_detail_url = item.get("detailUrl") or item.get("detail_url")
+        if isinstance(raw_detail_url, str) and raw_detail_url.strip():
+            cleaned_detail = raw_detail_url.strip()
+            # Harici veya güvensiz detail_url enjeksiyonunu doğrudan SafeHttpClient doğrulamasına tabi tut.
+            detail_url = (
+                urljoin(f"{self._origin}/", cleaned_detail)
+                if cleaned_detail.startswith("/")
+                else cleaned_detail
+            )
+        else:
+            detail_url = self.build_product_detail_url(external_id)
+
+        return ProductCandidate(
+            brand=self.brand_config.slug,
+            external_id=external_id,
+            title=title,
+            gender=gender,
+            category_type=self.brand_config.category_type,
+            product_url=product_url,
+            image_url=image_url,
+            currency=self.spec.currency,
+            list_price=list_price,
+            current_price=current_price,
+            sizes=sizes,
+            category=category_target.section_path,
+            tags=tags,
+            detail_url=detail_url,
+            metadata={"category_id": category_target.category_id},
+        )
+
+    def _extract_listing_items(
+        self,
+        payload: Any,
+        *,
+        category_target: InditexCategoryTarget,
+    ) -> list[Mapping[str, Any]]:
+        if not isinstance(payload, Mapping):
+            return []
+
+        items: list[Mapping[str, Any]] = []
+        if self.spec.api_mode == "zara_ajax":
+            groups = payload.get("productGroups")
+            if isinstance(groups, list):
+                for grp in groups:
+                    if not isinstance(grp, Mapping):
+                        continue
+                    elements = grp.get("elements")
+                    if not isinstance(elements, list):
+                        continue
+                    for elem in elements:
+                        if not isinstance(elem, Mapping):
+                            continue
+                        comps = elem.get("commercialComponents")
+                        if not isinstance(comps, list):
+                            continue
+                        for comp in comps:
+                            if not isinstance(comp, Mapping):
+                                continue
+                            comp_type = str(comp.get("type") or "Product")
+                            if comp_type not in ("Product", "Bundle"):
+                                continue
+                            items.append(comp)
+            if not items and isinstance(payload.get("products"), list):
+                items.extend(p for p in payload["products"] if isinstance(p, Mapping))
+            return items
+
+        # ITXREST modu
+        raw_products = payload.get("products")
+        if isinstance(raw_products, list):
+            items.extend(p for p in raw_products if isinstance(p, Mapping))
+        elif isinstance(raw_products, Mapping):
+            items.extend(p for p in raw_products.values() if isinstance(p, Mapping))
+
+        if items:
+            return items
+
+        # Yalnız productIds döndüyse productsArray üzerinden yığınla özet çek.
+        raw_ids = payload.get("productIds")
+        if isinstance(raw_ids, list) and raw_ids:
+            str_ids = [str(pid).strip() for pid in raw_ids if str(pid).strip()]
+            for offset in range(0, len(str_ids), self.itx_batch_size):
+                chunk = str_ids[offset : offset + self.itx_batch_size]
+                batch_url = self.build_products_array_url(chunk)
+                batch_data = self.http.get_json(batch_url)
+                if isinstance(batch_data, Mapping) and isinstance(batch_data.get("products"), list):
+                    items.extend(p for p in batch_data["products"] if isinstance(p, Mapping))
+                elif isinstance(batch_data, list):
+                    items.extend(p for p in batch_data if isinstance(p, Mapping))
+
+        return items
+
+    def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
+        """Yetişkin kategorilerini keşfeder ve dengeli sırada ham ürün adayları üretir."""
+        categories_payload = self.http.get_json(self.build_categories_url())
+        targets = extract_adult_categories(
+            categories_payload,
+            max_per_gender=self.max_categories_per_gender,
+        )
+
+        seen_ids: set[str] = set()
+        for target in targets:
+            self.budget.ensure_budget()
+            listing_url = self.build_category_products_url(target.category_id)
+            listing_payload = self.http.get_json(listing_url)
+            raw_items = self._extract_listing_items(listing_payload, category_target=target)
+
+            for raw_item in raw_items:
+                candidate = self._build_candidate_from_raw(raw_item, category_target=target)
+                if candidate is None:
+                    continue
+                if candidate.external_id in seen_ids:
+                    continue
+                seen_ids.add(candidate.external_id)
+                yield candidate
+
+    def _select_detail_node(self, payload: Any, external_id: str) -> Mapping[str, Any] | None:
+        if isinstance(payload, list):
+            for entry in payload:
+                if isinstance(entry, Mapping) and str(entry.get("id", "")).strip() == external_id:
+                    return entry
+            for entry in payload:
+                if isinstance(entry, Mapping):
+                    return entry
+            return None
+
+        if isinstance(payload, Mapping):
+            products = payload.get("products")
+            if isinstance(products, list):
+                return self._select_detail_node(products, external_id)
+            if isinstance(payload.get("product"), Mapping):
+                return payload["product"]
+            return payload
+
+        return None
+
+    def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
+        """Ürün detay API'sinden güncel fiyat ve beden/stok durumlarını zenginleştirir."""
+        detail_url = candidate.detail_url or self.build_product_detail_url(candidate.external_id)
+        # SSRF koruması: SafeHttpClient allowlist/https denetimini istek öncesi yapar.
+        response = self.http.get(detail_url)
+        if response.status_code == 404:
+            return candidate
+        response.raise_for_status()
+        payload = response.json()
+
+        detail_node = self._select_detail_node(payload, candidate.external_id)
+        if detail_node is None:
+            return candidate
+
+        current_price, list_price, sizes = self._extract_prices_and_sizes(detail_node)
+        if current_price is not None:
+            candidate.current_price = current_price
+        if list_price is not None:
+            candidate.list_price = list_price
+        if sizes:
+            candidate.sizes = sizes
+
+        detail_image = self._resolve_image_url(detail_node)
+        if detail_image:
+            candidate.image_url = detail_image
+
+        detail_name = detail_node.get("name") or detail_node.get("title")
+        if isinstance(detail_name, str) and detail_name.strip():
+            candidate.title = detail_name.strip()
+
+        detail_section = detail_node.get("sectionName") or detail_node.get("section")
+        if isinstance(detail_section, str) and detail_section.strip():
+            candidate.tags.append(detail_section.strip())
+
+        return candidate
+
+
+class ZaraScraper(InditexBaseScraper):
+    """Zara (`zara`) adaptörü."""
+
+    BRAND_SLUG = "zara"
+
+
+class PullAndBearScraper(InditexBaseScraper):
+    """Pull&Bear (`pullandbear`) adaptörü."""
+
+    BRAND_SLUG = "pullandbear"
+
+
+class BershkaScraper(InditexBaseScraper):
+    """Bershka (`bershka`) adaptörü."""
+
+    BRAND_SLUG = "bershka"
+
+
+class LeftiesScraper(InditexBaseScraper):
+    """Lefties (`lefties`) adaptörü."""
+
+    BRAND_SLUG = "lefties"
+
+
+class MassimoDuttiScraper(InditexBaseScraper):
+    """Massimo Dutti (`massimodutti`) adaptörü."""
+
+    BRAND_SLUG = "massimodutti"
+
+
+INDITEX_ADAPTERS: dict[str, type[InditexBaseScraper]] = {
+    "zara": ZaraScraper,
+    "pullandbear": PullAndBearScraper,
+    "bershka": BershkaScraper,
+    "lefties": LeftiesScraper,
+    "massimodutti": MassimoDuttiScraper,
+}

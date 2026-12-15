@@ -1,0 +1,104 @@
+{
+  "brand": "barcin",
+  "group": "independent_shoes",
+  "api_mode": "barcin_akinon_json",
+  "description": "Barçın deterministik ayakkabı fixture (EU numara normalizasyonu, men/women/unisex, çocuk elemesi, gerçek indirim ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "90000000-0000-4000-8000-000000000001",
+      "brand": "barcin",
+      "external_id": "BRC-M-101",
+      "current_price": "4000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "42.5", "status": "in_stock", "qty": 6}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/erkek-ayakkabi/?format=json": {
+        "products": [
+          {
+            "pk": "BRC-M-101",
+            "name": "Nike Air Max 90 Erkek Spor Ayakkabı",
+            "gender": "Erkek",
+            "category": "Erkek / Ayakkabı / Sneaker",
+            "absolute_url": "/nike-air-max-90-brc-m-101/",
+            "price": "3.200,00 TL",
+            "retail_price": "4.599,90 TL",
+            "productimage_set": [{"image": "https://www.barcin.com/media/brc-m-101.jpg"}]
+          }
+        ]
+      },
+      "/kadin-ayakkabi/?format=json": {
+        "products": [
+          {
+            "pk": "BRC-W-201",
+            "name": "New Balance 530 Kadın Koşu Ayakkabısı",
+            "gender": "Kadın",
+            "category": "Kadın / Ayakkabı",
+            "absolute_url": "/new-balance-530-brc-w-201/",
+            "price": "3.899,90 TL",
+            "retail_price": "4.499,90 TL",
+            "productimage_set": [{"image": "/media/brc-w-201.jpg"}]
+          },
+          {
+            "pk": "BRC-KIDS-999",
+            "name": "Nike Court Borough (PS) Çocuk Spor Ayakkabı",
+            "gender": "Çocuk",
+            "category": "Çocuk / Ayakkabı",
+            "absolute_url": "/cocuk/nike-court-ps-brc-kids-999/",
+            "price": "1.799,90 TL"
+          }
+        ]
+      },
+      "/unisex-ayakkabi/?format=json": {
+        "products": [
+          {
+            "pk": "BRC-U-301",
+            "name": "Vans Old Skool Unisex Sneaker",
+            "gender": "Unisex",
+            "category": "Unisex / Sneaker",
+            "absolute_url": "/vans-old-skool-brc-u-301/",
+            "price": "2.499,90 TL",
+            "retail_price": "3.099,90 TL",
+            "productimage_set": [{"image": "https://www.barcin.com/media/brc-u-301.jpg"}]
+          }
+        ]
+      }
+    },
+    "details": {
+      "/urun/BRC-M-101/?format=json": {
+        "pk": "BRC-M-101",
+        "price": "3.200,00 TL",
+        "retail_price": "4.599,90 TL",
+        "variants": [
+          {"size": "EU 42", "in_stock": true, "stock": 8},
+          {"size": "42,5", "in_stock": true, "stock": 2},
+          {"size": "43 EU", "in_stock": false, "stock": 0},
+          {"size": "44", "status": "unknown", "stock": null}
+        ]
+      },
+      "/urun/BRC-W-201/?format=json": {
+        "pk": "BRC-W-201",
+        "price": "3.899,90 TL",
+        "retail_price": "4.499,90 TL",
+        "variants": [
+          {"size": "EU 37.5", "in_stock": true, "stock": 5},
+          {"size": "38", "in_stock": true, "stock": 7}
+        ]
+      },
+      "/urun/BRC-U-301/?format=json": {
+        "pk": "BRC-U-301",
+        "price": "2.499,90 TL",
+        "retail_price": "3.099,90 TL",
+        "variants": [
+          {"size": "40½", "in_stock": true, "stock": 9}
+        ]
+      }
+    }
+  }
+}

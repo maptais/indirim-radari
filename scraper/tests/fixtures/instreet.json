@@ -1,0 +1,98 @@
+{
+  "brand": "instreet",
+  "group": "independent_shoes",
+  "api_mode": "instreet_catalog",
+  "description": "In Street deterministik ayakkabı fixture (EU numara normalizasyonu, men/women/unisex, çocuk elemesi, gerçek indirim ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "92000000-0000-4000-8000-000000000001",
+      "brand": "instreet",
+      "external_id": "INS-W-201",
+      "current_price": "2500.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "38", "status": "in_stock", "qty": 6}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/api/v1/catalog/erkek-ayakkabi?page=1": {
+        "items": [
+          {
+            "sku": "INS-M-101",
+            "name": "Reebok Club C 85 Erkek Sneaker",
+            "gender": "Erkek",
+            "category": "Erkek / Sneaker",
+            "url": "/urun/reebok-club-c-85-ins-m-101",
+            "price": {"discountedPrice": 2399.9, "originalPrice": 3199.9},
+            "imageUrl": "https://www.instreet.com.tr/media/ins-m-101.jpg"
+          }
+        ]
+      },
+      "/api/v1/catalog/kadin-ayakkabi?page=1": {
+        "items": [
+          {
+            "sku": "INS-W-201",
+            "name": "Lumberjack Flake Kadın Günlük Sneaker",
+            "gender": "Kadın",
+            "category": "Kadın / Sneaker",
+            "url": "/urun/lumberjack-flake-ins-w-201",
+            "price": {"discountedPrice": 2000.0, "originalPrice": 2799.9},
+            "imageUrl": "https://www.instreet.com.tr/media/ins-w-201.jpg"
+          },
+          {
+            "sku": "INS-KIDS-999",
+            "name": "Kinetix Kız Çocuk Işıklı Spor Ayakkabı",
+            "gender": "Kız Çocuk",
+            "category": "Çocuk / Ayakkabı",
+            "url": "/cocuk/kinetix-isikli-ins-kids-999",
+            "price": {"discountedPrice": 999.9}
+          }
+        ]
+      },
+      "/api/v1/catalog/unisex-ayakkabi?page=1": {
+        "items": [
+          {
+            "sku": "INS-U-301",
+            "name": "Puma Smash V2 Unisex Sneaker",
+            "gender": "Unisex",
+            "category": "Unisex / Sneaker",
+            "url": "/urun/puma-smash-v2-ins-u-301",
+            "price": {"discountedPrice": 1999.9, "originalPrice": 2599.9},
+            "imageUrl": "https://www.instreet.com.tr/media/ins-u-301.jpg"
+          }
+        ]
+      }
+    },
+    "details": {
+      "/api/v1/products/INS-M-101": {
+        "sku": "INS-M-101",
+        "price": {"discountedPrice": 2399.9, "originalPrice": 3199.9},
+        "sizes": [
+          {"numara": "41", "inStock": true, "qty": 7},
+          {"numara": "42,5", "inStock": true, "qty": 5}
+        ]
+      },
+      "/api/v1/products/INS-W-201": {
+        "sku": "INS-W-201",
+        "price": {"discountedPrice": 2000.0, "originalPrice": 2799.9},
+        "sizes": [
+          {"numara": "37", "inStock": true, "qty": 8},
+          {"numara": "38 Numara", "inStock": true, "qty": 2},
+          {"numara": "39", "inStock": false, "qty": 0},
+          {"numara": "40", "status": "unknown", "qty": null}
+        ]
+      },
+      "/api/v1/products/INS-U-301": {
+        "sku": "INS-U-301",
+        "price": {"discountedPrice": 1999.9, "originalPrice": 2599.9},
+        "sizes": [
+          {"numara": "EU 41", "inStock": true, "qty": 9}
+        ]
+      }
+    }
+  }
+}

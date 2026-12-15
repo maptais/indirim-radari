@@ -1,0 +1,155 @@
+{
+  "brand": "lefties",
+  "group": "inditex",
+  "api_mode": "itxrest",
+  "description": "Lefties TR ITXREST deterministik fixture (men/women/unisex, çocuk elemesi, gerçek indirim ve tüm beden durumları).",
+  "existing_state": [
+    {
+      "id": "40000000-0000-4000-8000-000000000001",
+      "brand": "lefties",
+      "external_id": "830001",
+      "current_price": "500.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "M", "status": "in_stock", "qty": 10}
+      ]
+    }
+  ],
+  "responses": {
+    "categories": {
+      "categories": [
+        {
+          "id": 910001,
+          "name": "Kadın",
+          "sectionName": "WOMAN",
+          "subcategories": [
+            {"id": 910101, "name": "Triko", "sectionName": "WOMAN", "subcategories": []}
+          ]
+        },
+        {
+          "id": 910002,
+          "name": "Erkek",
+          "sectionName": "MAN",
+          "subcategories": [
+            {"id": 910102, "name": "Mont", "sectionName": "MAN", "subcategories": []}
+          ]
+        },
+        {
+          "id": 910003,
+          "name": "Unisex",
+          "sectionName": "UNISEX",
+          "subcategories": [
+            {"id": 910103, "name": "Temel Ürünler", "sectionName": "UNISEX", "subcategories": []}
+          ]
+        },
+        {
+          "id": 910999,
+          "name": "Bebek",
+          "sectionName": "BABY",
+          "subcategories": [
+            {"id": 910998, "name": "Yenidoğan 0-12 Ay", "sectionName": "BABY", "subcategories": []}
+          ]
+        }
+      ]
+    },
+    "listings": {
+      "910101": {
+        "products": [
+          {
+            "id": 830001,
+            "name": "Basic Yuvarlak Yaka Triko Kazak",
+            "productUrl": "/tr/basic-yuvarlak-yaka-triko-c0p830001.html",
+            "price": 37500,
+            "oldPrice": 50000
+          }
+        ]
+      },
+      "910102": {
+        "products": [
+          {
+            "id": 830002,
+            "name": "Kapitone Şişme Mont",
+            "productUrl": "/tr/kapitone-sisme-mont-c0p830002.html",
+            "price": 89990,
+            "oldPrice": 119990
+          },
+          {
+            "id": 830999,
+            "name": "Bebek Pelüş Tulum 6-12 Ay",
+            "productUrl": "/tr/bebek-pelus-tulum-c0p830999.html",
+            "price": 29990
+          }
+        ]
+      },
+      "910103": {
+        "products": [
+          {
+            "id": 830003,
+            "name": "Unisex Pamuklu Çorap Paketi",
+            "productUrl": "/tr/unisex-pamuklu-corap-c0p830003.html",
+            "price": 14990
+          }
+        ]
+      }
+    },
+    "details": {
+      "830001": {
+        "products": [
+          {
+            "id": 830001,
+            "name": "Basic Yuvarlak Yaka Triko Kazak",
+            "detail": {
+              "colors": [
+                {
+                  "image": {"url": "/9/photos/830001.jpg"},
+                  "sizes": [
+                    {"name": "S", "price": "37500", "oldPrice": "50000", "availability": "in_stock", "stock": 12},
+                    {"name": "M", "price": "37500", "oldPrice": "50000", "availability": "low_on_stock", "stock": 3},
+                    {"name": "L", "price": "37500", "oldPrice": "50000", "availability": "out_of_stock", "stock": 0}
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "830002": {
+        "products": [
+          {
+            "id": 830002,
+            "name": "Kapitone Şişme Mont",
+            "detail": {
+              "colors": [
+                {
+                  "sizes": [
+                    {"name": "M", "price": "89990", "oldPrice": "119990", "availability": "in_stock", "stock": 4},
+                    {"name": "XL", "price": "89990", "oldPrice": "119990", "availability": "unknown"}
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "830003": {
+        "products": [
+          {
+            "id": 830003,
+            "name": "Unisex Pamuklu Çorap Paketi",
+            "detail": {
+              "colors": [
+                {
+                  "sizes": [
+                    {"name": "STD", "price": "14990", "availability": "in_stock"}
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

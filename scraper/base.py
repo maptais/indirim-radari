@@ -1,0 +1,350 @@
+"""Ortak `BaseScraper` çekirdeği: 210 sn bütçe, çocuk filtresi, dengeli detay sırası ve toplu yazım."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterable
+from datetime import datetime, timezone
+import json
+import re
+import time
+import uuid
+
+import httpx
+
+from scraper.budget import BudgetExhaustedError, SoftBudgetTimer
+from scraper.config import BrandConfig
+from scraper.http_client import SSRFBlockedError, SafeHttpClient, sanitize_url_for_log
+from scraper.models import (
+    ADULT_GENDERS,
+    NormalizedProduct,
+    ProductCandidate,
+    ProductEventRecord,
+    ProductUpsertRecord,
+    ScrapeExecutionResult,
+    ScrapeRunRecord,
+)
+from scraper.normalization import (
+    interleave_by_gender,
+    is_kids_product,
+    normalize_candidate,
+    normalize_gender,
+)
+from scraper.rules import evaluate_product_rules
+from scraper.storage import StorageProtocol
+
+_ERROR_CODE_SANITIZE_RE = re.compile(r"[^A-Z0-9_]+")
+_URL_IN_TEXT_RE = re.compile(r"https?://\S+")
+
+
+def sanitize_error_code(exc: Exception) -> str:
+    """İstisna tipinden `scrape_runs.error_code` (`^[A-Z0-9_]{1,64}$`) üretir."""
+    if isinstance(exc, BudgetExhaustedError):
+        return "SOFT_BUDGET_EXHAUSTED"
+    if isinstance(exc, SSRFBlockedError):
+        return "SSRF_BLOCKED"
+    if isinstance(exc, httpx.TimeoutException):
+        return "HTTP_TIMEOUT"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP_{exc.response.status_code}"
+    if isinstance(exc, httpx.TransportError):
+        return "HTTP_TRANSPORT_ERROR"
+    if isinstance(exc, json.JSONDecodeError):
+        return "JSON_DECODE_ERROR"
+
+    raw = re.sub(r"(?<!^)(?=[A-Z])", "_", type(exc).__name__).upper()
+    cleaned = _ERROR_CODE_SANITIZE_RE.sub("_", raw).strip("_")
+    return (cleaned or "SCRAPE_ERROR")[:64]
+
+
+def sanitize_error_detail(exc: Exception) -> str:
+    """Hata detayından olası sorgu dizgelerini/belirteçleri temizler (yalnız iç kullanım)."""
+    raw = str(exc).strip()
+    if not raw:
+        return type(exc).__name__
+    redacted = _URL_IN_TEXT_RE.sub(lambda m: sanitize_url_for_log(m.group(0)), raw)
+    return redacted[:500]
+
+
+class BaseScraper(ABC):
+    """Tüm marka adaptörlerinin miras aldığı çekirdek tarayıcı sınıfı.
+
+    Sorumlulukları:
+    1. Marka başında 210 sn (`brand_config.soft_budget_seconds`) yumuşak bütçe sayacını başlatır.
+    2. Yalnızca `brand_config.allowed_domains` ve `https://` izinli `SafeHttpClient` sağlar.
+    3. Çocuk/bebek/junior ürünlerini `is_kids_product()` ile %100 eler ve yetişkin
+       (`men|women|unisex`) normalizasyonu yapar.
+    4. Detay isteklerini `interleave_by_gender()` ile cinsiyetler arasında dengeler.
+    5. Bütçe dolduğunda yeni istek/retry başlatmadan eldeki ürünleri kaydedip `partial` döner.
+    6. Gerçek indirim / ilk kritik stok olaylarını üretip toplu Supabase upsert + `scrape_runs`
+       kaydı yapar.
+    """
+
+    def __init__(
+        self,
+        brand_config: BrandConfig,
+        *,
+        http_client: SafeHttpClient | None = None,
+        budget: SoftBudgetTimer | None = None,
+        clock: Callable[[], float] | None = None,
+        now_provider: Callable[[], datetime] | None = None,
+        safety_margin_seconds: float = 0.0,
+        detail_request_limit: int | None = None,
+        critical_stock_threshold: int = 3,
+    ) -> None:
+        self.brand_config: BrandConfig = brand_config
+        self._clock: Callable[[], float] = clock or time.monotonic
+        self._now_provider: Callable[[], datetime] = now_provider or (
+            lambda: datetime.now(timezone.utc)
+        )
+        self.detail_request_limit: int | None = detail_request_limit
+        self.critical_stock_threshold: int = max(1, int(critical_stock_threshold))
+
+        self.budget: SoftBudgetTimer = budget or SoftBudgetTimer(
+            soft_budget_seconds=float(brand_config.soft_budget_seconds),
+            safety_margin_seconds=safety_margin_seconds,
+            clock=self._clock,
+        )
+
+        if http_client is not None:
+            self.http: SafeHttpClient = http_client
+            if self.http.budget is None:
+                self.http.budget = self.budget
+            self._owns_http: bool = False
+        else:
+            self.http = SafeHttpClient(
+                allowed_domains=brand_config.allowed_domains,
+                budget=self.budget,
+            )
+            self._owns_http = True
+
+    def close(self) -> None:
+        if self._owns_http:
+            self.http.close()
+
+    @abstractmethod
+    def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
+        """Yetişkin kategorilerinden ham ürün adaylarını döndürür (generator desteklenir)."""
+
+    def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
+        """Opsiyonel detay isteği kancası; alt sınıflar beden/stok detayı için ezer."""
+        return candidate
+
+    def _prepare_adult_candidates(
+        self,
+        raw_candidates: Iterable[ProductCandidate],
+    ) -> tuple[list[ProductCandidate], int, bool]:
+        """Liste adaylarını toplar, çocuk ürünlerini eler; bütçe dolarsa kısmi listeyi korur."""
+        adult_candidates: list[ProductCandidate] = []
+        skipped_kids = 0
+        budget_exhausted = False
+
+        try:
+            for candidate in raw_candidates:
+                if is_kids_product(
+                    candidate.title,
+                    category=candidate.category,
+                    url=candidate.product_url or candidate.detail_url,
+                    gender=candidate.gender,
+                    tags=candidate.tags,
+                    sizes=candidate.sizes,
+                ):
+                    skipped_kids += 1
+                    continue
+
+                resolved_gender = normalize_gender(
+                    candidate.gender,
+                    category=candidate.category,
+                    url=candidate.product_url or candidate.detail_url,
+                )
+                if resolved_gender not in ADULT_GENDERS:
+                    skipped_kids += 1
+                    continue
+
+                candidate.gender = resolved_gender
+                if not candidate.brand:
+                    candidate.brand = self.brand_config.slug
+                adult_candidates.append(candidate)
+        except BudgetExhaustedError:
+            budget_exhausted = True
+            self.budget.mark_exhausted()
+
+        return adult_candidates, skipped_kids, budget_exhausted
+
+    def run(
+        self,
+        storage: StorageProtocol,
+        *,
+        section: str = "all",
+        run_id: str | None = None,
+    ) -> ScrapeExecutionResult:
+        """Tek bir markanın uçtan uca tarama, normalizasyon, kural ve kayıt akışını yürütür."""
+        if section != "all":
+            raise ValueError(f"Desteklenmeyen --section değeri: {section!r} (beklenen: 'all')")
+
+        effective_run_id = run_id or str(uuid.uuid4())
+        started_at = self._now_provider()
+        self.budget.start()
+
+        skipped_kids = 0
+        budget_exhausted = False
+        detail_order_genders: list[str] = []
+        normalized_products: list[NormalizedProduct] = []
+        seen_external_ids: set[str] = set()
+        upserts: list[ProductUpsertRecord] = []
+        emitted_events: list[ProductEventRecord] = []
+        deactivated_count = 0
+        status = "complete"
+        error_code: str | None = None
+        error_detail: str | None = None
+
+        def _persist_verified_products() -> None:
+            nonlocal emitted_events
+            if not normalized_products or upserts:
+                return
+            observed_at = self._now_provider()
+            existing_map = storage.fetch_existing_products(
+                self.brand_config.slug,
+                [p.external_id for p in normalized_products],
+            )
+            for product in normalized_products:
+                eval_result = evaluate_product_rules(
+                    product,
+                    existing_map.get(product.external_id),
+                    run_id=effective_run_id,
+                    observed_at=observed_at,
+                )
+                upserts.append(eval_result.upsert)
+                emitted_events.extend(eval_result.events)
+
+            id_map = storage.upsert_products(upserts)
+
+            resolved_events: list[ProductEventRecord] = []
+            for ev in emitted_events:
+                prod_id = ev.product_id or id_map.get(ev.external_id)
+                if prod_id:
+                    resolved_events.append(ev.with_product_id(prod_id))
+            emitted_events = resolved_events
+
+            if emitted_events:
+                storage.insert_product_events(emitted_events)
+
+        try:
+            # 1. Liste aşaması (bütçe eşiği dolarsa o ana kadar üretilen adaylar korunur)
+            if not self.budget.can_start_request():
+                budget_exhausted = True
+                adult_candidates: list[ProductCandidate] = []
+            else:
+                raw_iter = self.fetch_listing_candidates(section=section)
+                adult_candidates, skipped_kids, listing_budget_hit = (
+                    self._prepare_adult_candidates(raw_iter)
+                )
+                if listing_budget_hit:
+                    budget_exhausted = True
+
+            # 2. Cinsiyetler arası dengeli detay sırası (`interleave_by_gender`)
+            interleaved = interleave_by_gender(
+                adult_candidates,
+                limit=self.detail_request_limit,
+            )
+
+            # 3. Detay zenginleştirme ve normalizasyon (bütçe kontrolü her istekten önce)
+            for candidate in interleaved:
+                if budget_exhausted or not self.budget.can_start_request():
+                    budget_exhausted = True
+                    break
+
+                try:
+                    enriched = self.enrich_product_detail(candidate)
+                except BudgetExhaustedError:
+                    budget_exhausted = True
+                    self.budget.mark_exhausted()
+                    break
+
+                detail_order_genders.append(candidate.gender or "")
+
+                # Detay yanıtından çocuk sinyali gelirse tekrar doğrula.
+                if is_kids_product(
+                    enriched.title,
+                    category=enriched.category,
+                    url=enriched.product_url or enriched.detail_url,
+                    gender=enriched.gender,
+                    tags=enriched.tags,
+                    sizes=enriched.sizes,
+                ):
+                    skipped_kids += 1
+                    continue
+
+                normalized = normalize_candidate(
+                    enriched,
+                    default_category_type=self.brand_config.category_type,
+                    critical_threshold=self.critical_stock_threshold,
+                )
+                if normalized is None:
+                    continue
+
+                if normalized.external_id in seen_external_ids:
+                    continue
+                seen_external_ids.add(normalized.external_id)
+                normalized_products.append(normalized)
+
+            # 4. Kural motoru + toplu Supabase yazımı (partial durumda da toplanan veri kaydedilir)
+            _persist_verified_products()
+
+            # 5. Güvenli pasifleştirme: YALNIZCA status == 'complete' (bütçe dolmamış & hatasız)
+            if budget_exhausted:
+                status = "partial"
+                error_code = "SOFT_BUDGET_EXHAUSTED"
+                deactivated_count = 0
+            else:
+                status = "complete"
+                deactivated_count = storage.deactivate_unseen_products(
+                    self.brand_config.slug,
+                    effective_run_id,
+                    tuple(seen_external_ids),
+                )
+
+        except Exception as exc:
+            status = "failed"
+            deactivated_count = 0
+            error_code = sanitize_error_code(exc)
+            error_detail = sanitize_error_detail(exc)
+            # Hata öncesinde doğrulanmış ürünler varsa onları koruyarak yaz;
+            # görülmeyen mevcut aktif ürünleri ASLA pasifleştirme.
+            if normalized_products and not upserts:
+                try:
+                    _persist_verified_products()
+                except Exception:
+                    pass
+
+        finished_at = self._now_provider()
+        if finished_at < started_at:
+            finished_at = started_at
+        duration_ms = max(0, int(round(self.budget.elapsed() * 1000)))
+
+        run_record = ScrapeRunRecord(
+            run_id=effective_run_id,
+            group_name=self.brand_config.group,
+            brand=self.brand_config.slug,
+            status=status,
+            started_at=started_at,
+            finished_at=finished_at,
+            duration_ms=duration_ms,
+            scraped_count=len(normalized_products),
+            upserted_count=len(upserts),
+            deactivated_count=deactivated_count,
+            events_created_count=len(emitted_events),
+            skipped_kids_count=skipped_kids,
+            budget_exhausted=budget_exhausted,
+            error_code=error_code,
+            error_detail=error_detail,
+        )
+        storage.record_scrape_run(run_record)
+
+        return ScrapeExecutionResult(
+            run=run_record,
+            upserts=tuple(upserts),
+            events=tuple(emitted_events),
+            detail_order_genders=tuple(detail_order_genders),
+            dry_run=storage.is_dry_run,
+        )

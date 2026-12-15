@@ -1,0 +1,98 @@
+{
+  "brand": "mavi",
+  "group": "independent_clothing",
+  "api_mode": "mavi_commerce",
+  "description": "Mavi TR deterministik fixture (denim bel/boy normalizasyonu, men/women/unisex, çocuk elemesi, gerçek indirim ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "82000000-0000-4000-8000-000000000001",
+      "brand": "mavi",
+      "external_id": "MV-M-101",
+      "current_price": "1600.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "32/32", "status": "in_stock", "qty": 7}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/api/v1/products/search?gender=erkek&page=1": {
+        "results": [
+          {
+            "code": "MV-M-101",
+            "name": "Jake Mavi Black Slim Fit Jean Pantolon",
+            "gender": "Erkek",
+            "categoryName": "Erkek / Jean",
+            "url": "/jake-mavi-black-jean/p/mv-m-101",
+            "price": {"discountedValue": 1280.0, "originalValue": 1799.9},
+            "imageUrl": "https://sky-static.mavi.com/medias/mv-m-101.jpg"
+          }
+        ]
+      },
+      "/api/v1/products/search?gender=kadin&page=1": {
+        "results": [
+          {
+            "code": "MV-W-201",
+            "name": "Cindy Boyfriend Yüksek Bel Denim Pantolon",
+            "gender": "Kadın",
+            "categoryName": "Kadın / Jean",
+            "url": "/cindy-boyfriend-jean/p/mv-w-201",
+            "price": {"value": 1199.9, "originalValue": 1599.9},
+            "imageUrl": "/medias/mv-w-201.jpg"
+          },
+          {
+            "code": "MV-KIDS-999",
+            "name": "Kız Çocuk Logo Baskılı Tişört 10-11 Yaş",
+            "gender": "Kız Çocuk",
+            "categoryName": "Çocuk / Tişört",
+            "url": "/cocuk/kiz-cocuk-tisort/p/mv-kids-999",
+            "price": {"value": 349.9}
+          }
+        ]
+      },
+      "/api/v1/products/search?gender=unisex&page=1": {
+        "results": [
+          {
+            "code": "MV-U-301",
+            "name": "Mavi Logo Baskılı Unisex Bez Çanta",
+            "gender": "Unisex",
+            "categoryName": "Unisex / Aksesuar",
+            "url": "/mavi-unisex-bez-canta/p/mv-u-301",
+            "price": {"value": 299.9, "originalValue": 399.9},
+            "imageUrl": "https://sky-static.mavi.com/medias/mv-u-301.jpg"
+          }
+        ]
+      }
+    },
+    "details": {
+      "/api/v1/products/MV-M-101": {
+        "code": "MV-M-101",
+        "price": {"discountedValue": 1280.0, "originalValue": 1799.9},
+        "variants": [
+          {"size": "W32 L32", "inStock": true, "stock": 2},
+          {"size": "34/32", "inStock": true, "stock": 9},
+          {"size": "30-32", "inStock": false, "stock": 0},
+          {"size": "W36", "status": "unknown", "stock": null}
+        ]
+      },
+      "/api/v1/products/MV-W-201": {
+        "code": "MV-W-201",
+        "price": {"value": 1199.9, "originalValue": 1599.9},
+        "variants": [
+          {"size": "W26/L30", "inStock": true, "stock": 6},
+          {"size": "W28 L30", "inStock": true, "stock": 5}
+        ]
+      },
+      "/api/v1/products/MV-U-301": {
+        "code": "MV-U-301",
+        "price": {"value": 299.9, "originalValue": 399.9},
+        "variants": [
+          {"size": "STD", "inStock": true, "stock": 15}
+        ]
+      }
+    }
+  }
+}

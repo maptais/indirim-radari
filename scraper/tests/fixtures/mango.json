@@ -1,0 +1,117 @@
+{
+  "brand": "mango",
+  "group": "mango/trendyol",
+  "api_mode": "mango_services",
+  "description": "Mango TR deterministik fixture (men/women/unisex, çocuk elemesi, gerçek indirim, kritik stok, 4 Faz 2 beden durumu ve giyim normalizasyonu).",
+  "existing_state": [
+    {
+      "id": "70000000-0000-4000-8000-000000000001",
+      "brand": "mango",
+      "external_id": "MNG-M-101",
+      "current_price": "2000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "M", "status": "in_stock", "qty": 6},
+        {"size": "XXL", "status": "in_stock", "qty": 5}
+      ]
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000002",
+      "brand": "mango",
+      "external_id": "MNG-W-201",
+      "current_price": "1599.90",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "38", "status": "in_stock", "qty": 7}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/services/catalog/v1/tr/men": {
+        "garments": [
+          {
+            "garmentId": "MNG-M-101",
+            "name": "Slim Fit Yün Karışımlı Blazer Ceket",
+            "gender": "Erkek",
+            "category": "Erkek / Ceket",
+            "url": "/tr/erkek/ceket-blazer/slim-fit-yun-blazer_mng-m-101.html",
+            "price": {"salePrice": 1600.0, "crossedOutPrice": 2499.9},
+            "images": [{"url": "https://st.mngbcn.com/rcs/pics/static/T7/fotos/mng-m-101.jpg"}]
+          }
+        ]
+      },
+      "/services/catalog/v1/tr/women": {
+        "garments": [
+          {
+            "garmentId": "MNG-W-201",
+            "name": "Uzun Boy Kuşaklı Trençkot",
+            "gender": "Kadın",
+            "category": "Kadın / Trençkot",
+            "url": "/tr/kadin/trenckot/uzun-boy-kusakli-trenckot_mng-w-201.html",
+            "price": {"salePrice": 1599.9, "crossedOutPrice": 2299.9},
+            "images": [{"url": "/rcs/pics/static/T7/fotos/mng-w-201.jpg"}]
+          },
+          {
+            "garmentId": "MNG-KIDS-999",
+            "name": "Mango Kids Kız Çocuk Triko Hırka",
+            "gender": "kids",
+            "category": "Çocuk / Kız Çocuk",
+            "url": "/tr/kids/kiz-cocuk-hirka_mng-kids-999.html",
+            "price": {"salePrice": 599.9}
+          }
+        ]
+      },
+      "/services/catalog/v1/tr/unisex": {
+        "garments": [
+          {
+            "garmentId": "MNG-U-301",
+            "name": "Bebek Mavisi Unisex Yün Atkı",
+            "gender": "Unisex",
+            "category": "Unisex / Aksesuar",
+            "url": "/tr/unisex/atki/bebek-mavisi-yun-atki_mng-u-301.html",
+            "price": {"salePrice": 499.9, "crossedOutPrice": 699.9},
+            "images": [{"url": "https://st.mngbcn.com/rcs/pics/static/T7/fotos/mng-u-301.jpg"}]
+          }
+        ]
+      }
+    },
+    "details": {
+      "/services/garments/v1/tr/MNG-M-101": {
+        "garment": {
+          "garmentId": "MNG-M-101",
+          "price": {"salePrice": 1600.0, "crossedOutPrice": 2499.9},
+          "sizes": [
+            {"label": "M", "available": true, "stock": 6},
+            {"label": "2XL", "lastUnits": true, "stock": 2},
+            {"label": "L", "available": false, "stock": 0}
+          ]
+        }
+      },
+      "/services/garments/v1/tr/MNG-W-201": {
+        "garment": {
+          "garmentId": "MNG-W-201",
+          "price": {"salePrice": 1599.9, "crossedOutPrice": 2299.9},
+          "sizes": [
+            {"label": "EU 36", "available": true, "stock": 5},
+            {"label": "TR 38", "status": "few_units", "stock": 1},
+            {"label": "S/M", "status": "unknown", "stock": null}
+          ]
+        }
+      },
+      "/services/garments/v1/tr/MNG-U-301": {
+        "garment": {
+          "garmentId": "MNG-U-301",
+          "price": {"salePrice": 499.9, "crossedOutPrice": 699.9},
+          "sizes": [
+            {"label": "Tek Beden", "available": true, "stock": 12}
+          ]
+        }
+      }
+    }
+  }
+}

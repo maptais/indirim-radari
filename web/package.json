@@ -9,7 +9,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsc -p tsconfig.test.json && node --test .next/test-build/tests/push-api.test.js .next/test-build/tests/catalog.test.js .next/test-build/tests/status-settings.test.js .next/test-build/tests/phase11-production-readiness.test.js .next/test-build/tests/phase12-release-config.test.js",
+    "benchmark": "tsc -p tsconfig.test.json && node .next/test-build/scripts/benchmark-10k.js",
+    "verify:live": "node scripts/verify-live-deployment.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

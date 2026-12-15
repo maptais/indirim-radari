@@ -1,0 +1,242 @@
+{
+  "brand": "zara",
+  "group": "inditex",
+  "api_mode": "zara_ajax",
+  "description": "Zara TR Ajax API deterministik fixture (yetişkin men/women/unisex, elenen çocuk kategori ve ürünü, gerçek indirim, kritik/stoklu/unknown/tükendi bedenler).",
+  "existing_state": [
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "brand": "zara",
+      "external_id": "391001",
+      "current_price": "1000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "S", "status": "in_stock", "qty": 8},
+        {"size": "M", "status": "in_stock", "qty": 6}
+      ]
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000002",
+      "brand": "zara",
+      "external_id": "391002",
+      "current_price": "1499.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "L", "status": "in_stock", "qty": 5}
+      ]
+    }
+  ],
+  "responses": {
+    "categories": {
+      "categories": [
+        {
+          "id": 2419032,
+          "name": "KADIN",
+          "sectionName": "WOMAN",
+          "subcategories": [
+            {
+              "id": 2419045,
+              "name": "Kaban ve Ceket",
+              "sectionName": "WOMAN",
+              "subcategories": []
+            }
+          ]
+        },
+        {
+          "id": 2431994,
+          "name": "ERKEK",
+          "sectionName": "MAN",
+          "subcategories": [
+            {
+              "id": 2432012,
+              "name": "Gömlek ve Triko",
+              "sectionName": "MAN",
+              "subcategories": []
+            }
+          ]
+        },
+        {
+          "id": 2499001,
+          "name": "UNISEX",
+          "sectionName": "UNISEX",
+          "subcategories": [
+            {
+              "id": 2499010,
+              "name": "Aksesuar",
+              "sectionName": "UNISEX",
+              "subcategories": []
+            }
+          ]
+        },
+        {
+          "id": 2445000,
+          "name": "ÇOCUK",
+          "sectionName": "KID",
+          "subcategories": [
+            {
+              "id": 2445010,
+              "name": "Kız Çocuk 6-14 Yaş",
+              "sectionName": "KID",
+              "subcategories": []
+            }
+          ]
+        }
+      ]
+    },
+    "listings": {
+      "2419045": {
+        "productGroups": [
+          {
+            "elements": [
+              {
+                "commercialComponents": [
+                  {
+                    "id": 391001,
+                    "type": "Product",
+                    "name": "Uzun Boy Yün Karışımlı Kaban",
+                    "sectionName": "WOMAN",
+                    "price": 80000,
+                    "oldPrice": 120000,
+                    "seo": {
+                      "keyword": "uzun-boy-yun-karisimli-kaban",
+                      "seoProductId": "0391001"
+                    },
+                    "xmedia": [
+                      {
+                        "url": "https://static.zara.net/assets/public/391001/w/{width}/391001_1.jpg"
+                      }
+                    ]
+                  },
+                  {
+                    "id": 391999,
+                    "type": "Product",
+                    "name": "Kız Çocuk Kapüşonlu Sweatshirt 6-7 Yaş",
+                    "sectionName": "WOMAN",
+                    "price": 49900,
+                    "seo": {
+                      "keyword": "kiz-cocuk-kapusonlu-sweatshirt",
+                      "seoProductId": "0391999"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "2432012": {
+        "productGroups": [
+          {
+            "elements": [
+              {
+                "commercialComponents": [
+                  {
+                    "id": 391002,
+                    "type": "Product",
+                    "name": "Relaxed Fit Keten Gömlek",
+                    "sectionName": "MAN",
+                    "price": 149900,
+                    "oldPrice": 179900,
+                    "seo": {
+                      "keyword": "relaxed-fit-keten-gomlek",
+                      "seoProductId": "0391002"
+                    },
+                    "xmedia": [
+                      {
+                        "path": "/2026/I/0/2/p/3910/002/800/2",
+                        "name": "3910002800_1_1_1"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "2499010": {
+        "productGroups": [
+          {
+            "elements": [
+              {
+                "commercialComponents": [
+                  {
+                    "id": 391003,
+                    "type": "Product",
+                    "name": "Bebek Mavisi Unisex Yün Bere",
+                    "sectionName": "UNISEX",
+                    "price": 39990,
+                    "seo": {
+                      "keyword": "bebek-mavisi-unisex-yun-bere",
+                      "seoProductId": "0391003"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "details": {
+      "391001": [
+        {
+          "id": 391001,
+          "name": "Uzun Boy Yün Karışımlı Kaban",
+          "price": 80000,
+          "oldPrice": 120000,
+          "detail": {
+            "colors": [
+              {
+                "sizes": [
+                  {"name": "S", "availability": "in_stock", "stock": 6},
+                  {"name": "M", "availability": "out_of_stock", "stock": 0},
+                  {"name": "L", "availability": null}
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "391002": [
+        {
+          "id": 391002,
+          "name": "Relaxed Fit Keten Gömlek",
+          "price": 149900,
+          "oldPrice": 179900,
+          "detail": {
+            "colors": [
+              {
+                "sizes": [
+                  {"name": "M", "availability": "in_stock", "stock": 9},
+                  {"name": "L", "availability": "low_on_stock", "stock": 2},
+                  {"name": "XL", "availability": "back_soon"}
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "391003": [
+        {
+          "id": 391003,
+          "name": "Bebek Mavisi Unisex Yün Bere",
+          "price": 39990,
+          "detail": {
+            "colors": [
+              {
+                "sizes": [
+                  {"name": "STD", "availability": "unknown"}
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "brand": "jackjones",
+  "group": "independent_clothing",
+  "api_mode": "jackjones_catalog",
+  "description": "Jack & Jones TR deterministik fixture (men/women/unisex, çocuk/junior elemesi, gerçek indirim, kritik stok ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "83000000-0000-4000-8000-000000000001",
+      "brand": "jackjones",
+      "external_id": "JJ-M-101",
+      "current_price": "2000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "XL", "status": "in_stock", "qty": 6}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/api/catalog/men?page=1": {
+        "products": [
+          {
+            "id": "JJ-M-101",
+            "name": "JJEHERO Şişme Kışlık Parka Mont",
+            "gender": "men",
+            "categoryName": "Erkek / Mont",
+            "url": "/jjehero-sisme-parka-jj-m-101",
+            "price": {"salePrice": 1500.0, "originalPrice": 2499.9},
+            "imageUrl": "https://www.jackjones.com.tr/media/jj-m-101.jpg"
+          },
+          {
+            "id": "JJ-KIDS-999",
+            "name": "Jack & Jones Junior Erkek Çocuk Hoodie",
+            "gender": "junior",
+            "categoryName": "Junior / Sweatshirt",
+            "url": "/junior/jj-junior-hoodie-jj-kids-999",
+            "price": {"salePrice": 699.9}
+          }
+        ]
+      },
+      "/api/catalog/women?page=1": {
+        "products": [
+          {
+            "id": "JJ-W-201",
+            "name": "JJXX Oversize Pamuklu Sweatshirt",
+            "gender": "women",
+            "categoryName": "Kadın / Sweatshirt",
+            "url": "/jjxx-oversize-sweatshirt-jj-w-201",
+            "price": {"salePrice": 799.9, "originalPrice": 1099.9},
+            "imageUrl": "https://www.jackjones.com.tr/media/jj-w-201.jpg"
+          }
+        ]
+      },
+      "/api/catalog/unisex?page=1": {
+        "products": [
+          {
+            "id": "JJ-U-301",
+            "name": "Unisex Temel Pamuklu Beyzbol Şapkası",
+            "gender": "unisex",
+            "categoryName": "Unisex / Aksesuar",
+            "url": "/unisex-beyzbol-sapkasi-jj-u-301",
+            "price": {"salePrice": 349.9, "originalPrice": 499.9},
+            "imageUrl": "https://www.jackjones.com.tr/media/jj-u-301.jpg"
+          }
+        ]
+      }
+    },
+    "details": {
+      "/api/products/JJ-M-101": {
+        "id": "JJ-M-101",
+        "price": {"salePrice": 1500.0, "originalPrice": 2499.9},
+        "variants": [
+          {"size": "M", "inStock": true, "qty": 7},
+          {"size": "XL", "inStock": true, "qty": 1},
+          {"size": "2XL", "inStock": false, "qty": 0},
+          {"size": "3XL", "status": "unknown", "qty": null}
+        ]
+      },
+      "/api/products/JJ-W-201": {
+        "id": "JJ-W-201",
+        "price": {"salePrice": 799.9, "originalPrice": 1099.9},
+        "variants": [
+          {"size": "XS", "inStock": true, "qty": 5},
+          {"size": "S", "inStock": true, "qty": 8}
+        ]
+      },
+      "/api/products/JJ-U-301": {
+        "id": "JJ-U-301",
+        "price": {"salePrice": 349.9, "originalPrice": 499.9},
+        "variants": [
+          {"size": "OS", "inStock": true, "qty": 12}
+        ]
+      }
+    }
+  }
+}

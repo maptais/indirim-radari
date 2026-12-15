@@ -1,0 +1,300 @@
+import {
+  ADULT_GENDERS,
+  CATALOG_GENDER_FILTERS,
+  getBrandDisplayName,
+  VALID_BRAND_SET,
+  type AdultGender,
+  type BrandCategoryType,
+  type BrandSlug,
+  type CatalogGenderFilter,
+} from "../brands";
+import {
+  CATALOG_SORT_OPTIONS,
+  DEFAULT_CATALOG_QUERY,
+  DEFAULT_FEED_FILTERS,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  MAX_SEARCH_LENGTH,
+  MAX_SIZE_LENGTH,
+  type CatalogProduct,
+  type CatalogQuery,
+  type CatalogSortOption,
+  type FeedFilters,
+  type RawProductRow,
+} from "./types";
+
+const ADULT_GENDER_SET: ReadonlySet<string> = new Set(ADULT_GENDERS);
+const GENDER_FILTER_SET: ReadonlySet<string> = new Set(CATALOG_GENDER_FILTERS);
+const SORT_OPTION_SET: ReadonlySet<string> = new Set(CATALOG_SORT_OPTIONS);
+const CATEGORY_TYPE_SET: ReadonlySet<string> = new Set([
+  "clothing",
+  "shoes",
+  "mixed",
+]);
+
+/**
+ * 01-guvenlik.mdc: Yalnızca geçerli `https://` ürün ve görsel URL'leri kabul edilir.
+ * `http:`, `javascript:`, `data:`, kimlik bilgili URL'ler ve boşluk içeren dizeler reddedilir.
+ */
+export function sanitizeHttpsUrl(
+  raw: string | null | undefined
+): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\s\u0000-\u001f]/.test(trimmed)) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (!parsed.hostname) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeSizeInput(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().replace(/\s+/g, " ").toUpperCase();
+  if (!cleaned || cleaned.length > MAX_SIZE_LENGTH) return "";
+  return cleaned;
+}
+
+export function normalizeSearchQuery(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().replace(/\s+/g, " ");
+  if (!cleaned) return "";
+  return cleaned.slice(0, MAX_SEARCH_LENGTH);
+}
+
+/** PostgREST `ilike` deseni için özel joker karakterleri kaçışlar. */
+export function escapeIlikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+export function parseBooleanParam(raw: unknown): boolean {
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const normalized = raw.trim().toLowerCase();
+    return normalized === "true" || normalized === "1";
+  }
+  return false;
+}
+
+export function parsePositiveInt(
+  raw: unknown,
+  fallback: number,
+  max: number
+): number {
+  const num =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && /^\d+$/.test(raw.trim())
+        ? Number.parseInt(raw.trim(), 10)
+        : Number.NaN;
+
+  if (!Number.isFinite(num) || num < 1) return fallback;
+  return Math.min(Math.trunc(num), max);
+}
+
+export function sanitizeFeedFilters(input: unknown): FeedFilters {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ...DEFAULT_FEED_FILTERS };
+  }
+
+  const record = input as Record<string, unknown>;
+
+  const rawGender =
+    typeof record.gender === "string" ? record.gender.trim().toLowerCase() : "";
+  const gender: CatalogGenderFilter = GENDER_FILTER_SET.has(rawGender)
+    ? (rawGender as CatalogGenderFilter)
+    : DEFAULT_FEED_FILTERS.gender;
+
+  const rawBrand =
+    typeof record.brand === "string" ? record.brand.trim().toLowerCase() : "";
+  const brand: BrandSlug | "" = VALID_BRAND_SET.has(rawBrand)
+    ? (rawBrand as BrandSlug)
+    : "";
+
+  const size = normalizeSizeInput(record.size);
+  const q = normalizeSearchQuery(record.q);
+  const onlyDiscounted = parseBooleanParam(record.onlyDiscounted);
+  const onlyCritical = parseBooleanParam(record.onlyCritical);
+
+  const rawSort =
+    typeof record.sort === "string" ? record.sort.trim().toLowerCase() : "";
+  const sort: CatalogSortOption = SORT_OPTION_SET.has(rawSort)
+    ? (rawSort as CatalogSortOption)
+    : DEFAULT_FEED_FILTERS.sort;
+
+  return {
+    gender,
+    brand,
+    size,
+    q,
+    onlyDiscounted,
+    onlyCritical,
+    sort,
+  };
+}
+
+export function normalizeCatalogQuery(
+  input?: Partial<CatalogQuery> | Record<string, unknown> | URLSearchParams
+): CatalogQuery {
+  if (!input) {
+    return { ...DEFAULT_CATALOG_QUERY };
+  }
+
+  const rawObj: Record<string, unknown> =
+    input instanceof URLSearchParams
+      ? {
+          gender: input.get("gender") ?? undefined,
+          brand: input.get("brand") ?? undefined,
+          size: input.get("size") ?? undefined,
+          q: input.get("q") ?? undefined,
+          onlyDiscounted: input.get("onlyDiscounted") ?? undefined,
+          onlyCritical: input.get("onlyCritical") ?? undefined,
+          sort: input.get("sort") ?? undefined,
+          page: input.get("page") ?? undefined,
+          pageSize: input.get("pageSize") ?? undefined,
+        }
+      : (input as Record<string, unknown>);
+
+  const filters = sanitizeFeedFilters(rawObj);
+  const page = parsePositiveInt(rawObj.page, 1, 10_000);
+  const pageSize = parsePositiveInt(
+    rawObj.pageSize,
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE
+  );
+
+  return {
+    ...filters,
+    page,
+    pageSize,
+  };
+}
+
+export function hasActiveFilters(filters: FeedFilters): boolean {
+  return (
+    filters.gender !== DEFAULT_FEED_FILTERS.gender ||
+    filters.brand !== DEFAULT_FEED_FILTERS.brand ||
+    filters.size !== DEFAULT_FEED_FILTERS.size ||
+    filters.q !== DEFAULT_FEED_FILTERS.q ||
+    filters.onlyDiscounted !== DEFAULT_FEED_FILTERS.onlyDiscounted ||
+    filters.onlyCritical !== DEFAULT_FEED_FILTERS.onlyCritical ||
+    filters.sort !== DEFAULT_FEED_FILTERS.sort
+  );
+}
+
+export function countActiveFilters(filters: FeedFilters): number {
+  let count = 0;
+  if (filters.gender !== "all") count += 1;
+  if (filters.brand !== "") count += 1;
+  if (filters.size !== "") count += 1;
+  if (filters.q !== "") count += 1;
+  if (filters.onlyDiscounted) count += 1;
+  if (filters.onlyCritical) count += 1;
+  return count;
+}
+
+function toFiniteNumber(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function sanitizeSizeArray(values: string[] | null | undefined): string[] {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of values) {
+    const normalized = normalizeSizeInput(item);
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized);
+      result.push(normalized);
+    }
+  }
+  return result;
+}
+
+/**
+ * Ham veritabanı satırını güvenli ürün kartı modeline dönüştürür:
+ * - Yalnızca `https://` ürün/görsel URL'leri kabul edilir.
+ * - Gerçek indirim (`hasVerifiedDiscount`) yalnızca `discount_rate > 0` ve
+ *   `prev_verified_price > current_price` olduğunda true olur; liste fiyatı
+ *   indirimi asla gerçek indirim olarak sunulmaz.
+ * - Kritik stok (`hasCriticalStock`) yalnızca `has_critical_stock === true` ve
+ *   `critical_sizes.length > 0` olduğunda true olur; bilinmeyen stok sahte aciliyet olmaz.
+ */
+export function sanitizeCatalogProduct(
+  row: RawProductRow
+): CatalogProduct | null {
+  if (!row || typeof row.id !== "string" || !row.id.trim()) return null;
+  if (!VALID_BRAND_SET.has(row.brand)) return null;
+  if (!ADULT_GENDER_SET.has(row.gender)) return null;
+
+  const currentPrice = toFiniteNumber(row.current_price);
+  if (currentPrice === null || currentPrice <= 0) return null;
+
+  const listPriceRaw = toFiniteNumber(row.list_price);
+  const listPrice =
+    listPriceRaw !== null && listPriceRaw > 0 ? listPriceRaw : null;
+
+  const prevPriceRaw = toFiniteNumber(row.prev_verified_price);
+  const prevVerifiedPrice =
+    prevPriceRaw !== null && prevPriceRaw > 0 ? prevPriceRaw : null;
+
+  const rawDiscountRate = toFiniteNumber(row.discount_rate) ?? 0;
+  const discountRate = Math.max(0, Math.min(100, rawDiscountRate));
+
+  const rawListDiscountRate = toFiniteNumber(row.list_discount_rate) ?? 0;
+  const listDiscountRate = Math.max(0, Math.min(100, rawListDiscountRate));
+
+  const hasVerifiedDiscount =
+    discountRate > 0 &&
+    prevVerifiedPrice !== null &&
+    prevVerifiedPrice > currentPrice;
+
+  const inStockSizes = sanitizeSizeArray(row.in_stock_sizes);
+  const criticalSizes = sanitizeSizeArray(row.critical_sizes);
+  const hasCriticalStock =
+    row.has_critical_stock === true && criticalSizes.length > 0;
+
+  const brand = row.brand as BrandSlug;
+  const categoryType: BrandCategoryType = CATEGORY_TYPE_SET.has(
+    row.category_type
+  )
+    ? (row.category_type as BrandCategoryType)
+    : "clothing";
+
+  const currency =
+    typeof row.currency === "string" && /^[A-Z]{3}$/.test(row.currency)
+      ? row.currency
+      : "TRY";
+
+  return {
+    id: row.id,
+    brand,
+    brandName: getBrandDisplayName(brand),
+    title: typeof row.title === "string" ? row.title.trim() : "",
+    gender: row.gender as AdultGender,
+    categoryType,
+    productUrl: sanitizeHttpsUrl(row.product_url),
+    imageUrl: sanitizeHttpsUrl(row.image_url),
+    currency,
+    listPrice,
+    currentPrice,
+    prevVerifiedPrice: hasVerifiedDiscount ? prevVerifiedPrice : null,
+    discountRate: hasVerifiedDiscount ? discountRate : 0,
+    listDiscountRate,
+    hasVerifiedDiscount,
+    inStockSizes,
+    criticalSizes,
+    hasCriticalStock,
+    updatedAt: typeof row.updated_at === "string" ? row.updated_at : "",
+  };
+}

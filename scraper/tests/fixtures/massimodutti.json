@@ -1,0 +1,155 @@
+{
+  "brand": "massimodutti",
+  "group": "inditex",
+  "api_mode": "itxrest",
+  "description": "Massimo Dutti TR ITXREST deterministik fixture (men/women/unisex, çocuk elemesi, gerçek indirim ve tüm beden durumları).",
+  "existing_state": [
+    {
+      "id": "50000000-0000-4000-8000-000000000001",
+      "brand": "massimodutti",
+      "external_id": "940001",
+      "current_price": "4000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "M", "status": "in_stock", "qty": 6}
+      ]
+    }
+  ],
+  "responses": {
+    "categories": {
+      "categories": [
+        {
+          "id": 310001,
+          "name": "Kadın",
+          "sectionName": "WOMAN",
+          "subcategories": [
+            {"id": 310101, "name": "Blazer ve Takım", "sectionName": "WOMAN", "subcategories": []}
+          ]
+        },
+        {
+          "id": 310002,
+          "name": "Erkek",
+          "sectionName": "MAN",
+          "subcategories": [
+            {"id": 310102, "name": "Kaşmir ve Yün", "sectionName": "MAN", "subcategories": []}
+          ]
+        },
+        {
+          "id": 310003,
+          "name": "Unisex",
+          "sectionName": "UNISEX",
+          "subcategories": [
+            {"id": 310103, "name": "Atkı ve Şal", "sectionName": "UNISEX", "subcategories": []}
+          ]
+        },
+        {
+          "id": 310999,
+          "name": "Boys & Girls",
+          "sectionName": "KID",
+          "subcategories": [
+            {"id": 310998, "name": "Kids Knitwear", "sectionName": "KID", "subcategories": []}
+          ]
+        }
+      ]
+    },
+    "listings": {
+      "310101": {
+        "products": [
+          {
+            "id": 940001,
+            "name": "%100 Yün Kruvaze Blazer Ceket",
+            "productUrl": "/tr/yun-kruvaze-blazer-l0940001",
+            "price": 320000,
+            "oldPrice": 449900
+          }
+        ]
+      },
+      "310102": {
+        "products": [
+          {
+            "id": 940002,
+            "name": "İnce Merinos Yün Balıkçı Yaka Kazak",
+            "productUrl": "/tr/merinos-yun-kazak-l0940002",
+            "price": 249900,
+            "oldPrice": 299900
+          }
+        ]
+      },
+      "310103": {
+        "products": [
+          {
+            "id": 940003,
+            "name": "Unisex Kaşmir Karışımlı Atkı",
+            "productUrl": "/tr/unisex-kasmir-atki-l0940003",
+            "price": 129900
+          },
+          {
+            "id": 940999,
+            "name": "Çocuk Yün Hırka 10-12 Yaş",
+            "productUrl": "/tr/cocuk-yun-hirka-l0940999",
+            "price": 99900
+          }
+        ]
+      }
+    },
+    "details": {
+      "940001": {
+        "products": [
+          {
+            "id": 940001,
+            "name": "%100 Yün Kruvaze Blazer Ceket",
+            "detail": {
+              "colors": [
+                {
+                  "image": {"url": "/3/photos/940001.jpg"},
+                  "sizes": [
+                    {"name": "S", "price": "320000", "oldPrice": "449900", "availability": "in_stock", "stock": 5},
+                    {"name": "M", "price": "320000", "oldPrice": "449900", "availability": "low_on_stock", "stock": 1},
+                    {"name": "L", "price": "320000", "oldPrice": "449900", "availability": "out_of_stock", "stock": 0}
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "940002": {
+        "products": [
+          {
+            "id": 940002,
+            "name": "İnce Merinos Yün Balıkçı Yaka Kazak",
+            "detail": {
+              "colors": [
+                {
+                  "sizes": [
+                    {"name": "M", "price": "249900", "oldPrice": "299900", "availability": "in_stock", "stock": 8},
+                    {"name": "L", "price": "249900", "oldPrice": "299900", "availability": null}
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "940003": {
+        "products": [
+          {
+            "id": 940003,
+            "name": "Unisex Kaşmir Karışımlı Atkı",
+            "detail": {
+              "colors": [
+                {
+                  "sizes": [
+                    {"name": "ONE SIZE", "price": "129900", "availability": "in_stock"}
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,137 @@
+import type {
+  AdultGender,
+  BrandCategoryType,
+  BrandSlug,
+  CatalogGenderFilter,
+} from "../brands";
+
+/**
+ * 02-performans-ve-hiz.mdc: `select('*')` kesinlikle yasaktır.
+ * Ürün kartı için gereken minimum 17 sütun.
+ */
+export const PRODUCT_CARD_COLUMNS =
+  "id,brand,title,gender,category_type,product_url,image_url,currency,list_price,current_price,prev_verified_price,discount_rate,list_discount_rate,in_stock_sizes,critical_sizes,has_critical_stock,updated_at";
+
+/** Yalnızca toplam sayı (`head: true`) sorgularında kullanılan tek sütun. */
+export const PRODUCT_COUNT_COLUMN = "id";
+
+/** Katalog önbellek tazelik süresi (saniye). Push abonelikleri ayrıdır (no-store). */
+export const CATALOG_REVALIDATE_SECONDS = 60;
+export const CATALOG_EXPIRE_SECONDS = 300;
+
+export const DEFAULT_PAGE_SIZE = 24;
+export const MAX_PAGE_SIZE = 48;
+export const MAX_SEARCH_LENGTH = 80;
+export const MAX_SIZE_LENGTH = 32;
+
+export const CATALOG_SORT_OPTIONS = [
+  "discount_desc",
+  "newest",
+  "critical_first",
+  "price_asc",
+  "price_desc",
+] as const;
+
+export type CatalogSortOption = (typeof CATALOG_SORT_OPTIONS)[number];
+
+export const CATALOG_SORT_LABELS: Readonly<Record<CatalogSortOption, string>> = {
+  discount_desc: "En Yüksek Gerçek İndirim",
+  newest: "En Yeni Güncellenen",
+  critical_first: "Kritik Stok Öncelikli",
+  price_asc: "En Düşük Fiyat",
+  price_desc: "En Yüksek Fiyat",
+};
+
+export interface FeedFilters {
+  gender: CatalogGenderFilter;
+  brand: BrandSlug | "";
+  size: string;
+  q: string;
+  onlyDiscounted: boolean;
+  onlyCritical: boolean;
+  sort: CatalogSortOption;
+}
+
+export const DEFAULT_FEED_FILTERS: Readonly<FeedFilters> = Object.freeze({
+  gender: "all",
+  brand: "",
+  size: "",
+  q: "",
+  onlyDiscounted: false,
+  onlyCritical: false,
+  sort: "discount_desc",
+});
+
+export interface CatalogQuery extends FeedFilters {
+  page: number;
+  pageSize: number;
+}
+
+export const DEFAULT_CATALOG_QUERY: Readonly<CatalogQuery> = Object.freeze({
+  ...DEFAULT_FEED_FILTERS,
+  page: 1,
+  pageSize: DEFAULT_PAGE_SIZE,
+});
+
+export interface RawProductRow {
+  id: string;
+  brand: string;
+  title: string;
+  gender: string;
+  category_type: string;
+  product_url: string;
+  image_url: string | null;
+  currency: string;
+  list_price: number | string | null;
+  current_price: number | string;
+  prev_verified_price: number | string | null;
+  discount_rate: number | string;
+  list_discount_rate: number | string;
+  in_stock_sizes: string[] | null;
+  critical_sizes: string[] | null;
+  has_critical_stock: boolean;
+  updated_at: string;
+}
+
+export interface CatalogProduct {
+  id: string;
+  brand: BrandSlug;
+  brandName: string;
+  title: string;
+  gender: AdultGender;
+  categoryType: BrandCategoryType;
+  productUrl: string | null;
+  imageUrl: string | null;
+  currency: string;
+  listPrice: number | null;
+  currentPrice: number;
+  prevVerifiedPrice: number | null;
+  discountRate: number;
+  listDiscountRate: number;
+  hasVerifiedDiscount: boolean;
+  inStockSizes: string[];
+  criticalSizes: string[];
+  hasCriticalStock: boolean;
+  updatedAt: string;
+}
+
+export interface CatalogOverview {
+  totalActive: number;
+  verifiedDiscountCount: number;
+  criticalStockCount: number;
+}
+
+export type CatalogErrorCode = "config_missing" | "fetch_failed";
+
+export interface CatalogPageResult {
+  ok: boolean;
+  errorCode: CatalogErrorCode | null;
+  errorMessage: string | null;
+  items: CatalogProduct[];
+  totalMatched: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  overview: CatalogOverview;
+  appliedQuery: CatalogQuery;
+}

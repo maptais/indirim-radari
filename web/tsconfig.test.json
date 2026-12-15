@@ -1,0 +1,29 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "noEmit": false,
+    "outDir": ".next/test-build",
+    "rootDir": ".",
+    "incremental": false,
+    "isolatedModules": false
+  },
+  "include": [
+    "src/lib/brands.ts",
+    "src/lib/security-headers.ts",
+    "src/lib/catalog/types.ts",
+    "src/lib/catalog/sanitize.ts",
+    "src/lib/catalog/repository.ts",
+    "src/lib/catalog/storage.ts",
+    "src/lib/status/types.ts",
+    "src/lib/status/repository.ts",
+    "src/lib/push/**/*.ts",
+    "scripts/benchmark-10k.ts",
+    "tests/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    ".next"
+  ]
+}

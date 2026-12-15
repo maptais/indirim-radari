@@ -1,0 +1,102 @@
+{
+  "brand": "mango_outlet",
+  "group": "mango/trendyol",
+  "api_mode": "mango_services",
+  "description": "Mango Outlet TR deterministik fixture (men/women/unisex, çocuk elemesi, gerçek indirim, kritik stok ve 4 Faz 2 beden durumu).",
+  "existing_state": [
+    {
+      "id": "71000000-0000-4000-8000-000000000001",
+      "brand": "mango_outlet",
+      "external_id": "MNGO-W-201",
+      "current_price": "1000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "S", "status": "in_stock", "qty": 5}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/services/catalog/v1/tr/outlet/men": {
+        "garments": [
+          {
+            "garmentId": "MNGO-M-101",
+            "name": "Pamuklu Keten Karışımlı Gömlek",
+            "gender": "Erkek",
+            "category": "Erkek / Gömlek",
+            "url": "/tr/erkek/gomlek/pamuklu-keten-gomlek_mngo-m-101.html",
+            "price": {"salePrice": 649.9, "crossedOutPrice": 1199.9},
+            "images": [{"url": "https://st.mngbcn.com/rcs/pics/static/T6/fotos/mngo-m-101.jpg"}]
+          }
+        ]
+      },
+      "/services/catalog/v1/tr/outlet/women": {
+        "garments": [
+          {
+            "garmentId": "MNGO-W-201",
+            "name": "Midi Boy Pileli Saten Elbise",
+            "gender": "Kadın",
+            "category": "Kadın / Elbise",
+            "url": "/tr/kadin/elbise/midi-boy-pileli-elbise_mngo-w-201.html",
+            "price": {"salePrice": 750.0, "crossedOutPrice": 1499.9},
+            "images": [{"url": "https://st.mngbcn.com/rcs/pics/static/T6/fotos/mngo-w-201.jpg"}]
+          }
+        ]
+      },
+      "/services/catalog/v1/tr/outlet/unisex": {
+        "garments": [
+          {
+            "garmentId": "MNGO-U-301",
+            "name": "Unisex Oversize Kaşmir Karışımlı Bere",
+            "gender": "Unisex",
+            "category": "Unisex / Bere",
+            "url": "/tr/unisex/bere/kasmir-bere_mngo-u-301.html",
+            "price": {"salePrice": 299.9, "crossedOutPrice": 499.9},
+            "images": [{"url": "https://st.mngbcn.com/rcs/pics/static/T6/fotos/mngo-u-301.jpg"}]
+          },
+          {
+            "garmentId": "MNGO-KIDS-999",
+            "name": "Bebek Pamuklu Tulum 6-12 Ay",
+            "gender": "baby",
+            "category": "Bebek / Tulum",
+            "url": "/tr/bebek/tulum_mngo-kids-999.html",
+            "price": {"salePrice": 249.9}
+          }
+        ]
+      }
+    },
+    "details": {
+      "/services/garments/v1/tr/outlet/MNGO-M-101": {
+        "garment": {
+          "garmentId": "MNGO-M-101",
+          "price": {"salePrice": 649.9, "crossedOutPrice": 1199.9},
+          "sizes": [
+            {"label": "M", "available": true, "stock": 9},
+            {"label": "3XL", "available": false, "stock": 0}
+          ]
+        }
+      },
+      "/services/garments/v1/tr/outlet/MNGO-W-201": {
+        "garment": {
+          "garmentId": "MNGO-W-201",
+          "price": {"salePrice": 750.0, "crossedOutPrice": 1499.9},
+          "sizes": [
+            {"label": "S", "lastUnits": true, "stock": 2},
+            {"label": "XS/S", "status": "unknown", "stock": null}
+          ]
+        }
+      },
+      "/services/garments/v1/tr/outlet/MNGO-U-301": {
+        "garment": {
+          "garmentId": "MNGO-U-301",
+          "price": {"salePrice": 299.9, "crossedOutPrice": 499.9},
+          "sizes": [
+            {"label": "TU", "available": true, "stock": 10}
+          ]
+        }
+      }
+    }
+  }
+}

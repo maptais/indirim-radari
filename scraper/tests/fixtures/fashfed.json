@@ -1,0 +1,160 @@
+{
+  "brand": "fashfed",
+  "group": "eren",
+  "api_mode": "akinon_json",
+  "description": "Eren/FashFed deterministik karma kategori fixture (giyim + ayakkabı bedenleri, men/women/unisex, sayfalama, çocuk/junior elemesi, gerçek indirim ve tüm beden durumları).",
+  "existing_state": [
+    {
+      "id": "60000000-0000-4000-8000-000000000001",
+      "brand": "fashfed",
+      "external_id": "FF-SHOE-101",
+      "current_price": "4000.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "42", "status": "in_stock", "qty": 6},
+        {"size": "43", "status": "in_stock", "qty": 4}
+      ]
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000002",
+      "brand": "fashfed",
+      "external_id": "FF-APP-201",
+      "current_price": "1800.00",
+      "prev_verified_price": null,
+      "prev_price_at": null,
+      "critical_sizes": [],
+      "sizes": [
+        {"size": "M", "status": "in_stock", "qty": 7}
+      ]
+    }
+  ],
+  "responses": {
+    "listings": {
+      "/erkek/?format=json": {
+        "next": "/erkek/?format=json&page=2",
+        "products": [
+          {
+            "pk": "FF-SHOE-101",
+            "name": "Nike Dunk Low Retro Erkek Sneaker",
+            "price": "3.200,00 TL",
+            "retail_price": "4.299,90 TL",
+            "absolute_url": "/nike-dunk-low-retro-erkek-sneaker-ff-shoe-101/",
+            "category": "Erkek / Ayakkabı / Sneaker",
+            "productimage_set": [
+              {"image": "https://www.fashfed.com/media/products/ff-shoe-101.jpg"}
+            ],
+            "attributes": {"gender": "Erkek", "product_type": "Sneaker"}
+          }
+        ]
+      },
+      "/erkek/?format=json&page=2": {
+        "next": null,
+        "products": [
+          {
+            "pk": "FF-APP-102",
+            "name": "Lacoste Classic Fit Polo Tişört",
+            "price": "2.199,90 TL",
+            "retail_price": "2.799,90 TL",
+            "absolute_url": "/lacoste-classic-fit-polo-tisort-ff-app-102/",
+            "category": "Erkek / Giyim / Tişört",
+            "productimage_set": [
+              {"image": "/media/products/ff-app-102.jpg"}
+            ],
+            "attributes": {"gender": "Erkek", "product_type": "Tişört"}
+          }
+        ]
+      },
+      "/kadin/?format=json": {
+        "next": null,
+        "products": [
+          {
+            "pk": "FF-APP-201",
+            "name": "Tommy Hilfiger Boyfriend Denim Ceket",
+            "price": "1.800,00 TL",
+            "retail_price": "2.499,90 TL",
+            "absolute_url": "/tommy-hilfiger-boyfriend-denim-ceket-ff-app-201/",
+            "category": "Kadın / Giyim / Ceket",
+            "productimage_set": [
+              {"image": "https://www.fashfed.com/media/products/ff-app-201.jpg"}
+            ],
+            "attributes": {"gender": "Kadın", "product_type": "Ceket"}
+          }
+        ]
+      },
+      "/unisex/?format=json": {
+        "next": null,
+        "products": [
+          {
+            "pk": "FF-UNI-301",
+            "name": "Converse Chuck 70 Unisex Sneaker",
+            "price": "2.599,90 TL",
+            "retail_price": "3.199,90 TL",
+            "absolute_url": "/converse-chuck-70-unisex-sneaker-ff-uni-301/",
+            "category": "Unisex / Ayakkabı",
+            "productimage_set": [
+              {"image": "https://www.fashfed.com/media/products/ff-uni-301.jpg"}
+            ],
+            "attributes": {"gender": "Unisex", "product_type": "Ayakkabı"}
+          },
+          {
+            "pk": "FF-KIDS-999",
+            "name": "Nike Air Force 1 (GS) Junior Sneaker",
+            "price": "2.199,90 TL",
+            "absolute_url": "/junior/nike-af1-gs-ff-kids-999/",
+            "category": "Junior / Ayakkabı",
+            "attributes": {"gender": "Unisex", "product_type": "Junior"}
+          }
+        ]
+      }
+    },
+    "details": {
+      "/nike-dunk-low-retro-erkek-sneaker-ff-shoe-101/": {
+        "pk": "FF-SHOE-101",
+        "name": "Nike Dunk Low Retro Erkek Sneaker",
+        "price": "3.200,00 TL",
+        "retail_price": "4.299,90 TL",
+        "variants": [
+          {"size": "EU 42", "stock": 2, "in_stock": true},
+          {"size": "42,5", "stock": 8, "in_stock": true},
+          {"size": "43", "stock": 0, "in_stock": false},
+          {"size": "44", "status": "unknown", "stock": null}
+        ]
+      },
+      "/lacoste-classic-fit-polo-tisort-ff-app-102/": {
+        "pk": "FF-APP-102",
+        "name": "Lacoste Classic Fit Polo Tişört",
+        "price": "2.199,90 TL",
+        "retail_price": "2.799,90 TL",
+        "variants": [
+          {"size": "S", "stock": 5, "in_stock": true},
+          {"size": "2XL", "stock": 1, "status": "low_stock"},
+          {"size": "XL", "stock": 0, "in_stock": false}
+        ]
+      },
+      "/tommy-hilfiger-boyfriend-denim-ceket-ff-app-201/": {
+        "pk": "FF-APP-201",
+        "name": "Tommy Hilfiger Boyfriend Denim Ceket",
+        "price": "1.800,00 TL",
+        "retail_price": "2.499,90 TL",
+        "variants": [
+          {"size": "S", "stock": 6, "in_stock": true},
+          {"size": "M", "stock": 2, "in_stock": true},
+          {"size": "L", "status": null, "stock": null}
+        ]
+      },
+      "/converse-chuck-70-unisex-sneaker-ff-uni-301/": {
+        "pk": "FF-UNI-301",
+        "name": "Converse Chuck 70 Unisex Sneaker",
+        "price": "2.599,90 TL",
+        "retail_price": "3.199,90 TL",
+        "variants": [
+          {"size": "EU 39", "stock": 9, "in_stock": true},
+          {"size": "40", "stock": 0, "in_stock": false},
+          {"size": "41", "status": "unknown"}
+        ]
+      }
+    }
+  }
+}
