@@ -1,0 +1,251 @@
+{
+  "schema_version": "1.0.0",
+  "soft_budget_seconds": 210,
+  "adult_genders": ["men", "women", "unisex"],
+  "groups": [
+    {
+      "id": "inditex",
+      "label": "Inditex",
+      "brands": ["zara", "pullandbear", "bershka", "lefties", "massimodutti"]
+    },
+    {
+      "id": "eren",
+      "label": "Eren / FashFed",
+      "brands": ["fashfed"]
+    },
+    {
+      "id": "mango/trendyol",
+      "label": "Mango & Trendyol",
+      "brands": ["mango", "mango_outlet", "trendyolmilla", "trendyolman"]
+    },
+    {
+      "id": "independent_clothing",
+      "label": "Bağımsız Giyim",
+      "brands": ["defacto", "hm", "mavi", "jackjones"]
+    },
+    {
+      "id": "independent_shoes",
+      "label": "Bağımsız Ayakkabı",
+      "brands": [
+        "barcin",
+        "sportive",
+        "instreet",
+        "sneaksup",
+        "adidas_outlet",
+        "puma_outlet"
+      ]
+    }
+  ],
+  "brands": [
+    {
+      "slug": "zara",
+      "name": "Zara",
+      "group": "inditex",
+      "category_type": "clothing",
+      "base_url": "https://www.zara.com/tr/",
+      "allowed_domains": ["www.zara.com", "static.zara.net"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "pullandbear",
+      "name": "Pull&Bear",
+      "group": "inditex",
+      "category_type": "clothing",
+      "base_url": "https://www.pullandbear.com/tr/",
+      "allowed_domains": ["www.pullandbear.com", "static.pullandbear.net"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "bershka",
+      "name": "Bershka",
+      "group": "inditex",
+      "category_type": "clothing",
+      "base_url": "https://www.bershka.com/tr/",
+      "allowed_domains": ["www.bershka.com", "static.bershka.net"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "lefties",
+      "name": "Lefties",
+      "group": "inditex",
+      "category_type": "clothing",
+      "base_url": "https://www.lefties.com/tr/",
+      "allowed_domains": ["www.lefties.com", "static.lefties.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "massimodutti",
+      "name": "Massimo Dutti",
+      "group": "inditex",
+      "category_type": "clothing",
+      "base_url": "https://www.massimodutti.com/tr/",
+      "allowed_domains": ["www.massimodutti.com", "static.massimodutti.net"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "fashfed",
+      "name": "Eren/FashFed",
+      "group": "eren",
+      "category_type": "mixed",
+      "base_url": "https://www.fashfed.com/",
+      "allowed_domains": ["www.fashfed.com", "fashfed.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "mango",
+      "name": "Mango",
+      "group": "mango/trendyol",
+      "category_type": "clothing",
+      "base_url": "https://shop.mango.com/tr/",
+      "allowed_domains": ["shop.mango.com", "st.mngbcn.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "mango_outlet",
+      "name": "Mango Outlet",
+      "group": "mango/trendyol",
+      "category_type": "clothing",
+      "base_url": "https://www.mangooutlet.com/tr/",
+      "allowed_domains": ["www.mangooutlet.com", "shop.mango.com", "st.mngbcn.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "trendyolmilla",
+      "name": "TrendyolMilla",
+      "group": "mango/trendyol",
+      "category_type": "clothing",
+      "base_url": "https://www.trendyol.com/trendyolmilla",
+      "allowed_domains": [
+        "www.trendyol.com",
+        "public.trendyol.com",
+        "apigw.trendyol.com",
+        "cdn.dsmcdn.com"
+      ],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "trendyolman",
+      "name": "TrendyolMan",
+      "group": "mango/trendyol",
+      "category_type": "clothing",
+      "base_url": "https://www.trendyol.com/trendyol-man",
+      "allowed_domains": [
+        "www.trendyol.com",
+        "public.trendyol.com",
+        "apigw.trendyol.com",
+        "cdn.dsmcdn.com"
+      ],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "defacto",
+      "name": "DeFacto",
+      "group": "independent_clothing",
+      "category_type": "clothing",
+      "base_url": "https://www.defacto.com.tr/",
+      "allowed_domains": ["www.defacto.com.tr", "dfcdn.defacto.com.tr"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "hm",
+      "name": "H&M",
+      "group": "independent_clothing",
+      "category_type": "clothing",
+      "base_url": "https://www2.hm.com/tr_tr/",
+      "allowed_domains": ["www2.hm.com", "api.hm.com", "image.hm.com", "lp2.hm.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "mavi",
+      "name": "Mavi",
+      "group": "independent_clothing",
+      "category_type": "clothing",
+      "base_url": "https://www.mavi.com/",
+      "allowed_domains": ["www.mavi.com", "sky-static.mavi.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "jackjones",
+      "name": "Jack & Jones",
+      "group": "independent_clothing",
+      "category_type": "clothing",
+      "base_url": "https://www.jackjones.com.tr/",
+      "allowed_domains": ["www.jackjones.com.tr", "www.jackjones.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "barcin",
+      "name": "Barçın",
+      "group": "independent_shoes",
+      "category_type": "shoes",
+      "base_url": "https://www.barcin.com/",
+      "allowed_domains": ["www.barcin.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "sportive",
+      "name": "Sportive",
+      "group": "independent_shoes",
+      "category_type": "shoes",
+      "base_url": "https://www.sportive.com.tr/",
+      "allowed_domains": ["www.sportive.com.tr"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "instreet",
+      "name": "In Street",
+      "group": "independent_shoes",
+      "category_type": "shoes",
+      "base_url": "https://www.instreet.com.tr/",
+      "allowed_domains": ["www.instreet.com.tr"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "sneaksup",
+      "name": "SneaksUp",
+      "group": "independent_shoes",
+      "category_type": "shoes",
+      "base_url": "https://www.sneaksup.com/",
+      "allowed_domains": ["www.sneaksup.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "adidas_outlet",
+      "name": "Adidas Outlet",
+      "group": "independent_shoes",
+      "category_type": "shoes",
+      "base_url": "https://www.adidas.com.tr/tr/outlet",
+      "allowed_domains": ["www.adidas.com.tr", "assets.adidas.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    },
+    {
+      "slug": "puma_outlet",
+      "name": "Puma Outlet",
+      "group": "independent_shoes",
+      "category_type": "shoes",
+      "base_url": "https://tr.puma.com/outlet",
+      "allowed_domains": ["tr.puma.com", "images.puma.com"],
+      "soft_budget_seconds": 210,
+      "enabled": true
+    }
+  ]
+}

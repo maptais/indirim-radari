@@ -1,0 +1,33 @@
+# Ortam değişkenleri (Gizli anahtarları dışla, yalnızca boş şablonu izle)
+.env*
+!.env.example
+
+# Python / Scraper
+scraper/venv/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+
+# Node.js / Next.js
+node_modules/
+web/.next/
+web/out/
+web/build/
+web/coverage/
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Vercel / Sertifikalar / İşletim Sistemi
+.vercel
+*.pem
+.DS_Store
+Thumbs.db

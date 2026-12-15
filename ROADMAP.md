@@ -5,7 +5,7 @@
 **Ders:** Yapay Zekâ Destekli Yazılım Geliştirme Süreçleri (Final Projesi)  
 **Danışman:** Öğr. Gör. Celal DEMİR  
 **Canlı URL:** Vercel + SSL (Faz 12'de eklenecek)  
-**GitHub Deposu:** Beklemede (Kullanıcı tarafından açılacak — C-e)
+**GitHub Deposu:** [https://github.com/maptais/indirim-radari](https://github.com/maptais/indirim-radari)
 
 ---
 
@@ -15,7 +15,7 @@
 | :---: | :--- | :--- |
 | **A** | Proje dosyası, kapak sayfası, klasör hiyerarşisi ve dokümantasyon yapısı | **Tamamlandı** |
 | **B** | `PROJE_MAKALESI.md` (problem tanımı, çözüm mimarisi, hedef kitle, kazanımlar) | **Tamamlandı** |
-| **C** | Yol Haritası (`ROADMAP.md`, `roadmap/faz-1..12.md`, `.cursor/rules/*`) ve GitHub akışı | **Devam Ediyor (C-a..d hazır, C-e beklemede)** |
+| **C** | Yol Haritası (`ROADMAP.md`, `roadmap/faz-1..12.md`, `.cursor/rules/*`) ve GitHub akışı | **Devam Ediyor (C-a..d hazır, C-e Adım 1 tamamlandı)** |
 | **D** | Fazların ayrı sohbetlerde sırayla çalıştırılması, yerel kurulum ve fonksiyonel testler | **Sırada (Faz 1–11)** |
 | **E** | Production build, `.env`, temiz kurulum ve veritabanı geçişlerinin sunucuya hazırlanması | **Planlandı (Faz 11)** |
 | **F** | Canlı sunucu dağıtımı (Vercel + SSL), alan adı, gerçek cihaz PWA testi ve künye eşleme | **Planlandı (Faz 12)** |
@@ -27,10 +27,10 @@
 | Ölçüt | Değerlendirme Kriteri | Durum | Karşılandığı Dosya(lar) |
 | :---: | :--- | :--- | :--- |
 | **C-a** | Yol haritası faz faz TODO tarzında `.md` dosyası olarak hazırlanmış mı? | **Hazır** | `ROADMAP.md`, `roadmap/faz-1.md` – `roadmap/faz-12.md` |
-| **C-b** | Teknolojiler ve sürümleri net olarak belirlenmiş mi? | **Tablo Hazır (Faz 1'de sabitlenecek)** | `ROADMAP.md` (Bölüm 3), `roadmap/faz-1.md` |
+| **C-b** | Teknolojiler ve sürümleri net olarak belirlenmiş mi? | **Tamamlandı (Faz 1'de sabitlendi)** | `ROADMAP.md` (Bölüm 3), `roadmap/faz-1.md`, `web/package.json`, `scraper/requirements.txt` |
 | **C-c** | Token dostu mu? Her faz bağlam şişmesini önlemek için ayrı dosyaya ayrılmış mı? | **Hazır** | `roadmap/faz-1.md` – `roadmap/faz-12.md` + kapsama duyarlı `.cursor/rules/*.mdc` |
 | **C-d** | 4 mühendislik ilkesi (Güvenlik, Performans/Hız, UX, Front-End Kalitesi) ayrıntılı öncelenmiş mi? | **Hazır** | `.cursor/rules/01-guvenlik.mdc`, `02-performans-ve-hiz.mdc`, `03-kullanici-deneyimi-ux.mdc`, `04-frontend-tasarim-kalitesi.mdc` |
-| **C-e** | Proje GitHub'a yüklenmiş ve geliştirmeler düzenli olarak GitHub üzerinden yapılıyor mu? | **Beklemede (2 aşamalı kanıt)** | (1) Depo açılışı & ilk commit: Faz 1 · (2) Düzenli faz commit/PR geçmişi: Faz 1–12 & teslim künyesi |
+| **C-e** | Proje GitHub'a yüklenmiş ve geliştirmeler düzenli olarak GitHub üzerinden yapılıyor mu? | **Adım 1 Tamamlandı (Faz 1–12 commit geçmişi devam ediyor)** | (1) Depo açılışı & ilk commit: Faz 1 (`https://github.com/maptais/indirim-radari`) · (2) Düzenli faz commit/PR geçmişi: Faz 1–12 & teslim künyesi |
 
 > **C-e Takip Kuralı:** C-e iki adımda kapanır: (1) Kullanıcı GitHub deposunu açıp ilk commit'i attığında `ROADMAP.md`, `README.md` ve Final Proje Dosyası kapak sayfası aynı depo URL'siyle eşitlenir; (2) düzenli geliştirme kanıtı her faz sonunda atılan ayrı commit/PR geçmişiyle sağlanır.
 
@@ -38,21 +38,21 @@
 
 ## 3. Teknoloji Yığını ve Sürümleri
 
-Kesinleşmemiş sürümler **Doğrulanacak** olarak işaretlenmiştir. Faz 1'de kurulum sırasında türlerine göre (paket sürümü, çalışma zamanı, Action referansı veya test edilen standart/tarayıcı) kilitlenerek bu tabloya işlenecektir.
+Tüm paket, çalışma zamanı, GitHub Actions SHA/tag, Vercel runtime ve Web Push standart/paket sürümleri **Faz 1 (`C-b`)** kapsamında kurulum ve doğrulama ile kilitlenmiştir.
 
 | Katman | Teknoloji | Tür | Sürüm / Kayıt Bilgisi | Kullanım Amacı |
 | :--- | :--- | :--- | :--- | :--- |
-| **Web Çatısı** | Next.js (App Router) | Paket | `Doğrulanacak` (`package.json`) | Sunucu/istemci bileşenleri, `loading.tsx`, `<Suspense>`, API rotaları |
-| **UI Kütüphanesi** | React | Paket | `Doğrulanacak` (`package.json`) | Modüler bileşen mimarisi ve reaktif filtreleme |
-| **Dil (Web)** | TypeScript | Paket | `Doğrulanacak` (`strict: true`) | Uçtan uca tip güvenliği |
-| **Stil** | Tailwind CSS | Paket | `Doğrulanacak` (`package.json`) | Koyu tema, responsive ve mobil-öncelikli arayüz |
-| **Çalışma Zamanı (Web)** | Node.js / npm | Çalışma Zamanı | `Doğrulanacak` (`node -v`, `npm -v`) | Yerel geliştirme, `npm ci` ve Vercel uyumu |
-| **Tarayıcı Dili** | Python (`unittest` stdlib) | Çalışma Zamanı | `Doğrulanacak` (`python --version`) | Modüler scraper, `notifier.py` ve 66+ testlik `unittest` paketi |
-| **HTTP İstemcisi (Scraper)** | Python HTTP kütüphanesi | Paket | `Doğrulanacak` (Faz 1'de ad & sürüm `requirements.txt`'te sabitlenir) | 20+ marka API/HTTP istekleri ve oturum yönetimi |
-| **Veritabanı** | Supabase (PostgreSQL) | Yönetilen Hizmet | `Doğrulanacak` (PostgreSQL ana sürümü + `@supabase/supabase-js` & `supabase-py` sürümleri) | 5.000–10.000+ ürün kataloğu, fiyat geçmişi, abonelikler ve durum özeti |
-| **Otomasyon (CI/CD)** | GitHub Actions | Yönetilen Hizmet | `Doğrulanacak` (kullanılan `actions/checkout`, `setup-python` SHA/tag referansları) | `.github/workflows/scrape.yml` — 5 paralel grup, marka başı 210 sn bütçe |
-| **Bildirim & PWA** | Web Push API (VAPID) + SW | Standart & Paket | RFC 8291 / RFC 8292 (`pywebpush` / `web-push` sürümü + test edilen iOS Safari 16.4+ sürümü `Doğrulanacak`) | iOS Safari "Ana Ekrana Ekle" destekli anlık bildirimler |
-| **Barındırma & SSL** | Vercel | Yönetilen Hizmet | `Doğrulanacak` (Vercel Node runtime sürümü) | `web/` kök dizininden dağıtım, önbellek ve otomatik SSL |
+| **Web Çatısı** | Next.js (App Router) | Paket | `16.5.1` (`web/package.json`) | Sunucu/istemci bileşenleri, `loading.tsx`, `<Suspense>`, API rotaları |
+| **UI Kütüphanesi** | React | Paket | `19.3.1` (`react`, `react-dom` — `web/package.json`) | Modüler bileşen mimarisi ve reaktif filtreleme |
+| **Dil (Web)** | TypeScript | Paket | `5.9.3` (`"strict": true` — `web/tsconfig.json`) | Uçtan uca tip güvenliği |
+| **Stil** | Tailwind CSS | Paket | `4.3.3` (`tailwindcss`, `@tailwindcss/turbopack` — `web/package.json`) | Koyu tema, responsive ve mobil-öncelikli arayüz |
+| **Çalışma Zamanı (Web)** | Node.js / npm | Çalışma Zamanı | Node.js `v24.22.1` (`engines.node: "24.x"`), npm `11.19.1` | Yerel geliştirme, `npm ci` ve Vercel uyumu |
+| **Tarayıcı Dili** | Python (`unittest` stdlib) | Çalışma Zamanı | Python `3.14.0` (`scraper/venv`, stdlib `unittest`) | Modüler scraper, `notifier.py` ve 66+ testlik `unittest` paketi |
+| **HTTP İstemcisi (Scraper)** | `httpx` | Paket | `httpx[http2]==0.28.1` (`scraper/requirements.txt`, `h2==4.4.1`) | 20+ marka API/HTTP istekleri ve oturum yönetimi |
+| **Veritabanı** | Supabase (PostgreSQL) | Yönetilen Hizmet | PostgreSQL `17.x` (Supabase varsayılan) · `@supabase/supabase-js@2.120.1` · `supabase==2.34.2` | 5.000–10.000+ ürün kataloğu, fiyat geçmişi, abonelikler ve durum özeti |
+| **Otomasyon (CI/CD)** | GitHub Actions | Yönetilen Hizmet | `actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd` (`v6.0.2`) · `actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1` (`v6.3.0`) | `.github/workflows/scrape.yml` — 5 paralel grup, marka başı 210 sn bütçe |
+| **Bildirim & PWA** | Web Push API (VAPID) + SW | Standart & Paket | RFC 8291 / RFC 8292 · `pywebpush==2.5.0` (`scraper/requirements.txt`) · `web-push@4.0.0` (`web/package.json`) · Hedef iOS Safari `16.4+` (gerçek cihaz sürümü Faz 12'de işlenir) | iOS Safari "Ana Ekrana Ekle" destekli anlık bildirimler |
+| **Barındırma & SSL** | Vercel | Yönetilen Hizmet | Vercel Node.js Runtime `24.x` (`web/package.json` `engines.node`) | `web/` kök dizininden dağıtım, önbellek ve otomatik SSL |
 
 ---
 

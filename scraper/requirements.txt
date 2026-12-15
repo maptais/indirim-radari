@@ -1,0 +1,6 @@
+# İndirim Radarı — Scraper Bağımlılıkları (Faz 1'de sabitlendi)
+# Python 3.14.0 üzerinde doğrulandı.
+httpx[http2]==0.28.1
+supabase==2.34.2
+pywebpush==2.5.0
+python-dotenv==1.2.4
