@@ -1,0 +1,25 @@
+---
+description: İndirim Radarı — Performans ve hız kuralları (10.000+ ürün ölçeği, önbellek sınırları, 210 sn scraper bütçesi)
+globs:
+  - "web/**/*"
+  - "scraper/**/*"
+  - "supabase/**/*"
+  - ".github/workflows/**/*"
+alwaysApply: false
+---
+
+# Performans ve Hız İlkesi — İndirim Radarı
+
+## 1. Veritabanı ve 10.000+ Ürün Ölçeği
+- Supabase sorgularında `select('*')` kullanılmaz; yalnızca bileşenin gösterdiği minimum sütunlar seçilir.
+- Filtreler her zaman **sayfalama öncesinde** tüm katalog üzerinde ve bileşik indeksler (`is_active`, `discount_rate`, `brand`, `gender`, `updated_at`) kullanılarak kararlı sıralamayla çalıştırılır.
+- Yalnızca birbirinden **bağımsız** veri istekleri `Promise.all` ile paralelleştirilir; bağımlı sorgular sıralı tutulur.
+
+## 2. Önbellek Sınırları ve Anlık Sekme Geçişi
+- 3 ana sekme (`/`, `/status`, `/settings`) arasında anlık geçiş için `loading.tsx` iskelet ekranları ve `<Suspense>` sınırları zorunludur.
+- Katalog (`/`) ve durum özeti (`/status`) için açık tazelik süresi (`revalidate` TTL) tanımlanır; kişiye özel abonelik yanıtları (`push_subscriptions`) kesinlikle `no-store` ile paylaşılan önbelleğin dışında tutulur.
+- İstemci paket boyutu düşük tutulur; ürün görselleri tembel yüklenir (`loading="lazy"`) ve uygun boyutlandırılır.
+
+## 3. Scraper ve Otomasyon Verimliliği
+- `.github/workflows/scrape.yml` 5 paralel grupta `fail-fast: false` ile çalışır; her marka 210 sn yumuşak bütçeye uyar ve süre bitiminde yeni istek/retry başlatmadan eldeki veriyi `partial` olarak kaydeder.
+- `interleave_by_gender()` detay istek bütçesini cinsiyetler arasında eşit paylaştırır; veritabanı yazımları toplu (batch) `upsert` ile yapılır.

@@ -1,0 +1,22 @@
+---
+description: İndirim Radarı — Front-End tasarım kalitesi (koyu tema, responsive, 3 sekmeli alt gezinme, WCAG erişilebilirlik)
+globs:
+  - "web/**/*"
+alwaysApply: false
+---
+
+# Front-End Tasarım Kalitesi İlkesi — İndirim Radarı
+
+## 1. Koyu Tema ve WCAG AA Kontrastı
+- Varsayılan arayüz katmanlı koyu tema paleti kullanır (arka plan, kart yüzeyi, sınır çizgisi); saf siyah/beyaz sert kontrasttan kaçınılır.
+- WCAG 2.2 AA kontrast standartları uygulanır: normal metinde en az **4.5:1**, büyük metinde en az **3:1**, anlam taşıyan arayüz bileşenleri ve ikon göstergelerinde en az **3:1** kontrast sağlanır.
+- Boşluk, köşe yuvarlaklığı, durum renkleri (indirim, kritik stok, `complete|partial|failed`) ve tipografi ölçeği Tailwind token'larıyla tutarlı tutulur.
+
+## 2. Responsive ve 3 Sekmeli Mobil-Öncelikli Düzen
+- Tasarım 360px mobil genişlikten masaüstü ekranlara kadar yatay taşma olmadan responsive çalışır.
+- Alt gezinme çubuğunda yalnızca 3 ana sekme yer alır: **İndirim Akışı (`/`)**, **Sistem Durumu (`/status`)** ve **Ayarlar (`/settings`)**.
+- Alt gezinme çubuğu iOS güvenli alan (`env(safe-area-inset-bottom)`) uyumludur, aktif sekme görsel vurgu + `aria-current="page"` ile işaretlenir ve dokunma hedefleri proje standardı olarak en az **44×44 px** olur.
+
+## 3. Kart Kalitesi ve Erişilebilirlik
+- Ürün kartları sabit en-boy oranlı görsel kapları (CLS sıfıra yakın), bozuk görsel yedek alanı ve taşmayan metin kırpma (`line-clamp`) ile tasarlanır.
+- Görünür metni olmayan ikon düğmelerinde erişilebilir ad (`aria-label`) zorunludur; görünür etiketi olan kontrollerde gereksiz tekrar yerine doğru erişilebilir ad ve klavye odak (`focus-visible`) halkaları doğrulanır.

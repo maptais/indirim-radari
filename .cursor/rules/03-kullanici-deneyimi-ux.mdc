@@ -1,0 +1,22 @@
+---
+description: İndirim Radarı — Kullanıcı Deneyimi (UX) kuralları (yerel filtre/bildirim ayrımı, durum mesajları, iOS Safari PWA)
+globs:
+  - "web/**/*"
+  - "scraper/notifier.py"
+alwaysApply: false
+---
+
+# Kullanıcı Deneyimi (UX) İlkesi — İndirim Radarı
+
+## 1. Katalog Filtresi ve Bildirim Tercihi Ayrımı
+- İndirim Akışı (`/`) tüm yetişkin kataloğunu (`men`, `women`, `unisex`) erişilebilir kılar; kişisel görünüm filtreleri yalnızca seçim değerleri olarak ayrı bir `localStorage` anahtarında saklanır.
+- Akış filtrelerini sıfırlamak `/settings` içindeki Web Push tercihlerini asla değiştirmez; `/settings` ekranında cinsiyet seçiminin kataloğu değil yalnızca bildirimleri (`notifier.py`) filtrelediği açıkça belirtilir.
+- `localStorage` bozuk veya eksik veri içerdiğinde arayüz çökmeden varsayılan ayarlara döner.
+
+## 2. Anlık Geri Bildirim ve Durum Mesajları
+- Yükleme (`loading.tsx`), boş sonuç, ağ hatası ve filtre eşleşmeme durumlarının her birinde anlaşılır Türkçe mesaj ve doğrudan aksiyon ("Filtreleri Temizle", "Tekrar Dene") sunulur.
+- Gerçek indirim oranı (doğrulanmış fiyat düşüşü) ile kritik stok durumu tek bakışta anlaşılır etiketlerle gösterilir; bilinmeyen stok adedi sahte aciliyet olarak sunulmaz.
+
+## 3. PWA ve iOS Safari 16.4+ Bildirim Akışı
+- Bildirim izni sayfa açılışında otomatik istenmez; kullanıcı `/settings` üzerinde bilinçli bir düğmeye dokunarak başlatır.
+- iOS Safari kullanıcılarına net 4 adımlı kurulum rehberi sunulur: **Paylaş → Ana Ekrana Ekle → Ana ekrandaki uygulama ikonundan aç → Bildirimleri Etkinleştir**, ardından test bildirimi düğmesiyle doğrulama sağlanır.

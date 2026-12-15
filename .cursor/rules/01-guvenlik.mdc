@@ -1,0 +1,21 @@
+---
+description: İndirim Radarı — Güvenlik kuralları (gizli anahtarlar, RLS, abonelik sahipliği, API ve scraper güvenliği)
+alwaysApply: true
+---
+
+# Güvenlik İlkesi — İndirim Radarı
+
+## 1. Gizli Anahtarlar ve Log Temizliği
+- API anahtarları, `SUPABASE_SERVICE_ROLE_KEY` ve `VAPID_PRIVATE_KEY` asla kaynak koda, yorumlara, istemci bileşenlerine veya loglara yazılmaz.
+- İstemciye (`NEXT_PUBLIC_*`) yalnızca halka açık değerler (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`) verilir.
+- `.gitignore` içinde `.env*` ve hemen altında `!.env.example` bulunur; log çıktılarından push `endpoint` URL'leri ve yetkilendirme belirteçleri maskelenir/çıkarılır.
+
+## 2. Veritabanı (RLS) ve Sunucu Yetkilendirmesi
+- Tüm Supabase tablolarında Row Level Security (RLS) zorunludur; `anon` yalnızca `products` ve güvenli özet `public_scrape_status` view'ını okuyabilir. Ham hata logları ve `push_subscriptions` `anon` erişimine kapalıdır.
+- `SUPABASE_SERVICE_ROLE_KEY` kullanan Next.js API rotaları RLS'yi atladığı için kendi yetkilendirmesini yapmak zorundadır.
+- Push abonelik güncelleme, silme ve test bildirimi uç noktaları sunucuda doğrulanan abonelik sahiplik belirtecini (`owner_token_hash`) kontrol eder ve test gönderiminde oran sınırı (rate limit) uygular.
+
+## 3. Web, API ve Scraper Güvenliği
+- Tüm API girdileri ve dış marka verileri şema doğrulamasından geçer; `dangerouslySetInnerHTML` kullanılmaz ve yalnızca `https://` ürün bağlantıları kabul edilir.
+- Scraper yalnızca `config/brands.json` içindeki tanımlı marka alan adlarına istek atar (SSRF koruması).
+- Üretimde güvenlik yanıt başlıkları (`X-Content-Type-Options`, `Referrer-Policy`, uygun CSP) etkinleştirilir; GitHub Actions yalnızca GitHub Secrets kullanır.
