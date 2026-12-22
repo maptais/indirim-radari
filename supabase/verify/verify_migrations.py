@@ -23,6 +23,12 @@ EXPECTED_MIGRATIONS = [
     "20261215000100_create_core_tables.sql",
     "20261215000200_create_indexes.sql",
     "20261215000300_create_public_views_and_rls.sql",
+    "20261222000100_create_user_accounts_and_saved_products.sql",
+]
+
+ACCOUNT_TABLES = [
+    "user_profiles",
+    "saved_products",
 ]
 
 CORE_TABLES = [
@@ -141,14 +147,16 @@ def main() -> int:
     m1 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[0]).read_text(encoding="utf-8")
     m2 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[1]).read_text(encoding="utf-8")
     m3 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[2]).read_text(encoding="utf-8")
+    m4 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[3]).read_text(encoding="utf-8")
     v2 = (VERIFY_DIR / "faz2_verification.sql").read_text(encoding="utf-8")
     v11 = (VERIFY_DIR / "faz11_migration_rehearsal.sql").read_text(encoding="utf-8")
 
-    # 1. Sözdizimi dengesi (tüm 5 SQL dosyası)
+    # 1. Sözdizimi dengesi (tüm 6 SQL dosyası)
     for name, content in [
         (EXPECTED_MIGRATIONS[0], m1),
         (EXPECTED_MIGRATIONS[1], m2),
         (EXPECTED_MIGRATIONS[2], m3),
+        (EXPECTED_MIGRATIONS[3], m4),
         ("faz2_verification.sql", v2),
         ("faz11_migration_rehearsal.sql", v11),
     ]:
@@ -189,6 +197,7 @@ def main() -> int:
         (EXPECTED_MIGRATIONS[0], m1),
         (EXPECTED_MIGRATIONS[1], m2),
         (EXPECTED_MIGRATIONS[2], m3),
+        (EXPECTED_MIGRATIONS[3], m4),
     ]:
         if re.search(r"\bDROP\s+TABLE\b|\bTRUNCATE\b", content, re.IGNORECASE):
             raise AssertionError(f"{name}: Yükseltme sırasında yıkıcı DROP TABLE/TRUNCATE tespit edildi.")
@@ -254,15 +263,43 @@ def main() -> int:
     assert "error_detail" not in view_body
     assert "*" not in view_body
 
+    # 6. Migrasyon 4: Kişisel hesap tabloları, push_subscriptions.user_id ve sıkı RLS
+    for tbl in ACCOUNT_TABLES:
+        assert f"ALTER TABLE public.{tbl} ENABLE ROW LEVEL SECURITY;" in m4
+        assert f"REVOKE ALL ON TABLE public.{tbl} FROM PUBLIC, anon, authenticated;" in m4
+        if re.search(
+            rf"GRANT\s+\w+\s+ON\s+TABLE\s+public\.{tbl}\s+TO\s+anon\b",
+            m4,
+            re.IGNORECASE,
+        ):
+            raise AssertionError(f"GÜVENLİK HATASI: {tbl} üzerinde anon GRANT var!")
+
+    assert "ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users (id)" in m4
+    assert "auth.uid() = user_id" in m4
+
+    fav_match = re.search(
+        r"CONSTRAINT\s+chk_user_profiles_favorite_brands\s+CHECK\s*\((.*?)\n\s*\)",
+        m4,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    if not fav_match:
+        raise AssertionError("M4 içinde chk_user_profiles_favorite_brands kısıtı bulunamadı.")
+    found_fav_brands = set(re.findall(r"'([a-z0-9_]+)'", fav_match.group(1)))
+    if found_fav_brands != expected_brands:
+        raise AssertionError(
+            f"chk_user_profiles_favorite_brands uyuşmuyor: fark={found_fav_brands ^ expected_brands}"
+        )
+
     summary = {
         "status": "OK",
         "migrations_checked": len(EXPECTED_MIGRATIONS),
         "verify_scripts_checked": 2,
         "core_tables": len(CORE_TABLES),
+        "account_tables": len(ACCOUNT_TABLES),
         "indexes_verified": len(idx_matches),
         "brands_parity": f"{len(expected_brands)}/{len(expected_brands)}",
         "groups_parity": f"{len(expected_groups)}/{len(expected_groups)}",
-        "rls_tables": len(CORE_TABLES),
+        "rls_tables": len(CORE_TABLES) + len(ACCOUNT_TABLES),
         "fresh_install_dependency_order": "PASS",
         "upgrade_safety_no_destructive_ddl": "PASS",
         "public_scrape_status_least_privilege": "PASS (14 safe cols, error_detail excluded)",
