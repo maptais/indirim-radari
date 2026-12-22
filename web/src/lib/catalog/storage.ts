@@ -169,6 +169,7 @@ export function areFeedFiltersEqual(a: FeedFilters, b: FeedFilters): boolean {
     a.gender === b.gender &&
     a.brand === b.brand &&
     (a.categoryType ?? "all") === (b.categoryType ?? "all") &&
+    (a.subCategory ?? "all") === (b.subCategory ?? "all") &&
     a.size === b.size &&
     a.q === b.q &&
     a.onlyDiscounted === b.onlyDiscounted &&
@@ -202,6 +203,9 @@ export function buildCatalogApiUrl(
 
   if (filters.categoryType && filters.categoryType !== "all") {
     params.set("categoryType", filters.categoryType);
+    if (filters.subCategory && filters.subCategory !== "all") {
+      params.set("subCategory", filters.subCategory);
+    }
   }
 
   if (filters.size !== "") {

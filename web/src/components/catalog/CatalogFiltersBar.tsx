@@ -22,8 +22,11 @@ import {
   CATALOG_CATEGORY_LABELS,
   CATALOG_SORT_LABELS,
   CATALOG_SORT_OPTIONS,
+  CATALOG_SUBCATEGORY_LABELS,
+  CATALOG_SUBCATEGORY_OPTIONS,
   type CatalogCategoryFilter,
   type CatalogSortOption,
+  type CatalogSubcategoryFilter,
   type FeedFilters,
 } from "@/lib/catalog/types";
 
@@ -63,6 +66,12 @@ export function CatalogFiltersBar({
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const activeCategory: CatalogCategoryFilter = filters.categoryType ?? "all";
+  const activeSubCategory: CatalogSubcategoryFilter =
+    activeCategory !== "all" ? (filters.subCategory ?? "all") : "all";
+  const subCategoryOptions =
+    activeCategory !== "all"
+      ? CATALOG_SUBCATEGORY_OPTIONS[activeCategory]
+      : null;
   const drawerFilterCount = countDrawerFilters(filters);
   const showReset = hasActiveFilters(filters) || searchInput.trim() !== "";
   const hasProfile = Boolean(authenticated && profile);
@@ -125,13 +134,13 @@ export function CatalogFiltersBar({
         )}
       </div>
 
-      {/* 2. Satır: Yalnızca öne çıkan Ürün Türü / Kategori + Marka hızlı seçicileri */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {/* Ürün Türü / Kategori hızlı seçimi */}
+      {/* 2. Satır: 4 Ana Kategori sekmesi + Marka hızlı seçici */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+        {/* Ürün Türü / Ana Kategori hızlı seçimi */}
         <div
           role="group"
-          aria-label="Ürün türü filtresi"
-          className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1"
+          aria-label="Ana kategori filtresi"
+          className="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1"
         >
           {CATALOG_CATEGORY_FILTERS.map((cat) => {
             const active = activeCategory === cat;
@@ -143,10 +152,11 @@ export function CatalogFiltersBar({
                 onClick={() =>
                   onFilterChange({
                     categoryType: cat === "all" ? undefined : cat,
+                    subCategory: undefined,
                   })
                 }
                 className={[
-                  "min-h-[40px] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
+                  "min-h-[40px] whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition-colors min-[400px]:text-xs sm:px-2.5 sm:text-sm",
                   active
                     ? "bg-[var(--accent)] text-[var(--accent-on-solid)]"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
@@ -193,6 +203,39 @@ export function CatalogFiltersBar({
           </select>
         </div>
       </div>
+
+      {/* 2.5. Satır: Dinamik alt kategori çipleri (Tümü seçiliyken gizli) */}
+      {subCategoryOptions ? (
+        <div
+          role="group"
+          aria-label={`${CATALOG_CATEGORY_LABELS[activeCategory]} alt kategori filtresi`}
+          className="scrollbar-none -mx-0.5 flex items-center gap-1.5 overflow-x-auto px-0.5 py-0.5"
+        >
+          {subCategoryOptions.map((sub) => {
+            const active = activeSubCategory === sub;
+            return (
+              <button
+                key={sub}
+                type="button"
+                aria-pressed={active}
+                onClick={() =>
+                  onFilterChange({
+                    subCategory: sub === "all" ? undefined : sub,
+                  })
+                }
+                className={[
+                  "inline-flex min-h-[34px] shrink-0 items-center whitespace-nowrap rounded-full border px-3 py-1 text-xs transition-colors",
+                  active
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+                ].join(" ")}
+              >
+                {CATALOG_SUBCATEGORY_LABELS[sub]}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       {/* 3. Satır: Kompakt Profilime Göre etiketi + "Filtreler" çekmece düğmesi */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">

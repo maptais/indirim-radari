@@ -1,0 +1,736 @@
+import type { BrandCategoryType } from "../brands";
+import type {
+  CatalogCategoryFilter,
+  CatalogMainCategory,
+  CatalogSubcategoryFilter,
+} from "./types";
+
+export interface CategoryFilterRule {
+  /** İzin verilen DB `category_type` sütunu değerleri. */
+  readonly allowedCategoryTypes: readonly BrandCategoryType[];
+  /**
+   * `true` ise `category_type === "shoes"` satırları başlıkta anahtar kelime
+   * geçmese bile dahil edilir (`mixed` satırlar ise anahtar kelime gerektirir).
+   * Hariç tutma anahtar kelimeleri her durumda uygulanır.
+   */
+  readonly allowPureShoesWithoutKeyword?: boolean;
+  /** Başlıkta en az biri geçmesi gereken Türkçe/İngilizce anahtar kelimeler. */
+  readonly includeKeywords: readonly string[];
+  /** Başlıkta hiçbiri geçmemesi gereken çakışma önleyici anahtar kelimeler. */
+  readonly excludeKeywords: readonly string[];
+}
+
+/** Giyim sonuçlarına ayakkabıların sızmasını önleyen anahtar kelimeler. */
+const SHOE_EXCLUSION_KEYWORDS: readonly string[] = [
+  "ayakkabı",
+  "ayakkabi",
+  "sneaker",
+  "çizme",
+  "çİzme",
+  "cizme",
+  "sandalet",
+  "terlik",
+  "loafer",
+  "mokasen",
+  "stiletto",
+  "topuklu",
+  "babet",
+  "espadril",
+  "krampon",
+  "boots",
+  "footwear",
+  "shoe",
+];
+
+/** Üst Giyim sonuçlarına şort, pantolon, etek gibi alt giyimlerin sızmasını önler. */
+const BOTTOM_EXCLUSION_KEYWORDS: readonly string[] = [
+  "pantolon",
+  "trouser",
+  "pants",
+  "şort",
+  "shorts",
+  "bermuda",
+  " etek",
+  "skirt",
+  "skort",
+  "eşofman alt",
+  "esofman alt",
+  "jogger",
+  "sweatpant",
+  "tayt",
+  "legging",
+  "chino",
+  "kapri",
+  "capri",
+  "şalvar",
+  "salvar",
+  "palazzo",
+  "culotte",
+];
+
+/** Alt Giyim sonuçlarına kot ceket, gömlek, trençkot, petek dokulu kazak vb. sızmasını önler. */
+const TOP_EXCLUSION_KEYWORDS: readonly string[] = [
+  "ceket",
+  "jacket",
+  "blazer",
+  "mont",
+  "kaban",
+  "parka",
+  "trençkot",
+  "trenckot",
+  "palto",
+  "yelek",
+  "vest",
+  "gilet",
+  "gömlek",
+  "gomlek",
+  "bluz",
+  "blouse",
+  "tişört",
+  "tİşört",
+  "tisort",
+  "t-shirt",
+  "tshirt",
+  "sweatshirt",
+  "hoodie",
+  "kazak",
+  "hırka",
+  "hirka",
+  "sweater",
+  "cardigan",
+  "eşofman üst",
+  "esofman ust",
+  "atlet",
+  "bodysuit",
+  "petek",
+];
+
+/** Ayakkabı sonuçlarına giyim ürünlerinin (`mixed` markalar dahil) sızmasını önler. */
+const CLOTHING_EXCLUSION_KEYWORDS: readonly string[] = [
+  "pantolon",
+  "ceket",
+  "mont",
+  "kaban",
+  "parka",
+  "trençkot",
+  "gömlek",
+  "gomlek",
+  "tişört",
+  "tİşört",
+  "tisort",
+  "t-shirt",
+  "tshirt",
+  "sweatshirt",
+  "hoodie",
+  "kazak",
+  "hırka",
+  "hirka",
+  "şort",
+  "shorts",
+  " etek",
+  "skirt",
+  "elbise",
+  "dress",
+  "yelek",
+  "eşofman",
+  "esofman",
+  "jean",
+  "bluz",
+  "çanta",
+  "canta",
+  "bere",
+  "şapka",
+  "sapka",
+];
+
+const TOPS_ALL_RULE: CategoryFilterRule = {
+  allowedCategoryTypes: ["clothing", "mixed"],
+  includeKeywords: [
+    "mont",
+    "kaban",
+    "parka",
+    "trençkot",
+    "trenckot",
+    "trench",
+    "palto",
+    "pardösü",
+    "pardosu",
+    "yağmurluk",
+    "yagmurluk",
+    "anorak",
+    "puffer",
+    "coat",
+    "ceket",
+    "blazer",
+    "yelek",
+    "bomber",
+    "jacket",
+    "vest",
+    "gilet",
+    "shacket",
+    "sweat",
+    "hoodie",
+    "kapüşonlu",
+    "kapusonlu",
+    "kapşonlu",
+    "kapsonlu",
+    "polar",
+    "fleece",
+    "crewneck",
+    "eşofman üst",
+    "esofman ust",
+    "kazak",
+    "hırka",
+    "hirka",
+    "triko",
+    "süveter",
+    "suveter",
+    "sweater",
+    "cardigan",
+    "pullover",
+    "jumper",
+    "knit",
+    "gömlek",
+    "gomlek",
+    "bluz",
+    "blouse",
+    "tunik",
+    "tunic",
+    "shirt",
+    "tişört",
+    "tİşört",
+    "tisort",
+    "polo",
+    "atlet",
+    "bodysuit",
+    "büstiyer",
+    "bustiyer",
+    "crop top",
+    "tank top",
+  ],
+  excludeKeywords: [...BOTTOM_EXCLUSION_KEYWORDS, ...SHOE_EXCLUSION_KEYWORDS],
+};
+
+const BOTTOMS_ALL_RULE: CategoryFilterRule = {
+  allowedCategoryTypes: ["clothing", "mixed"],
+  includeKeywords: [
+    "jean",
+    "kot pantolon",
+    "denim pantolon",
+    "jegging",
+    "pantolon",
+    "trouser",
+    "pants",
+    "chino",
+    "palazzo",
+    "culotte",
+    "tayt",
+    "legging",
+    "kapri",
+    "capri",
+    "şalvar",
+    "salvar",
+    "eşofman",
+    "esofman",
+    "jogger",
+    "sweatpant",
+    "track pant",
+    "şort",
+    "shorts",
+    "bermuda",
+    "boardshort",
+    "etek",
+    "skirt",
+    "skort",
+  ],
+  excludeKeywords: [...TOP_EXCLUSION_KEYWORDS, ...SHOE_EXCLUSION_KEYWORDS],
+};
+
+const SHOES_ALL_RULE: CategoryFilterRule = {
+  allowedCategoryTypes: ["shoes", "mixed"],
+  allowPureShoesWithoutKeyword: true,
+  includeKeywords: [
+    "ayakkabı",
+    "ayakkabi",
+    "sneaker",
+    "bot",
+    "boot",
+    "çizme",
+    "çİzme",
+    "cizme",
+    "sandal",
+    "terlik",
+    "slipper",
+    "loafer",
+    "mokasen",
+    "stiletto",
+    "topuklu",
+    "babet",
+    "espadril",
+    "krampon",
+    "footwear",
+    "shoe",
+  ],
+  excludeKeywords: [...CLOTHING_EXCLUSION_KEYWORDS],
+};
+
+const SUBCATEGORY_RULES: Readonly<
+  Record<
+    CatalogMainCategory,
+    Readonly<Partial<Record<CatalogSubcategoryFilter, CategoryFilterRule>>>
+  >
+> = {
+  tops: {
+    all: TOPS_ALL_RULE,
+    coats: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: [
+        "mont",
+        "kaban",
+        "parka",
+        "trençkot",
+        "trenckot",
+        "trench",
+        "palto",
+        "pardösü",
+        "pardosu",
+        "yağmurluk",
+        "yagmurluk",
+        "anorak",
+        "puffer",
+        "şişme",
+        "şİşme",
+        "sisme",
+        "coat",
+      ],
+      excludeKeywords: [
+        ...BOTTOM_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        "yelek",
+        "vest",
+        "gilet",
+        "waistcoat",
+      ],
+    },
+    jackets: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: [
+        "ceket",
+        "blazer",
+        "yelek",
+        "bomber",
+        "jacket",
+        "vest",
+        "gilet",
+        "harrington",
+        "biker",
+        "varsity",
+        "shacket",
+      ],
+      excludeKeywords: [
+        ...BOTTOM_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+      ],
+    },
+    sweatshirts: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: [
+        "sweatshirt",
+        "hoodie",
+        "kapüşonlu",
+        "kapusonlu",
+        "kapşonlu",
+        "kapsonlu",
+        "polar",
+        "fleece",
+        "crewneck",
+        "eşofman üst",
+        "esofman ust",
+      ],
+      excludeKeywords: [
+        ...BOTTOM_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        "mont",
+        "kaban",
+        "parka",
+        "trençkot",
+        "trenckot",
+        "yağmurluk",
+        "yagmurluk",
+        "yelek",
+        "elbise",
+        "dress",
+      ],
+    },
+    knitwear: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: [
+        "kazak",
+        "hırka",
+        "hirka",
+        "triko",
+        "süveter",
+        "suveter",
+        "sweater",
+        "cardigan",
+        "pullover",
+        "jumper",
+        "knit",
+        "boğazlı",
+        "bogazli",
+        "turtleneck",
+      ],
+      excludeKeywords: [
+        ...BOTTOM_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        "elbise",
+        "dress",
+        "bere",
+        "atkı",
+        "atki",
+        "şal",
+        "eldiven",
+        "çorap",
+        "corap",
+      ],
+    },
+    shirts: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: [
+        "gömlek",
+        "gomlek",
+        "bluz",
+        "blouse",
+        "tunik",
+        "tunic",
+        "overshirt",
+        "shirt",
+      ],
+      excludeKeywords: [
+        ...BOTTOM_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        "t-shirt",
+        "tshirt",
+        "t shirt",
+        "tişört",
+        "tİşört",
+        "tisort",
+        "sweatshirt",
+        "elbise",
+        "dress",
+      ],
+    },
+    tshirts: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: [
+        "tişört",
+        "tİşört",
+        "tisort",
+        "t-shirt",
+        "tshirt",
+        "t shirt",
+        "polo",
+        "atlet",
+        "tank top",
+        "bodysuit",
+        "büstiyer",
+        "bustiyer",
+        "crop top",
+        "singlet",
+      ],
+      excludeKeywords: [
+        ...BOTTOM_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        "kazak",
+        "triko",
+        "hırka",
+        "hirka",
+        "sweatshirt",
+        "hoodie",
+        "elbise",
+        "dress",
+      ],
+    },
+  },
+  bottoms: {
+    all: BOTTOMS_ALL_RULE,
+    jeans: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: ["jean", "kot pantolon", "denim pantolon", "jegging"],
+      excludeKeywords: [
+        ...TOP_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        "şort",
+        "shorts",
+        "etek",
+        "skirt",
+        "elbise",
+        "dress",
+      ],
+    },
+    trousers: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: [
+        "pantolon",
+        "trouser",
+        "pants",
+        "chino",
+        "palazzo",
+        "culotte",
+        "tayt",
+        "legging",
+        "kapri",
+        "capri",
+        "şalvar",
+        "salvar",
+      ],
+      excludeKeywords: [
+        ...TOP_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        "jean",
+        "kot pantolon",
+        "denim pantolon",
+        "eşofman",
+        "esofman",
+        "jogger",
+        "sweatpant",
+      ],
+    },
+    joggers: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: [
+        "eşofman",
+        "esofman",
+        "jogger",
+        "sweatpant",
+        "track pant",
+        "trackpant",
+      ],
+      excludeKeywords: [
+        ...TOP_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        "şort",
+        "shorts",
+      ],
+    },
+    shorts: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: [
+        "şort",
+        "shorts",
+        "bermuda",
+        "boardshort",
+        "biker short",
+        "deniz sortu",
+        "skort",
+      ],
+      excludeKeywords: [...TOP_EXCLUSION_KEYWORDS, ...SHOE_EXCLUSION_KEYWORDS],
+    },
+    skirts: {
+      allowedCategoryTypes: ["clothing", "mixed"],
+      includeKeywords: ["etek", "skirt", "skort"],
+      excludeKeywords: [...TOP_EXCLUSION_KEYWORDS, ...SHOE_EXCLUSION_KEYWORDS],
+    },
+  },
+  shoes: {
+    all: SHOES_ALL_RULE,
+    sneakers: {
+      allowedCategoryTypes: ["shoes", "mixed"],
+      includeKeywords: [
+        "sneaker",
+        "air force",
+        "dunk",
+        "samba",
+        "gazelle",
+        "campus",
+        "stan smith",
+        "superstar",
+        "old skool",
+        "chuck",
+        "all star",
+        "air max",
+        "jordan",
+        "club c",
+        "smash",
+        "court",
+        "skate",
+      ],
+      excludeKeywords: [
+        ...CLOTHING_EXCLUSION_KEYWORDS,
+        "çizme",
+        "çİzme",
+        "cizme",
+        "sandal",
+        "terlik",
+        "slipper",
+        "loafer",
+        "stiletto",
+        "topuklu",
+        "babet",
+        "krampon",
+        "kar bot",
+        "outdoor bot",
+      ],
+    },
+    boots: {
+      allowedCategoryTypes: ["shoes", "mixed"],
+      includeKeywords: [
+        "bot",
+        "boot",
+        "çizme",
+        "çİzme",
+        "cizme",
+        "postal",
+        "chelsea",
+        "chukka",
+      ],
+      excludeKeywords: [
+        ...CLOTHING_EXCLUSION_KEYWORDS,
+        "botanik",
+        "botanical",
+        "robot",
+      ],
+    },
+    sports: {
+      allowedCategoryTypes: ["shoes", "mixed"],
+      includeKeywords: [
+        "spor ayakkab",
+        "koşu",
+        "kosu",
+        "running",
+        "runner",
+        "training",
+        "antrenman",
+        "fitness",
+        "basketbol",
+        "basketball",
+        "futbol",
+        "football",
+        "krampon",
+        "tenis",
+        "tennis",
+        "outdoor",
+        "trekking",
+        "hiking",
+        "trail",
+        "yürüyüş",
+        "yuruyus",
+        "walking",
+        "halı saha",
+        "hali saha",
+        "athletic",
+        "ultraboost",
+        "pegasus",
+        "duramo",
+      ],
+      excludeKeywords: [...CLOTHING_EXCLUSION_KEYWORDS],
+    },
+    casual: {
+      allowedCategoryTypes: ["shoes", "mixed"],
+      includeKeywords: [
+        "günlük",
+        "gunluk",
+        "casual",
+        "loafer",
+        "mokasen",
+        "makosen",
+        "moccasin",
+        "babet",
+        "ballet",
+        "espadril",
+        "oxford",
+        "derby",
+        "derbi",
+        "brogue",
+        "sandal",
+        "terlik",
+        "slipper",
+        "slide",
+        "mule",
+        "klasik ayakkab",
+        "classic",
+        "lifestyle",
+        "slip-on",
+        "slip on",
+        "kanvas",
+        "canvas",
+        "topuklu",
+        "stiletto",
+      ],
+      excludeKeywords: [...CLOTHING_EXCLUSION_KEYWORDS],
+    },
+  },
+};
+
+export function getCategoryFilterRule(
+  categoryType?: CatalogCategoryFilter,
+  subCategory?: CatalogSubcategoryFilter
+): CategoryFilterRule | null {
+  if (!categoryType || categoryType === "all") {
+    return null;
+  }
+
+  const group = SUBCATEGORY_RULES[categoryType];
+  if (!group) {
+    return null;
+  }
+
+  const targetSub: CatalogSubcategoryFilter = subCategory ?? "all";
+  return group[targetSub] ?? group.all ?? null;
+}
+
+export function matchesCategoryRuleInMemory(
+  row: { title: string; category_type: string },
+  categoryType?: CatalogCategoryFilter,
+  subCategory?: CatalogSubcategoryFilter
+): boolean {
+  const rule = getCategoryFilterRule(categoryType, subCategory);
+  if (!rule) {
+    return true;
+  }
+
+  if (
+    !rule.allowedCategoryTypes.includes(row.category_type as BrandCategoryType)
+  ) {
+    return false;
+  }
+
+  const titleLower = row.title.toLocaleLowerCase("tr-TR");
+
+  for (const kw of rule.excludeKeywords) {
+    if (titleLower.includes(kw.toLocaleLowerCase("tr-TR"))) {
+      return false;
+    }
+  }
+
+  if (rule.allowPureShoesWithoutKeyword && row.category_type === "shoes") {
+    return true;
+  }
+
+  for (const kw of rule.includeKeywords) {
+    if (titleLower.includes(kw.toLocaleLowerCase("tr-TR"))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * PostgREST `.or(...)` ifadesi üretir.
+ * - `allowPureShoesWithoutKeyword`: `category_type.eq.shoes,and(category_type.eq.mixed,or(...))`
+ * - Diğer tüm kurallar: `title.ilike.%kw1%,title.ilike.%kw2%,...`
+ */
+export function buildPostgrestCategoryOrFilter(
+  rule: CategoryFilterRule
+): string {
+  const titleClauses = rule.includeKeywords
+    .map((kw) => `title.ilike.%${kw}%`)
+    .join(",");
+
+  if (rule.allowPureShoesWithoutKeyword) {
+    return `category_type.eq.shoes,and(category_type.eq.mixed,or(${titleClauses}))`;
+  }
+
+  return titleClauses;
+}

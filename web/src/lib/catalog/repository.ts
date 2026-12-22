@@ -1,5 +1,10 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
+  buildPostgrestCategoryOrFilter,
+  getCategoryFilterRule,
+  matchesCategoryRuleInMemory,
+} from "./categories";
+import {
   escapeIlikePattern,
   normalizeCatalogQuery,
   sanitizeCatalogProduct,
@@ -66,10 +71,21 @@ export class SupabaseCatalogRepository implements CatalogRepository {
       builder = builder.in("brand", query.brands);
     }
 
-    if (query.categoryType === "clothing") {
-      builder = builder.in("category_type", ["clothing", "mixed"]);
-    } else if (query.categoryType === "shoes") {
-      builder = builder.in("category_type", ["shoes", "mixed"]);
+    const categoryRule = getCategoryFilterRule(
+      query.categoryType,
+      query.subCategory
+    );
+    if (categoryRule) {
+      builder = builder.in("category_type", [
+        ...categoryRule.allowedCategoryTypes,
+      ]);
+      const orExpr = buildPostgrestCategoryOrFilter(categoryRule);
+      if (orExpr) {
+        builder = builder.or(orExpr);
+      }
+      for (const excludeKw of categoryRule.excludeKeywords) {
+        builder = builder.not("title", "ilike", `%${excludeKw}%`);
+      }
     }
 
     if (query.size !== "") {
@@ -258,14 +274,14 @@ export class InMemoryCatalogRepository implements CatalogRepository {
       } else if (query.brands && query.brands.length > 0) {
         if (!query.brands.includes(row.brand as never)) return false;
       }
-      if (query.categoryType === "clothing") {
-        if (row.category_type !== "clothing" && row.category_type !== "mixed") {
-          return false;
-        }
-      } else if (query.categoryType === "shoes") {
-        if (row.category_type !== "shoes" && row.category_type !== "mixed") {
-          return false;
-        }
+      if (
+        !matchesCategoryRuleInMemory(
+          row,
+          query.categoryType,
+          query.subCategory
+        )
+      ) {
+        return false;
       }
       if (query.size !== "") {
         const sizes = Array.isArray(row.in_stock_sizes)

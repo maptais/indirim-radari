@@ -21,7 +21,13 @@ import {
   InMemoryCatalogRepository,
   type SyntheticProductRecord,
 } from "../src/lib/catalog/repository";
-import { buildCatalogApiUrl } from "../src/lib/catalog/storage";
+import {
+  buildCatalogApiUrl,
+  FEED_FILTERS_STORAGE_KEY,
+  readStoredFeedFilters,
+  type StorageLike,
+} from "../src/lib/catalog/storage";
+import { normalizeCatalogQuery } from "../src/lib/catalog/sanitize";
 import { DEFAULT_FEED_FILTERS } from "../src/lib/catalog/types";
 
 describe("Kişisel Hesap, Onboarding Doğrulama ve Profil Eşleme", () => {
@@ -218,13 +224,273 @@ describe("Sadeleştirilmiş Ana Ekran — Kategori, Çoklu Cinsiyet ve Çoklu Be
 
     // URL serileştirme
     const url = buildCatalogApiUrl(
-      { ...DEFAULT_FEED_FILTERS, categoryType: "shoes" },
+      { ...DEFAULT_FEED_FILTERS, categoryType: "shoes", subCategory: "sneakers" },
       1,
       24,
       { genders: ["men", "unisex"], sizes: ["42", "43"] }
     );
     assert.match(url, /categoryType=shoes/);
+    assert.match(url, /subCategory=sneakers/);
     assert.match(url, /genders=men%2Cunisex/);
     assert.match(url, /sizes=42%2C43/);
+  });
+
+  it("iki kademeli kategori/alt kategori filtreleri çakışmasız çalışır ve eski localStorage değerleri güvenle Tümü'ne düşer", async () => {
+    const baseRow: Omit<
+      SyntheticProductRecord,
+      "id" | "brand" | "title" | "category_type"
+    > = {
+      gender: "unisex",
+      product_url: "https://www.zara.com/tr/item",
+      image_url: null,
+      currency: "TRY",
+      list_price: 2000,
+      current_price: 1000,
+      prev_verified_price: 1500,
+      discount_rate: 33.33,
+      list_discount_rate: 50,
+      in_stock_sizes: ["M", "42"],
+      critical_sizes: [],
+      has_critical_stock: false,
+      updated_at: "2026-12-22T10:00:00.000Z",
+      is_active: true,
+    };
+
+    const rows: SyntheticProductRecord[] = [
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000201",
+        brand: "bershka",
+        title: "Midi Boy Suni Deri Trençkot",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000202",
+        brand: "fashfed",
+        title: "Tommy Hilfiger Boyfriend Denim Ceket",
+        category_type: "mixed",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000203",
+        brand: "zara",
+        title: "Şişme Yelek",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000204",
+        brand: "hm",
+        title: "Oversize Kapüşonlu Sweatshirt",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000205",
+        brand: "mavi",
+        title: "Petek Dokulu Triko Kazak",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000206",
+        brand: "mango",
+        title: "Keten Oversize Gömlek",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000207",
+        brand: "fashfed",
+        title: "Lacoste Classic Fit Polo Tişört",
+        category_type: "mixed",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000208",
+        brand: "mavi",
+        title: "Slim Fit Mavi Jean",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000209",
+        brand: "bershka",
+        title: "Baggy Fit Kargo Pantolon",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000210",
+        brand: "defacto",
+        title: "Regular Fit Eşofman Altı",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000211",
+        brand: "zara",
+        title: "Keten Bermuda Şort",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000212",
+        brand: "mango",
+        title: "Pileli Midi Etek",
+        category_type: "clothing",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000213",
+        brand: "fashfed",
+        title: "Nike Dunk Low Retro Erkek Sneaker",
+        category_type: "mixed",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000214",
+        brand: "instreet",
+        title: "Deri Chelsea Bot",
+        category_type: "shoes",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000215",
+        brand: "barcin",
+        title: "New Balance 530 Koşu Ayakkabısı",
+        category_type: "shoes",
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000216",
+        brand: "instreet",
+        title: "Süet Günlük Loafer Ayakkabı",
+        category_type: "shoes",
+      },
+    ];
+
+    const repo = new InMemoryCatalogRepository(rows);
+
+    // 1. Üst Giyim (Tümü): 201..207 gelmeli; şort, pantolon, jean, etek, ayakkabı asla gelmemeli
+    const topsAll = await executeCatalogQuery(repo, { categoryType: "tops" });
+    assert.deepEqual(
+      topsAll.items.map((i) => i.id).sort(),
+      [
+        "00000000-0000-4000-8000-000000000201",
+        "00000000-0000-4000-8000-000000000202",
+        "00000000-0000-4000-8000-000000000203",
+        "00000000-0000-4000-8000-000000000204",
+        "00000000-0000-4000-8000-000000000205",
+        "00000000-0000-4000-8000-000000000206",
+        "00000000-0000-4000-8000-000000000207",
+      ]
+    );
+
+    // Mont & Kaban: Trençkot gelmeli, Şişme Yelek gelmemeli
+    const coats = await executeCatalogQuery(repo, {
+      categoryType: "tops",
+      subCategory: "coats",
+    });
+    assert.deepEqual(
+      coats.items.map((i) => i.id),
+      ["00000000-0000-4000-8000-000000000201"]
+    );
+
+    // Gömlek: Keten Gömlek gelmeli; Tişört/Sweatshirt gelmemeli
+    const shirts = await executeCatalogQuery(repo, {
+      categoryType: "tops",
+      subCategory: "shirts",
+    });
+    assert.deepEqual(
+      shirts.items.map((i) => i.id),
+      ["00000000-0000-4000-8000-000000000206"]
+    );
+
+    // 2. Alt Giyim (Tümü): 208..212 gelmeli; Denim Ceket, Trençkot, Petek Kazak gelmemeli
+    const bottomsAll = await executeCatalogQuery(repo, {
+      categoryType: "bottoms",
+    });
+    assert.deepEqual(
+      bottomsAll.items.map((i) => i.id).sort(),
+      [
+        "00000000-0000-4000-8000-000000000208",
+        "00000000-0000-4000-8000-000000000209",
+        "00000000-0000-4000-8000-000000000210",
+        "00000000-0000-4000-8000-000000000211",
+        "00000000-0000-4000-8000-000000000212",
+      ]
+    );
+
+    // Etek: yalnızca Pileli Midi Etek (Petek Dokulu Kazak sızmamalı)
+    const skirts = await executeCatalogQuery(repo, {
+      categoryType: "bottoms",
+      subCategory: "skirts",
+    });
+    assert.deepEqual(
+      skirts.items.map((i) => i.id),
+      ["00000000-0000-4000-8000-000000000212"]
+    );
+
+    // 3. Ayakkabı (Tümü): 213..216 gelmeli; fashfed giyim ürünleri (202, 207) sızmamalı
+    const shoesAll = await executeCatalogQuery(repo, {
+      categoryType: "shoes",
+    });
+    assert.deepEqual(
+      shoesAll.items.map((i) => i.id).sort(),
+      [
+        "00000000-0000-4000-8000-000000000213",
+        "00000000-0000-4000-8000-000000000214",
+        "00000000-0000-4000-8000-000000000215",
+        "00000000-0000-4000-8000-000000000216",
+      ]
+    );
+
+    const boots = await executeCatalogQuery(repo, {
+      categoryType: "shoes",
+      subCategory: "boots",
+    });
+    assert.deepEqual(
+      boots.items.map((i) => i.id),
+      ["00000000-0000-4000-8000-000000000214"]
+    );
+
+    // 4. localStorage eski `clothing` / `giyim` değerleri güvenli varsayılana (Tümü) düşer
+    const map = new Map<string, string>();
+    const fakeStorage: StorageLike = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, v),
+      removeItem: (k) => {
+        map.delete(k);
+      },
+    };
+
+    for (const legacyCategory of ["clothing", "giyim", "GIYIM"]) {
+      fakeStorage.setItem(
+        FEED_FILTERS_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          filters: {
+            ...DEFAULT_FEED_FILTERS,
+            brand: "zara",
+            categoryType: legacyCategory,
+            subCategory: "shirts",
+          },
+        })
+      );
+      const read = readStoredFeedFilters(fakeStorage);
+      assert.equal(read.wasCorrupted, false);
+      assert.equal(read.filters.brand, "zara");
+      assert.equal(read.filters.categoryType, undefined);
+      assert.equal(read.filters.subCategory, undefined);
+    }
+
+    // 5. Uyuşmayan ana/alt kategori kombinasyonu URL sorgusunda temizlenir
+    const mismatched = normalizeCatalogQuery(
+      new URLSearchParams("categoryType=tops&subCategory=sneakers")
+    );
+    assert.equal(mismatched.categoryType, "tops");
+    assert.equal(mismatched.subCategory, undefined);
   });
 });

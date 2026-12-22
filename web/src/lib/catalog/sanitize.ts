@@ -11,6 +11,7 @@ import {
 import {
   CATALOG_CATEGORY_FILTERS,
   CATALOG_SORT_OPTIONS,
+  CATALOG_SUBCATEGORY_OPTIONS,
   DEFAULT_CATALOG_QUERY,
   DEFAULT_FEED_FILTERS,
   DEFAULT_PAGE_SIZE,
@@ -18,9 +19,11 @@ import {
   MAX_SEARCH_LENGTH,
   MAX_SIZE_LENGTH,
   type CatalogCategoryFilter,
+  type CatalogMainCategory,
   type CatalogProduct,
   type CatalogQuery,
   type CatalogSortOption,
+  type CatalogSubcategoryFilter,
   type FeedFilters,
   type RawProductRow,
 } from "./types";
@@ -30,6 +33,13 @@ const GENDER_FILTER_SET: ReadonlySet<string> = new Set(CATALOG_GENDER_FILTERS);
 const CATEGORY_FILTER_SET: ReadonlySet<string> = new Set(
   CATALOG_CATEGORY_FILTERS
 );
+const SUBCATEGORY_FILTER_SETS: Readonly<
+  Record<CatalogMainCategory, ReadonlySet<string>>
+> = {
+  tops: new Set(CATALOG_SUBCATEGORY_OPTIONS.tops),
+  bottoms: new Set(CATALOG_SUBCATEGORY_OPTIONS.bottoms),
+  shoes: new Set(CATALOG_SUBCATEGORY_OPTIONS.shoes),
+};
 const SORT_OPTION_SET: ReadonlySet<string> = new Set(CATALOG_SORT_OPTIONS);
 const CATEGORY_TYPE_SET: ReadonlySet<string> = new Set([
   "clothing",
@@ -124,6 +134,7 @@ export function sanitizeFeedFilters(input: unknown): FeedFilters {
     ? (rawBrand as BrandSlug)
     : "";
 
+  // Eski `clothing` / `giyim` veya geçersiz değerler güvenle `all` (Tümü) varsayılanına düşer.
   const rawCategory =
     typeof record.categoryType === "string"
       ? record.categoryType.trim().toLowerCase()
@@ -133,6 +144,16 @@ export function sanitizeFeedFilters(input: unknown): FeedFilters {
   )
     ? (rawCategory as CatalogCategoryFilter)
     : "all";
+
+  const rawSubCategory =
+    typeof record.subCategory === "string"
+      ? record.subCategory.trim().toLowerCase()
+      : "";
+  const subCategory: CatalogSubcategoryFilter =
+    categoryType !== "all" &&
+    SUBCATEGORY_FILTER_SETS[categoryType].has(rawSubCategory)
+      ? (rawSubCategory as CatalogSubcategoryFilter)
+      : "all";
 
   const size = normalizeSizeInput(record.size);
   const q = normalizeSearchQuery(record.q);
@@ -157,6 +178,9 @@ export function sanitizeFeedFilters(input: unknown): FeedFilters {
 
   if (categoryType !== "all") {
     base.categoryType = categoryType;
+    if (subCategory !== "all") {
+      base.subCategory = subCategory;
+    }
   }
 
   return base;
@@ -237,6 +261,8 @@ export function normalizeCatalogQuery(
           brand: input.get("brand") ?? undefined,
           brands: input.get("brands") ?? undefined,
           categoryType: input.get("categoryType") ?? undefined,
+          subCategory:
+            input.get("subCategory") ?? input.get("subcategory") ?? undefined,
           size: input.get("size") ?? undefined,
           sizes: input.get("sizes") ?? undefined,
           q: input.get("q") ?? undefined,
@@ -276,6 +302,7 @@ export function hasActiveFilters(filters: FeedFilters): boolean {
     filters.gender !== DEFAULT_FEED_FILTERS.gender ||
     filters.brand !== DEFAULT_FEED_FILTERS.brand ||
     (filters.categoryType ?? "all") !== "all" ||
+    (filters.subCategory ?? "all") !== "all" ||
     filters.size !== DEFAULT_FEED_FILTERS.size ||
     filters.q !== DEFAULT_FEED_FILTERS.q ||
     filters.onlyDiscounted !== DEFAULT_FEED_FILTERS.onlyDiscounted ||
@@ -289,6 +316,7 @@ export function countActiveFilters(filters: FeedFilters): number {
   if (filters.gender !== "all") count += 1;
   if (filters.brand !== "") count += 1;
   if ((filters.categoryType ?? "all") !== "all") count += 1;
+  if ((filters.subCategory ?? "all") !== "all") count += 1;
   if (filters.size !== "") count += 1;
   if (filters.q !== "") count += 1;
   if (filters.onlyDiscounted) count += 1;

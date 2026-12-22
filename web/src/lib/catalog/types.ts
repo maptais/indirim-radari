@@ -42,21 +42,70 @@ export const CATALOG_SORT_LABELS: Readonly<Record<CatalogSortOption, string>> = 
   price_desc: "En Yüksek Fiyat",
 };
 
-export const CATALOG_CATEGORY_FILTERS = ["all", "clothing", "shoes"] as const;
+export const CATALOG_CATEGORY_FILTERS = [
+  "all",
+  "tops",
+  "bottoms",
+  "shoes",
+] as const;
 export type CatalogCategoryFilter = (typeof CATALOG_CATEGORY_FILTERS)[number];
+export type CatalogMainCategory = Exclude<CatalogCategoryFilter, "all">;
 
 export const CATALOG_CATEGORY_LABELS: Readonly<
   Record<CatalogCategoryFilter, string>
 > = {
   all: "Tümü",
-  clothing: "Giyim",
+  tops: "Üst Giyim",
+  bottoms: "Alt Giyim",
   shoes: "Ayakkabı",
+};
+
+export const CATALOG_SUBCATEGORY_OPTIONS = {
+  tops: [
+    "all",
+    "coats",
+    "jackets",
+    "sweatshirts",
+    "knitwear",
+    "shirts",
+    "tshirts",
+  ],
+  bottoms: ["all", "jeans", "trousers", "joggers", "shorts", "skirts"],
+  shoes: ["all", "sneakers", "boots", "sports", "casual"],
+} as const satisfies Record<CatalogMainCategory, readonly string[]>;
+
+export type CatalogSubcategoryFilter =
+  (typeof CATALOG_SUBCATEGORY_OPTIONS)[CatalogMainCategory][number];
+
+export const CATALOG_SUBCATEGORY_LABELS: Readonly<
+  Record<CatalogSubcategoryFilter, string>
+> = {
+  all: "Tümü",
+  // Üst Giyim
+  coats: "Mont & Kaban",
+  jackets: "Ceket & Yelek",
+  sweatshirts: "Sweatshirt",
+  knitwear: "Kazak & Hırka",
+  shirts: "Gömlek",
+  tshirts: "Tişört",
+  // Alt Giyim
+  jeans: "Jean & Kot",
+  trousers: "Pantolon",
+  joggers: "Eşofman",
+  shorts: "Şort",
+  skirts: "Etek",
+  // Ayakkabı
+  sneakers: "Sneaker",
+  boots: "Bot & Çizme",
+  sports: "Spor & Koşu",
+  casual: "Günlük",
 };
 
 export interface FeedFilters {
   gender: CatalogGenderFilter;
   brand: BrandSlug | "";
   categoryType?: CatalogCategoryFilter;
+  subCategory?: CatalogSubcategoryFilter;
   size: string;
   q: string;
   onlyDiscounted: boolean;

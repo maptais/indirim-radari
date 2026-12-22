@@ -106,6 +106,16 @@ body {
   padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1.5rem);
 }
 
+/* Yatay alt kategori çipleri için temiz kaydırma */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Koyu tema kaydırma çubuğu */
 @media (pointer: fine) {
   ::-webkit-scrollbar {

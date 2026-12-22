@@ -46,7 +46,7 @@ function buildProfileOverrides(
   const genders = mapProfileGenderToAdultGenders(profile.gender);
   const category = filters.categoryType ?? "all";
   const sizes =
-    category === "clothing"
+    category === "tops" || category === "bottoms"
       ? profile.clothingSizes
       : category === "shoes"
         ? profile.shoeSizes
@@ -343,8 +343,20 @@ export function CatalogFeedClient({
         ...filters,
         ...patch,
       };
-      if (nextFilters.categoryType === "all") {
+      const categoryChanged =
+        "categoryType" in patch &&
+        (patch.categoryType ?? "all") !== (filters.categoryType ?? "all");
+      if (categoryChanged && !("subCategory" in patch)) {
+        delete nextFilters.subCategory;
+      }
+      if (!nextFilters.categoryType || nextFilters.categoryType === "all") {
         delete nextFilters.categoryType;
+        delete nextFilters.subCategory;
+      } else if (
+        !nextFilters.subCategory ||
+        nextFilters.subCategory === "all"
+      ) {
+        delete nextFilters.subCategory;
       }
       const nextOverrides = buildProfileOverrides(
         session.authenticated ? session.profile : null,
