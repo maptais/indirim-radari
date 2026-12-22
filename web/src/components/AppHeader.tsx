@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { HeaderAccountActions } from "@/components/account/HeaderAccountActions";
 
 export function AppHeader() {
   return (
@@ -36,13 +37,7 @@ export function AppHeader() {
           </span>
         </Link>
 
-        <span className="hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)] sm:inline-flex">
-          <span
-            aria-hidden="true"
-            className="h-2 w-2 rounded-full bg-[var(--discount-solid)]"
-          />
-          Yetişkin kataloğu açık
-        </span>
+        <HeaderAccountActions />
       </div>
     </header>
   );

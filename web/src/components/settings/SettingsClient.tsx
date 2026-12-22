@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAccount } from "@/components/account/AccountProvider";
+import {
+  getCombinedProfileSizes,
+  mapProfileGenderToPushChoice,
+  type UserProfile,
+} from "@/lib/account/types";
 import {
   BRAND_BY_SLUG,
   BRAND_CATALOG,
@@ -31,6 +37,7 @@ import {
   type PushGenderChoice,
   type PushPreferencesFormState,
 } from "@/lib/push/client";
+import { AccountProfileCard } from "./AccountProfileCard";
 import { IosPwaGuideCard } from "./IosPwaGuideCard";
 
 type FeedbackKind = "success" | "info" | "warning" | "error";
@@ -92,6 +99,7 @@ function getFeedbackClasses(kind: FeedbackKind): string {
 
 export function SettingsClient() {
   const vapidPublicKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "").trim();
+  const { session } = useAccount();
 
   const [env, setEnv] = useState<PushEnvironmentInfo | null>(null);
   const [subscription, setSubscription] =
@@ -110,6 +118,7 @@ export function SettingsClient() {
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [cooldownSeconds, setCooldownSeconds] = useState<number>(0);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
+  const prefilledFromProfileRef = useRef<boolean>(false);
 
   const hasUnsavedChanges = useMemo(() => {
     if (!subscription) return false;
@@ -164,6 +173,36 @@ export function SettingsClient() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [cooldownSeconds]);
+
+  const applyProfileToPushForm = useCallback((profile: UserProfile) => {
+    setForm((prev) => ({
+      ...prev,
+      genderFilter: mapProfileGenderToPushChoice(profile.gender),
+      sizes: getCombinedProfileSizes(profile),
+      brands: [...profile.favoriteBrands],
+    }));
+  }, []);
+
+  // Giriş yapmış kullanıcının henüz aktif push aboneliği yoksa formu profiliyle ön doldur
+  useEffect(() => {
+    if (
+      isCheckingSubscription ||
+      subscription ||
+      prefilledFromProfileRef.current ||
+      !session.authenticated ||
+      !session.profile
+    ) {
+      return;
+    }
+    prefilledFromProfileRef.current = true;
+    applyProfileToPushForm(session.profile);
+  }, [
+    isCheckingSubscription,
+    subscription,
+    session.authenticated,
+    session.profile,
+    applyProfileToPushForm,
+  ]);
 
   const toggleSize = useCallback((size: string) => {
     setForm((prev) => {
@@ -554,6 +593,9 @@ export function SettingsClient() {
           istenmez; aşağıdaki düğmeyle istediğiniz zaman açıp kapatabilirsiniz.
         </p>
       </div>
+
+      {/* Kişisel Hesap ve Profil Tercihleri */}
+      <AccountProfileCard onApplyProfileToPushForm={applyProfileToPushForm} />
 
       {/* Cinsiyet & Yerel Filtre Ayrımı Bilgi Kartı (UX Kuralı Zorunlu) */}
       <div

@@ -47,6 +47,7 @@ export interface CreateSubscriptionRowInput {
   p256dh: string;
   auth: string;
   owner_token_hash: string;
+  user_id?: string | null;
   genders: AdultGender[];
   sizes: string[];
   brands: BrandSlug[];
@@ -56,6 +57,7 @@ export interface CreateSubscriptionRowInput {
 }
 
 export interface UpdateSubscriptionPreferencesInput {
+  user_id?: string | null;
   genders?: AdultGender[];
   sizes?: string[];
   brands?: BrandSlug[];
@@ -219,22 +221,27 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
   async insertSubscription(
     input: CreateSubscriptionRowInput
   ): Promise<PublicSubscriptionSummary> {
+    const insertPayload: Record<string, unknown> = {
+      endpoint: input.endpoint,
+      p256dh: input.p256dh,
+      auth: input.auth,
+      owner_token_hash: input.owner_token_hash,
+      genders: input.genders,
+      sizes: input.sizes,
+      brands: input.brands,
+      min_discount: input.min_discount,
+      notify_price_drop: input.notify_price_drop,
+      notify_critical_stock: input.notify_critical_stock,
+      is_active: true,
+      deactivated_reason: null,
+    };
+    if (input.user_id !== undefined) {
+      insertPayload.user_id = input.user_id;
+    }
+
     const { data, error } = await this.client
       .from("push_subscriptions")
-      .insert({
-        endpoint: input.endpoint,
-        p256dh: input.p256dh,
-        auth: input.auth,
-        owner_token_hash: input.owner_token_hash,
-        genders: input.genders,
-        sizes: input.sizes,
-        brands: input.brands,
-        min_discount: input.min_discount,
-        notify_price_drop: input.notify_price_drop,
-        notify_critical_stock: input.notify_critical_stock,
-        is_active: true,
-        deactivated_reason: null,
-      })
+      .insert(insertPayload)
       .select(SUBSCRIPTION_PUBLIC_COLUMNS)
       .single();
 
@@ -256,6 +263,9 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
     };
     if (input.owner_token_hash !== undefined) {
       updatePayload.owner_token_hash = input.owner_token_hash;
+    }
+    if (input.user_id !== undefined) {
+      updatePayload.user_id = input.user_id;
     }
     if (input.genders !== undefined) updatePayload.genders = input.genders;
     if (input.sizes !== undefined) updatePayload.sizes = input.sizes;
@@ -326,5 +336,50 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
     if (error) {
       throw new Error(`DB_UPDATE_ERROR:${error.code ?? "UNKNOWN"}`);
     }
+  }
+}
+
+/**
+ * Giriş yapmış kullanıcının bağlı aktif Web Push aboneliklerini profilindeki
+ * cinsiyet, beden ve favori marka tercihleriyle uyumlu hale getirir.
+ * Sunucu hizmet anahtarı yoksa veya bağlı abonelik yoksa sessizce `false` döner.
+ */
+export async function syncLinkedPushSubscriptionsForUser(
+  userId: string,
+  preferences: {
+    genders: AdultGender[];
+    sizes: string[];
+    brands: BrandSlug[];
+  }
+): Promise<boolean> {
+  const url = (
+    process.env.SUPABASE_URL ??
+    process.env.NEXT_PUBLIC_SUPABASE_URL ??
+    ""
+  ).trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+  if (!url || !serviceRoleKey) {
+    return false;
+  }
+
+  try {
+    const client = getSupabaseServiceClient();
+    const { data, error } = await client
+      .from("push_subscriptions")
+      .update({
+        genders: preferences.genders,
+        sizes: preferences.sizes,
+        brands: preferences.brands,
+      })
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .select("id");
+
+    if (error) {
+      return false;
+    }
+    return Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
   }
 }

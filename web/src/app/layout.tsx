@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { AccountProvider } from "@/components/account/AccountProvider";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
 import "./globals.css";
@@ -49,14 +50,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Ana içeriğe geç
         </a>
-        <AppHeader />
-        <main
-          id="main-content"
-          className="safe-main-padding mx-auto w-full max-w-7xl flex-1 px-4 pt-4 sm:px-6 sm:pt-6"
-        >
-          {children}
-        </main>
-        <BottomNav />
+        <AccountProvider>
+          <AppHeader />
+          <main
+            id="main-content"
+            className="safe-main-padding mx-auto w-full max-w-7xl flex-1 px-4 pt-4 sm:px-6 sm:pt-6"
+          >
+            {children}
+          </main>
+          <BottomNav />
+        </AccountProvider>
       </body>
     </html>
   );

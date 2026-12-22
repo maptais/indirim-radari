@@ -9,6 +9,7 @@ import {
   type CatalogGenderFilter,
 } from "../brands";
 import {
+  CATALOG_CATEGORY_FILTERS,
   CATALOG_SORT_OPTIONS,
   DEFAULT_CATALOG_QUERY,
   DEFAULT_FEED_FILTERS,
@@ -16,6 +17,7 @@ import {
   MAX_PAGE_SIZE,
   MAX_SEARCH_LENGTH,
   MAX_SIZE_LENGTH,
+  type CatalogCategoryFilter,
   type CatalogProduct,
   type CatalogQuery,
   type CatalogSortOption,
@@ -25,6 +27,9 @@ import {
 
 const ADULT_GENDER_SET: ReadonlySet<string> = new Set(ADULT_GENDERS);
 const GENDER_FILTER_SET: ReadonlySet<string> = new Set(CATALOG_GENDER_FILTERS);
+const CATEGORY_FILTER_SET: ReadonlySet<string> = new Set(
+  CATALOG_CATEGORY_FILTERS
+);
 const SORT_OPTION_SET: ReadonlySet<string> = new Set(CATALOG_SORT_OPTIONS);
 const CATEGORY_TYPE_SET: ReadonlySet<string> = new Set([
   "clothing",
@@ -119,6 +124,16 @@ export function sanitizeFeedFilters(input: unknown): FeedFilters {
     ? (rawBrand as BrandSlug)
     : "";
 
+  const rawCategory =
+    typeof record.categoryType === "string"
+      ? record.categoryType.trim().toLowerCase()
+      : "";
+  const categoryType: CatalogCategoryFilter = CATEGORY_FILTER_SET.has(
+    rawCategory
+  )
+    ? (rawCategory as CatalogCategoryFilter)
+    : "all";
+
   const size = normalizeSizeInput(record.size);
   const q = normalizeSearchQuery(record.q);
   const onlyDiscounted = parseBooleanParam(record.onlyDiscounted);
@@ -130,7 +145,7 @@ export function sanitizeFeedFilters(input: unknown): FeedFilters {
     ? (rawSort as CatalogSortOption)
     : DEFAULT_FEED_FILTERS.sort;
 
-  return {
+  const base: FeedFilters = {
     gender,
     brand,
     size,
@@ -139,6 +154,72 @@ export function sanitizeFeedFilters(input: unknown): FeedFilters {
     onlyCritical,
     sort,
   };
+
+  if (categoryType !== "all") {
+    base.categoryType = categoryType;
+  }
+
+  return base;
+}
+
+function parseListParam(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((v): v is string => typeof v === "string");
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function sanitizeGenderList(raw: unknown): AdultGender[] | undefined {
+  const items = parseListParam(raw);
+  if (items.length === 0) return undefined;
+  const seen = new Set<string>();
+  const out: AdultGender[] = [];
+  for (const item of items) {
+    const clean = item.trim().toLowerCase();
+    if (ADULT_GENDER_SET.has(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean as AdultGender);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function sanitizeSizeListParam(raw: unknown): string[] | undefined {
+  const items = parseListParam(raw);
+  if (items.length === 0) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    const clean = normalizeSizeInput(item);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+      if (out.length >= 30) break;
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function sanitizeBrandListParam(raw: unknown): BrandSlug[] | undefined {
+  const items = parseListParam(raw);
+  if (items.length === 0) return undefined;
+  const seen = new Set<string>();
+  const out: BrandSlug[] = [];
+  for (const item of items) {
+    const clean = item.trim().toLowerCase();
+    if (VALID_BRAND_SET.has(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean as BrandSlug);
+      if (out.length >= 20) break;
+    }
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 export function normalizeCatalogQuery(
@@ -152,8 +233,12 @@ export function normalizeCatalogQuery(
     input instanceof URLSearchParams
       ? {
           gender: input.get("gender") ?? undefined,
+          genders: input.get("genders") ?? undefined,
           brand: input.get("brand") ?? undefined,
+          brands: input.get("brands") ?? undefined,
+          categoryType: input.get("categoryType") ?? undefined,
           size: input.get("size") ?? undefined,
+          sizes: input.get("sizes") ?? undefined,
           q: input.get("q") ?? undefined,
           onlyDiscounted: input.get("onlyDiscounted") ?? undefined,
           onlyCritical: input.get("onlyCritical") ?? undefined,
@@ -164,6 +249,9 @@ export function normalizeCatalogQuery(
       : (input as Record<string, unknown>);
 
   const filters = sanitizeFeedFilters(rawObj);
+  const genders = sanitizeGenderList(rawObj.genders);
+  const sizes = sanitizeSizeListParam(rawObj.sizes);
+  const brands = sanitizeBrandListParam(rawObj.brands);
   const page = parsePositiveInt(rawObj.page, 1, 10_000);
   const pageSize = parsePositiveInt(
     rawObj.pageSize,
@@ -171,17 +259,23 @@ export function normalizeCatalogQuery(
     MAX_PAGE_SIZE
   );
 
-  return {
+  const normalized: CatalogQuery = {
     ...filters,
     page,
     pageSize,
   };
+  if (genders) normalized.genders = genders;
+  if (sizes) normalized.sizes = sizes;
+  if (brands) normalized.brands = brands;
+
+  return normalized;
 }
 
 export function hasActiveFilters(filters: FeedFilters): boolean {
   return (
     filters.gender !== DEFAULT_FEED_FILTERS.gender ||
     filters.brand !== DEFAULT_FEED_FILTERS.brand ||
+    (filters.categoryType ?? "all") !== "all" ||
     filters.size !== DEFAULT_FEED_FILTERS.size ||
     filters.q !== DEFAULT_FEED_FILTERS.q ||
     filters.onlyDiscounted !== DEFAULT_FEED_FILTERS.onlyDiscounted ||
@@ -194,6 +288,7 @@ export function countActiveFilters(filters: FeedFilters): number {
   let count = 0;
   if (filters.gender !== "all") count += 1;
   if (filters.brand !== "") count += 1;
+  if ((filters.categoryType ?? "all") !== "all") count += 1;
   if (filters.size !== "") count += 1;
   if (filters.q !== "") count += 1;
   if (filters.onlyDiscounted) count += 1;

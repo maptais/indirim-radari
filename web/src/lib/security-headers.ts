@@ -176,5 +176,22 @@ export function buildNextSecurityHeaderRules(
         },
       ],
     },
+    {
+      source: "/api/(account|auth|saved)/:path*",
+      headers: [
+        {
+          key: "Cache-Control",
+          value: "no-store, no-cache, must-revalidate, private",
+        },
+        {
+          key: "Pragma",
+          value: "no-cache",
+        },
+        {
+          key: "X-Content-Type-Options",
+          value: "nosniff",
+        },
+      ],
+    },
   ];
 }

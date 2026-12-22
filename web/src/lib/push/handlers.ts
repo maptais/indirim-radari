@@ -33,6 +33,20 @@ export interface PushHandlerDeps {
   rateLimiter?: SlidingWindowRateLimiter;
   now?: () => Date;
   generateToken?: () => string;
+  getAuthenticatedUserId?: () => Promise<string | null>;
+}
+
+async function resolveOptionalUserId(
+  deps?: PushHandlerDeps
+): Promise<string | null> {
+  if (!deps?.getAuthenticatedUserId) {
+    return null;
+  }
+  try {
+    return (await deps.getAuthenticatedUserId()) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function jsonNoStore(
@@ -153,6 +167,7 @@ export async function handleCreateSubscription(
   const input = validated.data;
   const secureCookie = isSecureRequest(request);
   const callerToken = extractOwnerToken(request.headers);
+  const authenticatedUserId = await resolveOptionalUserId(deps);
 
   try {
     const repo = getRepo(deps);
@@ -179,6 +194,7 @@ export async function handleCreateSubscription(
         p256dh: input.p256dh,
         auth: input.auth,
         owner_token_hash: isOwner ? undefined : tokenHash,
+        ...(authenticatedUserId ? { user_id: authenticatedUserId } : {}),
         genders: input.genders,
         sizes: input.sizes,
         brands: input.brands,
@@ -206,6 +222,7 @@ export async function handleCreateSubscription(
       p256dh: input.p256dh,
       auth: input.auth,
       owner_token_hash: ownerTokenHash,
+      ...(authenticatedUserId ? { user_id: authenticatedUserId } : {}),
       genders: input.genders,
       sizes: input.sizes,
       brands: input.brands,
@@ -285,10 +302,11 @@ export async function handlePatchSubscription(
       );
     }
 
-    const updated = await repo.updatePreferences(
-      existing.id,
-      validated.data.patch
-    );
+    const authenticatedUserId = await resolveOptionalUserId(deps);
+    const updated = await repo.updatePreferences(existing.id, {
+      ...validated.data.patch,
+      ...(authenticatedUserId ? { user_id: authenticatedUserId } : {}),
+    });
     if (!updated) {
       return jsonNoStore({ error: "Abonelik bulunamadı." }, 404);
     }

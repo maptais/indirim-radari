@@ -3,9 +3,14 @@ import {
   handleGetSubscription,
   handlePatchSubscription,
 } from "@/lib/push/handlers";
+import { getAuthenticatedUser } from "@/lib/supabase/server";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
+};
+
+const authDeps = {
+  getAuthenticatedUserId: async () => (await getAuthenticatedUser())?.id ?? null,
 };
 
 export async function GET(
@@ -21,7 +26,7 @@ export async function PATCH(
   context: RouteContext
 ): Promise<Response> {
   const { id } = await context.params;
-  return handlePatchSubscription(request, undefined, id);
+  return handlePatchSubscription(request, authDeps, id);
 }
 
 export async function DELETE(

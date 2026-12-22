@@ -12,6 +12,8 @@
   "include": [
     "src/lib/brands.ts",
     "src/lib/security-headers.ts",
+    "src/lib/account/types.ts",
+    "src/lib/account/validation.ts",
     "src/lib/catalog/types.ts",
     "src/lib/catalog/sanitize.ts",
     "src/lib/catalog/repository.ts",

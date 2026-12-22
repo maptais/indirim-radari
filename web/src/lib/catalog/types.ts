@@ -42,9 +42,21 @@ export const CATALOG_SORT_LABELS: Readonly<Record<CatalogSortOption, string>> = 
   price_desc: "En Yüksek Fiyat",
 };
 
+export const CATALOG_CATEGORY_FILTERS = ["all", "clothing", "shoes"] as const;
+export type CatalogCategoryFilter = (typeof CATALOG_CATEGORY_FILTERS)[number];
+
+export const CATALOG_CATEGORY_LABELS: Readonly<
+  Record<CatalogCategoryFilter, string>
+> = {
+  all: "Tümü",
+  clothing: "Giyim",
+  shoes: "Ayakkabı",
+};
+
 export interface FeedFilters {
   gender: CatalogGenderFilter;
   brand: BrandSlug | "";
+  categoryType?: CatalogCategoryFilter;
   size: string;
   q: string;
   onlyDiscounted: boolean;
@@ -62,7 +74,16 @@ export const DEFAULT_FEED_FILTERS: Readonly<FeedFilters> = Object.freeze({
   sort: "discount_desc",
 });
 
+export interface ProfileFilterOverrides {
+  genders?: AdultGender[];
+  sizes?: string[];
+  brands?: BrandSlug[];
+}
+
 export interface CatalogQuery extends FeedFilters {
+  genders?: AdultGender[];
+  sizes?: string[];
+  brands?: BrandSlug[];
   page: number;
   pageSize: number;
 }

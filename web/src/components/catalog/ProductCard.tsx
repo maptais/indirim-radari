@@ -66,7 +66,19 @@ function ProductImageFallback({
   );
 }
 
-export function ProductCard({ product }: { product: CatalogProduct }) {
+export interface ProductCardProps {
+  product: CatalogProduct;
+  isSaved?: boolean;
+  isSaving?: boolean;
+  onToggleSave?: (productId: string) => void;
+}
+
+export function ProductCard({
+  product,
+  isSaved = false,
+  isSaving = false,
+  onToggleSave,
+}: ProductCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
 
   const showImage = Boolean(product.imageUrl) && !imageFailed;
@@ -223,15 +235,15 @@ export function ProductCard({ product }: { product: CatalogProduct }) {
           )}
         </div>
 
-        {/* Güvenli dış ürün bağlantısı */}
-        <div className="mt-auto pt-1">
+        {/* Güvenli dış ürün bağlantısı + tek tıkla Kaydet (Yer İşareti) */}
+        <div className="mt-auto flex items-center gap-2 pt-1">
           {product.productUrl ? (
             <a
               href={product.productUrl}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`${product.brandName} ${product.title} ürününe git (yeni sekmede açılır)`}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3.5 py-2 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3.5 py-2 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)]"
             >
               <span>Ürüne Git</span>
               <svg
@@ -249,10 +261,44 @@ export function ProductCard({ product }: { product: CatalogProduct }) {
               </svg>
             </a>
           ) : (
-            <span className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 py-2 text-xs font-medium text-[var(--text-muted)]">
+            <span className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 py-2 text-xs font-medium text-[var(--text-muted)]">
               Güvenli bağlantı doğrulanamadı
             </span>
           )}
+
+          {onToggleSave ? (
+            <button
+              type="button"
+              disabled={isSaving}
+              aria-pressed={isSaved}
+              aria-label={
+                isSaved
+                  ? `${product.title} ürününü kaydedilenlerden çıkar`
+                  : `${product.title} ürününü kaydet`
+              }
+              title={isSaved ? "Kaydedilenlerden çıkar" : "Ürünü kaydet"}
+              onClick={() => onToggleSave(product.id)}
+              className={[
+                "inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-60",
+                isSaved
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] hover:bg-[var(--accent-soft)]/80"
+                  : "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:bg-[var(--bg-hover)] hover:text-[var(--accent-text)]",
+              ].join(" ")}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill={isSaved ? "currentColor" : "none"}
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-5 w-5"
+              >
+                <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+              </svg>
+            </button>
+          ) : null}
         </div>
       </div>
     </article>

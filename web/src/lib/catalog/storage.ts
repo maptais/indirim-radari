@@ -3,6 +3,7 @@ import {
   DEFAULT_FEED_FILTERS,
   DEFAULT_PAGE_SIZE,
   type FeedFilters,
+  type ProfileFilterOverrides,
 } from "./types";
 
 /**
@@ -167,6 +168,7 @@ export function areFeedFiltersEqual(a: FeedFilters, b: FeedFilters): boolean {
   return (
     a.gender === b.gender &&
     a.brand === b.brand &&
+    (a.categoryType ?? "all") === (b.categoryType ?? "all") &&
     a.size === b.size &&
     a.q === b.q &&
     a.onlyDiscounted === b.onlyDiscounted &&
@@ -178,12 +180,36 @@ export function areFeedFiltersEqual(a: FeedFilters, b: FeedFilters): boolean {
 export function buildCatalogApiUrl(
   filters: FeedFilters,
   page: number,
-  pageSize: number = DEFAULT_PAGE_SIZE
+  pageSize: number = DEFAULT_PAGE_SIZE,
+  profileOverrides?: ProfileFilterOverrides | null
 ): string {
   const params = new URLSearchParams();
-  if (filters.gender !== "all") params.set("gender", filters.gender);
-  if (filters.brand !== "") params.set("brand", filters.brand);
-  if (filters.size !== "") params.set("size", filters.size);
+  if (filters.gender !== "all") {
+    params.set("gender", filters.gender);
+  } else if (
+    profileOverrides?.genders &&
+    profileOverrides.genders.length > 0 &&
+    profileOverrides.genders.length < 3
+  ) {
+    params.set("genders", profileOverrides.genders.join(","));
+  }
+
+  if (filters.brand !== "") {
+    params.set("brand", filters.brand);
+  } else if (profileOverrides?.brands && profileOverrides.brands.length > 0) {
+    params.set("brands", profileOverrides.brands.join(","));
+  }
+
+  if (filters.categoryType && filters.categoryType !== "all") {
+    params.set("categoryType", filters.categoryType);
+  }
+
+  if (filters.size !== "") {
+    params.set("size", filters.size);
+  } else if (profileOverrides?.sizes && profileOverrides.sizes.length > 0) {
+    params.set("sizes", profileOverrides.sizes.join(","));
+  }
+
   if (filters.q !== "") params.set("q", filters.q);
   if (filters.onlyDiscounted) params.set("onlyDiscounted", "1");
   if (filters.onlyCritical) params.set("onlyCritical", "1");

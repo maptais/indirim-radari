@@ -10,11 +10,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsc -p tsconfig.test.json && node --test .next/test-build/tests/push-api.test.js .next/test-build/tests/catalog.test.js .next/test-build/tests/status-settings.test.js .next/test-build/tests/phase11-production-readiness.test.js .next/test-build/tests/phase12-release-config.test.js",
+    "test": "tsc -p tsconfig.test.json && node --test .next/test-build/tests/push-api.test.js .next/test-build/tests/catalog.test.js .next/test-build/tests/status-settings.test.js .next/test-build/tests/phase11-production-readiness.test.js .next/test-build/tests/phase12-release-config.test.js .next/test-build/tests/account-and-filters.test.js",
     "benchmark": "tsc -p tsconfig.test.json && node .next/test-build/scripts/benchmark-10k.js",
     "verify:live": "node scripts/verify-live-deployment.mjs"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
     "next": "16.5.1",
     "react": "19.3.1",

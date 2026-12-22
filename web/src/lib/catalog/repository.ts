@@ -52,14 +52,30 @@ export class SupabaseCatalogRepository implements CatalogRepository {
 
     if (query.gender !== "all") {
       builder = builder.eq("gender", query.gender);
+    } else if (
+      query.genders &&
+      query.genders.length > 0 &&
+      query.genders.length < 3
+    ) {
+      builder = builder.in("gender", query.genders);
     }
 
     if (query.brand !== "") {
       builder = builder.eq("brand", query.brand);
+    } else if (query.brands && query.brands.length > 0) {
+      builder = builder.in("brand", query.brands);
+    }
+
+    if (query.categoryType === "clothing") {
+      builder = builder.in("category_type", ["clothing", "mixed"]);
+    } else if (query.categoryType === "shoes") {
+      builder = builder.in("category_type", ["shoes", "mixed"]);
     }
 
     if (query.size !== "") {
       builder = builder.overlaps("in_stock_sizes", [query.size]);
+    } else if (query.sizes && query.sizes.length > 0) {
+      builder = builder.overlaps("in_stock_sizes", query.sizes);
     }
 
     if (query.onlyDiscounted) {
@@ -228,13 +244,39 @@ export class InMemoryCatalogRepository implements CatalogRepository {
     const normalizedQ = query.q.toLocaleLowerCase("tr-TR");
     const filtered = this.rows.filter((row) => {
       if (row.is_active === false) return false;
-      if (query.gender !== "all" && row.gender !== query.gender) return false;
-      if (query.brand !== "" && row.brand !== query.brand) return false;
+      if (query.gender !== "all") {
+        if (row.gender !== query.gender) return false;
+      } else if (
+        query.genders &&
+        query.genders.length > 0 &&
+        query.genders.length < 3
+      ) {
+        if (!query.genders.includes(row.gender as never)) return false;
+      }
+      if (query.brand !== "") {
+        if (row.brand !== query.brand) return false;
+      } else if (query.brands && query.brands.length > 0) {
+        if (!query.brands.includes(row.brand as never)) return false;
+      }
+      if (query.categoryType === "clothing") {
+        if (row.category_type !== "clothing" && row.category_type !== "mixed") {
+          return false;
+        }
+      } else if (query.categoryType === "shoes") {
+        if (row.category_type !== "shoes" && row.category_type !== "mixed") {
+          return false;
+        }
+      }
       if (query.size !== "") {
         const sizes = Array.isArray(row.in_stock_sizes)
           ? row.in_stock_sizes.map((s) => s.trim().toUpperCase())
           : [];
         if (!sizes.includes(query.size)) return false;
+      } else if (query.sizes && query.sizes.length > 0) {
+        const sizes = Array.isArray(row.in_stock_sizes)
+          ? row.in_stock_sizes.map((s) => s.trim().toUpperCase())
+          : [];
+        if (!query.sizes.some((target) => sizes.includes(target))) return false;
       }
       if (query.onlyDiscounted && !(Number(row.discount_rate) > 0)) {
         return false;

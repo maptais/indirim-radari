@@ -278,17 +278,20 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
       "20261215000100_create_core_tables.sql",
       "20261215000200_create_indexes.sql",
       "20261215000300_create_public_views_and_rls.sql",
+      "20261222000100_create_user_accounts_and_saved_products.sql",
     ]);
 
     const m1 = fs.readFileSync(path.join(migrationsDir, sqlFiles[0]), "utf8");
     const m2 = fs.readFileSync(path.join(migrationsDir, sqlFiles[1]), "utf8");
     const m3 = fs.readFileSync(path.join(migrationsDir, sqlFiles[2]), "utf8");
+    const m4 = fs.readFileSync(path.join(migrationsDir, sqlFiles[3]), "utf8");
 
     // Yükseltme güvenliği: yıkıcı DROP TABLE veya TRUNCATE yok
     for (const [label, sql] of [
       ["M1", m1],
       ["M2", m2],
       ["M3", m3],
+      ["M4", m4],
     ] as const) {
       assert.ok(
         !/\bDROP\s+TABLE\b/i.test(sql),
@@ -299,6 +302,24 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
         `${label} yıkıcı TRUNCATE içermemeli`
       );
     }
+
+    // M4 kişisel hesap ve kaydedilen ürünler sıkı RLS kontrolü
+    for (const accountTable of ["user_profiles", "saved_products"]) {
+      assert.ok(
+        m4.includes(`ALTER TABLE public.${accountTable} ENABLE ROW LEVEL SECURITY;`),
+        `RLS eksik: ${accountTable}`
+      );
+      assert.ok(
+        m4.includes(
+          `REVOKE ALL ON TABLE public.${accountTable} FROM PUBLIC, anon, authenticated;`
+        ),
+        `REVOKE ALL eksik: ${accountTable}`
+      );
+    }
+    assert.ok(m4.includes("auth.uid() = user_id"));
+    assert.ok(
+      m4.includes("ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users (id)")
+    );
 
     // 5 çekirdek tablonun tamamında RLS etkin ve PUBLIC/anon yetkileri sıfırlanmış
     const tables = [
