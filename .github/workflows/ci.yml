@@ -64,6 +64,9 @@ jobs:
       - name: Web bağımlılıklarını kur
         run: npm ci
 
+      - name: Next.js rota tiplerini üret
+        run: npx next typegen
+
       - name: TypeScript tip kontrolü
         run: npx tsc --noEmit
 

@@ -40,7 +40,11 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html lang="tr" className="h-full dark antialiased">
       <body className="flex min-h-dvh flex-col bg-[var(--bg-base)] text-[var(--text-primary)]">
