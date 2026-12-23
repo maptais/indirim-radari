@@ -1,14 +1,42 @@
 import { NextResponse } from "next/server";
-import { registerCredentialsSchema } from "@/lib/account/validation";
+import {
+  registerCredentialsSchema,
+  resolveTrustedSiteOrigin,
+} from "@/lib/account/validation";
+import {
+  extractClientIp,
+  registerAccountRateLimiter,
+  registerIpRateLimiter,
+} from "@/lib/rate-limit";
+import { PRIVATE_NO_STORE_CACHE_CONTROL } from "@/lib/security-headers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, private",
+  "Cache-Control": PRIVATE_NO_STORE_CACHE_CONTROL,
   Pragma: "no-cache",
+  Vary: "Cookie",
   "X-Content-Type-Options": "nosniff",
 };
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const clientIp = extractClientIp(request.headers);
+  const ipDecision = registerIpRateLimiter.checkAndConsume(clientIp);
+  if (!ipDecision.allowed) {
+    return NextResponse.json(
+      {
+        error: "Çok fazla kayıt denemesi yapıldı. Lütfen kısa süre sonra tekrar deneyin.",
+        retry_after_seconds: ipDecision.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "Retry-After": String(ipDecision.retryAfterSeconds),
+        },
+      }
+    );
+  }
+
   const supabase = await createServerSupabaseClient();
   if (!supabase) {
     return NextResponse.json(
@@ -39,25 +67,68 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const origin = new URL(request.url).origin;
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  const accountDecision = registerAccountRateLimiter.checkAndConsume(
+    `${clientIp}:${normalizedEmail}`
+  );
+  if (!accountDecision.allowed) {
+    return NextResponse.json(
+      {
+        error: "Çok fazla kayıt denemesi yapıldı. Lütfen kısa süre sonra tekrar deneyin.",
+        retry_after_seconds: accountDecision.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "Retry-After": String(accountDecision.retryAfterSeconds),
+        },
+      }
+    );
+  }
+
+  const trustedOrigin = resolveTrustedSiteOrigin(request.url);
+  const signUpOptions: {
+    emailRedirectTo?: string;
+    data?: { display_name: string };
+  } = {};
+  if (trustedOrigin) {
+    signUpOptions.emailRedirectTo = `${trustedOrigin}/auth/callback?next=/onboarding`;
+  }
+  if (parsed.data.display_name) {
+    signUpOptions.data = { display_name: parsed.data.display_name };
+  }
+
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
-    options: {
-      emailRedirectTo: `${origin}/auth/callback?next=/onboarding`,
-      data: parsed.data.display_name
-        ? { display_name: parsed.data.display_name }
-        : undefined,
-    },
+    options: signUpOptions,
   });
 
   if (error) {
     const lower = error.message.toLowerCase();
-    const message = lower.includes("already registered")
-      ? "Bu e-posta adresi ile zaten kayıtlı bir hesap bulunuyor."
-      : "Hesap oluşturulamadı. Bilgilerinizi kontrol edip tekrar deneyin.";
+    // E-posta numaralandırmasını (account enumeration) önlemek için kayıtlı e-postalarda
+    // yeni kayıtla ayırt edilemeyen genel yanıt dönülür.
+    if (
+      lower.includes("already registered") ||
+      lower.includes("already exists") ||
+      lower.includes("user already")
+    ) {
+      return NextResponse.json(
+        {
+          ok: true,
+          requiresEmailConfirmation: true,
+          onboardingCompleted: false,
+        },
+        { status: 201, headers: NO_STORE_HEADERS }
+      );
+    }
+
     return NextResponse.json(
-      { error: message },
+      {
+        error:
+          "Hesap oluşturulamadı. Bilgilerinizi kontrol edip tekrar deneyin.",
+      },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }

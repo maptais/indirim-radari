@@ -39,6 +39,73 @@ export function sanitizeInternalNextPath(
   return trimmed;
 }
 
+function parseTrustedOriginCandidate(
+  raw: string | undefined,
+  allowHttp: boolean
+): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f\s\\]/.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const allowedProtocol =
+      parsed.protocol === "https:" || (allowHttp && parsed.protocol === "http:");
+    if (!allowedProtocol) {
+      return null;
+    }
+    if (parsed.username || parsed.password) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function parseTrustedVercelHost(rawHost: string | undefined): string | null {
+  if (!rawHost) return null;
+  const trimmed = rawHost.trim();
+  if (
+    !trimmed ||
+    trimmed.includes("/") ||
+    trimmed.includes("@") ||
+    /[\u0000-\u001f\u007f\s\\]/.test(trimmed)
+  ) {
+    return null;
+  }
+  return parseTrustedOriginCandidate(`https://${trimmed}`, false);
+}
+
+/**
+ * `emailRedirectTo` ve `/auth/callback` yönlendirmeleri için doğrulanmış site origin'ini döner.
+ * Öncelik: `NEXT_PUBLIC_SITE_URL` -> `APP_URL` -> Vercel ortam değişkenleri.
+ * `request.url` fallback'i YALNIZCA geliştirme/test ortamında (`NODE_ENV !== "production"`) kullanılır.
+ */
+export function resolveTrustedSiteOrigin(
+  requestUrl?: string,
+  env: Readonly<Record<string, string | undefined>> = process.env
+): string | null {
+  const isProduction = env.NODE_ENV === "production";
+
+  const configured =
+    parseTrustedOriginCandidate(env.NEXT_PUBLIC_SITE_URL, !isProduction) ??
+    parseTrustedOriginCandidate(env.APP_URL, !isProduction) ??
+    parseTrustedVercelHost(env.VERCEL_PROJECT_PRODUCTION_URL) ??
+    parseTrustedVercelHost(env.VERCEL_URL);
+
+  if (configured) {
+    return configured;
+  }
+
+  if (!isProduction && requestUrl) {
+    return parseTrustedOriginCandidate(requestUrl, true);
+  }
+
+  return null;
+}
+
 const displayNameSchema = z
   .string()
   .trim()

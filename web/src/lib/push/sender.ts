@@ -1,4 +1,6 @@
+import dns from "node:dns";
 import { sendNotification } from "web-push";
+import { isPrivateOrReservedIp, isValidPushEndpoint } from "./validation";
 
 export interface WebPushTarget {
   endpoint: string;
@@ -31,6 +33,21 @@ export interface WebPushSender {
   ): Promise<WebPushSendResult>;
 }
 
+export type DnsLookupAllFn = (
+  hostname: string
+) => Promise<Array<{ address: string; family?: number }>>;
+
+export type SendNotificationFn = typeof sendNotification;
+
+export interface VapidWebPushSenderOptions {
+  dnsLookup?: DnsLookupAllFn;
+  sendNotificationFn?: SendNotificationFn;
+}
+
+const defaultDnsLookupAll: DnsLookupAllFn = async (hostname) => {
+  return dns.promises.lookup(hostname, { all: true, verbatim: true });
+};
+
 function resolveVapidConfig(): {
   publicKey: string;
   privateKey: string;
@@ -53,14 +70,72 @@ function resolveVapidConfig(): {
 }
 
 export class VapidWebPushSender implements WebPushSender {
+  private readonly dnsLookup: DnsLookupAllFn;
+  private readonly sendNotificationFn: SendNotificationFn;
+
+  constructor(options: VapidWebPushSenderOptions = {}) {
+    this.dnsLookup = options.dnsLookup ?? defaultDnsLookupAll;
+    this.sendNotificationFn = options.sendNotificationFn ?? sendNotification;
+  }
+
   async send(
     target: WebPushTarget,
     payload: WebPushNotificationPayload
   ): Promise<WebPushSendResult> {
+    // 1. Gönderim öncesi endpoint tekrar doğrulaması (allowlist + HTTPS + port + kontrol karakteri)
+    if (!isValidPushEndpoint(target.endpoint)) {
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: "INVALID_PUSH_ENDPOINT",
+      };
+    }
+
+    // 2. DNS çözümlemesi ile özel/loopback/link-local/metadata/reserved IP reddi (DNS rebinding & SSRF koruması)
+    let hostname: string;
+    try {
+      hostname = new URL(target.endpoint.trim()).hostname;
+    } catch {
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: "INVALID_PUSH_ENDPOINT",
+      };
+    }
+
+    let resolved: Array<{ address: string; family?: number }>;
+    try {
+      resolved = await this.dnsLookup(hostname);
+    } catch {
+      return {
+        ok: false,
+        statusCode: 502,
+        errorCode: "DNS_RESOLUTION_FAILED",
+      };
+    }
+
+    if (!Array.isArray(resolved) || resolved.length === 0) {
+      return {
+        ok: false,
+        statusCode: 502,
+        errorCode: "DNS_RESOLUTION_FAILED",
+      };
+    }
+
+    for (const record of resolved) {
+      if (!record?.address || isPrivateOrReservedIp(record.address)) {
+        return {
+          ok: false,
+          statusCode: 400,
+          errorCode: "SSRF_BLOCKED_IP",
+        };
+      }
+    }
+
     const { publicKey, privateKey, subject } = resolveVapidConfig();
 
     try {
-      const response = await sendNotification(
+      const response = await this.sendNotificationFn(
         target,
         JSON.stringify(payload),
         {

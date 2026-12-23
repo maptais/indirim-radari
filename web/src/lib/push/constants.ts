@@ -43,6 +43,7 @@ export const NO_STORE_HEADERS: Readonly<Record<string, string>> = {
   "Cache-Control": "no-store, no-cache, must-revalidate, private",
   Pragma: "no-cache",
   Vary: "Cookie, X-Push-Owner-Token",
+  "X-Content-Type-Options": "nosniff",
 };
 
 /** `02-performans-ve-hiz.mdc` gereği asla `select('*')` kullanılmaz. */
@@ -50,7 +51,7 @@ export const SUBSCRIPTION_PUBLIC_COLUMNS =
   "id,genders,sizes,brands,min_discount,notify_price_drop,notify_critical_stock,is_active,last_test_push_at,created_at,updated_at";
 
 export const SUBSCRIPTION_AUTH_COLUMNS =
-  "id,owner_token_hash,genders,sizes,brands,min_discount,notify_price_drop,notify_critical_stock,is_active,last_test_push_at,created_at,updated_at";
+  "id,owner_token_hash,user_id,genders,sizes,brands,min_discount,notify_price_drop,notify_critical_stock,is_active,last_test_push_at,created_at,updated_at";
 
 export const SUBSCRIPTION_DELIVERY_COLUMNS =
-  "id,endpoint,p256dh,auth,owner_token_hash,is_active,last_test_push_at";
+  "id,endpoint,p256dh,auth,owner_token_hash,user_id,is_active,last_test_push_at";

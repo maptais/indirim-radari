@@ -33,6 +33,7 @@ import {
   buildNextSecurityHeaderRules,
   PERMISSIONS_POLICY_VALUE,
   REFERRER_POLICY_VALUE,
+  STRICT_TRANSPORT_SECURITY_VALUE,
 } from "../src/lib/security-headers";
 import { PUBLIC_SCRAPE_STATUS_COLUMNS } from "../src/lib/status/types";
 
@@ -109,7 +110,15 @@ describe("Faz 11 — Üretim Güvenlik Yanıt Başlıkları ve CSP Uyumu", () =>
       !prodCsp.includes("http:"),
       "CSP içinde güvensiz http: şeması olmamalı"
     );
-    assert.match(prodCsp, /connect-src 'self' https:\/\/\*\.supabase\.co/);
+    // Geçerli https:// supabaseUrl verildiğinde wildcard yerine tek origin'e sabitlenir
+    assert.match(
+      prodCsp,
+      /connect-src 'self' https:\/\/demo-project\.supabase\.co(?:;|$)/
+    );
+    assert.ok(
+      !prodCsp.includes("https://*.supabase.co"),
+      "Geçerli supabaseUrl verildiğinde wildcard https://*.supabase.co kaldırılmalı"
+    );
     assert.match(prodCsp, /worker-src 'self'/);
     assert.match(prodCsp, /manifest-src 'self'/);
     assert.match(prodCsp, /object-src 'none'/);
@@ -118,18 +127,30 @@ describe("Faz 11 — Üretim Güvenlik Yanıt Başlıkları ve CSP Uyumu", () =>
     assert.match(prodCsp, /form-action 'self'/);
     assert.match(prodCsp, /upgrade-insecure-requests/);
 
-    // Özel HTTPS Supabase alan adı varsa connect-src'ye güvenli şekilde eklenir; http:// reddedilir
+    // Özel HTTPS Supabase alan adı varsa connect-src tek origin'e sabitlenir; http:// reddedilir ve fallback'e düşer
     const customCsp = buildContentSecurityPolicy({
       isDevelopment: false,
       supabaseUrl: "https://db.indirimradari.com",
     });
-    assert.ok(customCsp.includes("https://db.indirimradari.com"));
+    assert.match(
+      customCsp,
+      /connect-src 'self' https:\/\/db\.indirimradari\.com(?:;|$)/
+    );
+    assert.ok(!customCsp.includes("https://*.supabase.co"));
+    assert.match(customCsp, /upgrade-insecure-requests/);
 
     const insecureCustomCsp = buildContentSecurityPolicy({
       isDevelopment: false,
       supabaseUrl: "http://evil.local",
     });
     assert.ok(!insecureCustomCsp.includes("evil.local"));
+    assert.match(
+      insecureCustomCsp,
+      /connect-src 'self' https:\/\/\*\.supabase\.co(?:;|$)/
+    );
+
+    const devCsp = buildContentSecurityPolicy({ isDevelopment: true });
+    assert.ok(!devCsp.includes("upgrade-insecure-requests"));
 
     const globalHeaders = buildGlobalSecurityHeaders({ isDevelopment: false });
     const headerMap = new Map(globalHeaders.map((h) => [h.key, h.value]));
@@ -139,7 +160,18 @@ describe("Faz 11 — Üretim Güvenlik Yanıt Başlıkları ve CSP Uyumu", () =>
     assert.equal(headerMap.get("X-Frame-Options"), "DENY");
     assert.equal(headerMap.get("Permissions-Policy"), PERMISSIONS_POLICY_VALUE);
     assert.equal(headerMap.get("Cross-Origin-Opener-Policy"), "same-origin");
+    assert.equal(
+      headerMap.get("Strict-Transport-Security"),
+      STRICT_TRANSPORT_SECURITY_VALUE
+    );
     assert.ok(headerMap.get("Content-Security-Policy"));
+
+    const devGlobalHeaders = buildGlobalSecurityHeaders({ isDevelopment: true });
+    assert.equal(
+      devGlobalHeaders.some((h) => h.key === "Strict-Transport-Security"),
+      false,
+      "Geliştirme modunda HSTS başlığı eklenmemeli"
+    );
 
     const rules = buildNextSecurityHeaderRules({ isDevelopment: false });
     const swRule = rules.find((r) => r.source === "/sw.js");
@@ -161,6 +193,43 @@ describe("Faz 11 — Üretim Güvenlik Yanıt Başlıkları ve CSP Uyumu", () =>
       pushApiRule.headers.some(
         (h) => h.key === "Cache-Control" && /no-store/i.test(h.value)
       )
+    );
+    assert.ok(
+      pushApiRule.headers.some(
+        (h) => h.key === "Vary" && h.value.includes("Cookie")
+      )
+    );
+
+    // Özel API ve hassas sayfa rotalarının tamamında no-store + Pragma + Vary: Cookie bulunmalı
+    for (const privateSource of [
+      "/api/(account|auth|saved)/:path*",
+      "/auth/:path*",
+      "/settings",
+      "/onboarding",
+    ]) {
+      const rule = rules.find((r) => r.source === privateSource);
+      assert.ok(rule, `${privateSource} güvenlik başlık kuralı tanımlı olmalı`);
+      assert.ok(
+        rule.headers.some(
+          (h) => h.key === "Cache-Control" && /no-store/i.test(h.value)
+        ),
+        `${privateSource} no-store içermeli`
+      );
+      assert.ok(
+        rule.headers.some((h) => h.key === "Pragma" && h.value === "no-cache"),
+        `${privateSource} Pragma: no-cache içermeli`
+      );
+      assert.ok(
+        rule.headers.some((h) => h.key === "Vary" && h.value.includes("Cookie")),
+        `${privateSource} Vary: Cookie içermeli`
+      );
+    }
+
+    // Kullanılmayan tarayıcı Supabase istemcisi kaldırılmış olmalı (Auth çerezleri HttpOnly)
+    assert.equal(
+      fs.existsSync(path.join(WEB_ROOT, "src", "lib", "supabase", "client.ts")),
+      false,
+      "Kullanılmayan web/src/lib/supabase/client.ts kaldırılmış olmalıdır"
     );
 
     // next.config.ts tek kaynak güvenlik başlıklarını ve poweredByHeader: false ayarını kullanmalı

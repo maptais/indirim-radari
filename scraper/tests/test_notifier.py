@@ -569,6 +569,7 @@ class TestNotifierMatchingAndDeduplication(unittest.TestCase):
         sender = PyWebPushSender(
             vapid_private_key="fake-private-key-not-logged",
             vapid_claims_sub="mailto:alerts@example.com",
+            dns_resolver=lambda _host: ["17.188.178.203"],
         )
 
         fake_resp = SimpleNamespace(status_code=410, text="Gone")

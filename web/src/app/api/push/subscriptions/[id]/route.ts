@@ -18,7 +18,7 @@ export async function GET(
   context: RouteContext
 ): Promise<Response> {
   const { id } = await context.params;
-  return handleGetSubscription(request, undefined, id);
+  return handleGetSubscription(request, authDeps, id);
 }
 
 export async function PATCH(
@@ -34,5 +34,5 @@ export async function DELETE(
   context: RouteContext
 ): Promise<Response> {
   const { id } = await context.params;
-  return handleDeleteSubscription(request, undefined, id);
+  return handleDeleteSubscription(request, authDeps, id);
 }

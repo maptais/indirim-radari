@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import {
   formatProfileSummaryLabel,
@@ -12,10 +14,12 @@ import {
 import {
   isValidAccountUuid,
   profileUpdateSchema,
+  resolveTrustedSiteOrigin,
   sanitizeInternalNextPath,
   sanitizeUserProfileRow,
   savedProductMutationSchema,
 } from "../src/lib/account/validation";
+import { getHardenedSupabaseCookieOptions } from "../src/lib/supabase/config";
 import {
   executeCatalogQuery,
   InMemoryCatalogRepository,
@@ -124,6 +128,145 @@ describe("Kişisel Hesap, Onboarding Doğrulama ve Profil Eşleme", () => {
     assert.equal(sanitizedRow.gender, "unisex");
     assert.deepEqual(sanitizedRow.clothingSizes, ["M"]);
     assert.deepEqual(sanitizedRow.favoriteBrands, ["zara"]);
+  });
+
+  it("origin sabitleme, Supabase HttpOnly/Secure çerezleri, /api/catalog proxy dışlaması ve e-posta numaralandırma korumasını doğrular", () => {
+    // 1. resolveTrustedSiteOrigin: üretimde yalnız doğrulanmış https:// ortam değişkeni, request.url fallback yok
+    assert.equal(
+      resolveTrustedSiteOrigin("https://evil-host.example/api/auth/register", {
+        NODE_ENV: "production",
+        NEXT_PUBLIC_SITE_URL: "https://indirimradari.com/subpath",
+      }),
+      "https://indirimradari.com"
+    );
+    assert.equal(
+      resolveTrustedSiteOrigin("https://evil-host.example/api/auth/register", {
+        NODE_ENV: "production",
+        APP_URL: "https://app.indirimradari.com",
+      }),
+      "https://app.indirimradari.com"
+    );
+    assert.equal(
+      resolveTrustedSiteOrigin("https://evil-host.example/api/auth/register", {
+        NODE_ENV: "production",
+        NEXT_PUBLIC_SITE_URL: "http://insecure.example",
+      }),
+      null
+    );
+    assert.equal(
+      resolveTrustedSiteOrigin("https://evil-host.example/api/auth/register", {
+        NODE_ENV: "production",
+      }),
+      null
+    );
+    // Geliştirme/test ortamında güvenli request.url fallback desteklenir
+    assert.equal(
+      resolveTrustedSiteOrigin("http://localhost:3000/api/auth/register", {
+        NODE_ENV: "development",
+      }),
+      "http://localhost:3000"
+    );
+
+    // 2. Supabase Auth çerezleri HttpOnly + SameSite=Lax + üretimde Secure
+    assert.deepEqual(getHardenedSupabaseCookieOptions("production"), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+      path: "/",
+    });
+    assert.deepEqual(getHardenedSupabaseCookieOptions("development"), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: false,
+      path: "/",
+    });
+
+    const webRoot = process.cwd();
+    const serverSrc = fs.readFileSync(
+      path.join(webRoot, "src/lib/supabase/server.ts"),
+      "utf8"
+    );
+    assert.ok(serverSrc.includes("httpOnly: true"));
+    assert.ok(serverSrc.includes('sameSite: "lax"'));
+    assert.ok(serverSrc.includes("getHardenedSupabaseCookieOptions"));
+
+    const sessionSrc = fs.readFileSync(
+      path.join(webRoot, "src/lib/supabase/session.ts"),
+      "utf8"
+    );
+    assert.ok(sessionSrc.includes("httpOnly: true"));
+    assert.ok(sessionSrc.includes('sameSite: "lax"'));
+    assert.ok(sessionSrc.includes("shouldSkipSessionRefresh"));
+    assert.ok(sessionSrc.includes('Vary", "Cookie"'));
+
+    // 3. proxy.ts /api/catalog yolunu oturum yenilemesinden dışlar
+    const proxySrc = fs.readFileSync(path.join(webRoot, "src/proxy.ts"), "utf8");
+    assert.ok(proxySrc.includes("api/catalog"));
+
+    // 4. Kayıt ucu kayıtlı e-posta ifşa etmez ve origin için resolveTrustedSiteOrigin kullanır
+    const registerSrc = fs.readFileSync(
+      path.join(webRoot, "src/app/api/auth/register/route.ts"),
+      "utf8"
+    );
+    assert.ok(!registerSrc.includes("zaten kayıtlı"));
+    assert.ok(registerSrc.includes("resolveTrustedSiteOrigin"));
+    assert.ok(registerSrc.includes('Vary: "Cookie"'));
+    assert.ok(registerSrc.includes("registerIpRateLimiter"));
+
+    // 5. /auth/callback no-store + Vary: Cookie + resolveTrustedSiteOrigin kullanır
+    const callbackSrc = fs.readFileSync(
+      path.join(webRoot, "src/app/auth/callback/route.ts"),
+      "utf8"
+    );
+    assert.ok(callbackSrc.includes("resolveTrustedSiteOrigin"));
+    assert.ok(callbackSrc.includes("PRIVATE_NO_STORE_CACHE_CONTROL"));
+    assert.ok(callbackSrc.includes('Vary: "Cookie"'));
+
+    // 6. Logout push user_id bağını koparır ve ir_push_owner çerezini temizler
+    const logoutSrc = fs.readFileSync(
+      path.join(webRoot, "src/app/api/auth/logout/route.ts"),
+      "utf8"
+    );
+    assert.ok(logoutSrc.includes("unlinkPushSubscriptionForUserByToken"));
+    assert.ok(logoutSrc.includes("OWNER_TOKEN_COOKIE_NAME"));
+    assert.ok(logoutSrc.includes("maxAge: 0"));
+    assert.ok(logoutSrc.includes('Vary: "Cookie"'));
+
+    // 7. Tüm özel API uçları Vary: Cookie başlığı içerir
+    for (const relPath of [
+      "src/app/api/account/me/route.ts",
+      "src/app/api/account/profile/route.ts",
+      "src/app/api/auth/login/route.ts",
+      "src/app/api/auth/register/route.ts",
+      "src/app/api/auth/logout/route.ts",
+      "src/app/api/saved/route.ts",
+      "src/app/api/saved/[productId]/route.ts",
+    ]) {
+      const content = fs.readFileSync(path.join(webRoot, relPath), "utf8");
+      assert.ok(
+        content.includes('Vary: "Cookie"'),
+        `${relPath} Vary: Cookie başlığı içermeli`
+      );
+    }
+
+    // 8. Kritik uçlarda uygulama-düzeyi oran sınırı tanımlı
+    const loginSrc = fs.readFileSync(
+      path.join(webRoot, "src/app/api/auth/login/route.ts"),
+      "utf8"
+    );
+    assert.ok(loginSrc.includes("loginIpRateLimiter"));
+
+    const profileSrc = fs.readFileSync(
+      path.join(webRoot, "src/app/api/account/profile/route.ts"),
+      "utf8"
+    );
+    assert.ok(profileSrc.includes("profileUpdateRateLimiter"));
+
+    const catalogRouteSrc = fs.readFileSync(
+      path.join(webRoot, "src/app/api/catalog/route.ts"),
+      "utf8"
+    );
+    assert.ok(catalogRouteSrc.includes("catalogRateLimiter"));
   });
 });
 

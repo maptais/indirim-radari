@@ -29,6 +29,8 @@ from scraper.http_client import SSRFBlockedError
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
+    is_kids_product,
+    normalize_gender,
     normalize_size_stock,
     parse_price,
 )
@@ -429,10 +431,48 @@ class IndependentClothingBaseScraper(BaseScraper):
                 seen_ids.add(candidate.external_id)
                 yield candidate
 
-            if next_url and page_num < self.max_pages_per_gender:
+            if next_url:
                 resolved_next = self._safe_allowed_url(next_url)
                 if resolved_next and resolved_next not in visited_urls:
-                    queue.append((gender, resolved_next, page_num + 1))
+                    if page_num < self.max_pages_per_gender:
+                        queue.append((gender, resolved_next, page_num + 1))
+                    else:
+                        self.mark_truncated("max_pages_per_gender")
+
+    def _apply_detail_metadata(
+        self,
+        candidate: ProductCandidate,
+        node: Mapping[str, Any],
+    ) -> None:
+        detail_title = node.get("title") or node.get("name") or node.get("ProductName")
+        if isinstance(detail_title, str) and detail_title.strip():
+            candidate.title = detail_title.strip()
+
+        detail_gender = node.get("gender") or node.get("Gender") or node.get("section")
+        if isinstance(detail_gender, str) and detail_gender.strip():
+            cleaned_gender = detail_gender.strip()
+            if is_kids_product(gender=cleaned_gender) or normalize_gender(cleaned_gender) in ADULT_GENDERS:
+                candidate.gender = cleaned_gender
+
+        detail_category = (
+            node.get("category") or node.get("categoryName") or node.get("CategoryName")
+        )
+        if isinstance(detail_category, str) and detail_category.strip():
+            cat_str = detail_category.strip()
+            if not candidate.category:
+                candidate.category = cat_str
+            elif cat_str not in candidate.category:
+                candidate.category = f"{candidate.category} / {cat_str}"
+
+        for field in ("categoryName", "department", "fit", "productType"):
+            val = node.get(field)
+            if isinstance(val, str) and val.strip() and val.strip() not in candidate.tags:
+                candidate.tags.append(val.strip())
+        if isinstance(node.get("tags"), list):
+            for t in node["tags"]:
+                t_str = str(t).strip()
+                if t_str and t_str not in candidate.tags:
+                    candidate.tags.append(t_str)
 
     def _apply_detail_payload(
         self,
@@ -442,6 +482,8 @@ class IndependentClothingBaseScraper(BaseScraper):
         if not isinstance(payload, Mapping):
             return candidate
         node = payload.get("product") if isinstance(payload.get("product"), Mapping) else payload
+
+        self._apply_detail_metadata(candidate, node)
 
         current_price, list_price = self._extract_prices(node)
         if current_price is not None:
@@ -489,6 +531,7 @@ class HMScraper(IndependentClothingBaseScraper):
 
         # H&M availability uç noktası: {"availability": [...], "fewPieceLeft": [...], "sizes": [...]}
         if "availability" in payload or "fewPieceLeft" in payload:
+            self._apply_detail_metadata(candidate, payload)
             avail_codes = {
                 str(code).strip()
                 for code in (payload.get("availability") or [])

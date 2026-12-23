@@ -11,6 +11,8 @@ import { NO_STORE_HEADERS } from "./constants";
 import {
   defaultTestPushRateLimiter,
   extractClientIp,
+  pushMutationRateLimiter,
+  type FixedCapacitySlidingWindowLimiter,
   type SlidingWindowRateLimiter,
 } from "./rate-limit";
 import { logSafePushError } from "./redact";
@@ -21,6 +23,7 @@ import {
 } from "./repository";
 import { VapidWebPushSender, type WebPushSender } from "./sender";
 import {
+  isValidPushEndpoint,
   isValidUuid,
   parseCreateSubscriptionPayload,
   parseOptionalSubscriptionIdPayload,
@@ -31,6 +34,7 @@ export interface PushHandlerDeps {
   repo?: PushSubscriptionRepository;
   sender?: WebPushSender;
   rateLimiter?: SlidingWindowRateLimiter;
+  mutationRateLimiter?: FixedCapacitySlidingWindowLimiter;
   now?: () => Date;
   generateToken?: () => string;
   getAuthenticatedUserId?: () => Promise<string | null>;
@@ -47,6 +51,17 @@ async function resolveOptionalUserId(
   } catch {
     return null;
   }
+}
+
+function hasConflictingUserOwner(
+  recordUserId: string | null | undefined,
+  authenticatedUserId: string | null
+): boolean {
+  return Boolean(
+    recordUserId &&
+      authenticatedUserId &&
+      recordUserId !== authenticatedUserId
+  );
 }
 
 function jsonNoStore(
@@ -97,6 +112,38 @@ function getRateLimiter(deps?: PushHandlerDeps): SlidingWindowRateLimiter {
   return deps?.rateLimiter ?? defaultTestPushRateLimiter;
 }
 
+function getMutationRateLimiter(
+  deps?: PushHandlerDeps
+): FixedCapacitySlidingWindowLimiter {
+  return deps?.mutationRateLimiter ?? pushMutationRateLimiter;
+}
+
+function checkMutationRateLimit(
+  request: Request,
+  deps?: PushHandlerDeps
+): Response | null {
+  const nowMs = (deps?.now ?? (() => new Date()))().getTime();
+  const clientIp = extractClientIp(request.headers);
+  const decision = getMutationRateLimiter(deps).checkAndConsume(
+    clientIp,
+    nowMs
+  );
+  if (!decision.allowed) {
+    return jsonNoStore(
+      {
+        error:
+          "Çok fazla bildirim aboneliği isteği gönderildi. Lütfen kısa süre sonra tekrar deneyin.",
+        retry_after_seconds: decision.retryAfterSeconds,
+      },
+      429,
+      {
+        "Retry-After": String(decision.retryAfterSeconds),
+      }
+    );
+  }
+  return null;
+}
+
 /**
  * `GET /api/push/subscriptions` veya `GET /api/push/subscriptions/[id]`
  * Yalnızca geçerli sahiplik belirteci olan cihaz kendi abonelik tercihlerini okuyabilir.
@@ -135,6 +182,14 @@ export async function handleGetSubscription(
       );
     }
 
+    const authenticatedUserId = await resolveOptionalUserId(deps);
+    if (hasConflictingUserOwner(record.user_id, authenticatedUserId)) {
+      return jsonNoStore(
+        { error: "Bu abonelik farklı bir kullanıcı hesabına bağlı." },
+        403
+      );
+    }
+
     return jsonNoStore(
       { subscription: toPublicSubscriptionSummary(record) },
       200
@@ -154,6 +209,11 @@ export async function handleCreateSubscription(
   request: Request,
   deps?: PushHandlerDeps
 ): Promise<Response> {
+  const rateLimited = checkMutationRateLimit(request, deps);
+  if (rateLimited) {
+    return rateLimited;
+  }
+
   const bodyResult = await readJsonBody(request);
   if (!bodyResult.ok) {
     return jsonNoStore({ error: bodyResult.error }, 400);
@@ -184,17 +244,37 @@ export async function handleCreateSubscription(
         );
       }
 
+      // Aynı cihaz çereziyle başka bir oturum açmış kullanıcı eski hesabın aktif aboneliğini devralamaz
+      if (
+        existing.is_active &&
+        isOwner &&
+        hasConflictingUserOwner(existing.user_id, authenticatedUserId)
+      ) {
+        return jsonNoStore(
+          { error: "Bu push aboneliği farklı bir kullanıcı hesabına bağlı." },
+          403
+        );
+      }
+
       const tokenToIssue =
         isOwner && callerToken
           ? callerToken
           : (deps?.generateToken ?? generateOwnerToken)();
       const tokenHash = hashOwnerToken(tokenToIssue);
 
+      // Pasif abonelik yeniden etkinleştirilirken (!isOwner veya !is_active) eski user_id asla taşınmaz
+      const nextUserIdUpdate =
+        !isOwner || !existing.is_active
+          ? { user_id: authenticatedUserId ?? null }
+          : authenticatedUserId
+            ? { user_id: authenticatedUserId }
+            : {};
+
       const updated = await repo.reactivateSubscription(existing.id, {
         p256dh: input.p256dh,
         auth: input.auth,
         owner_token_hash: isOwner ? undefined : tokenHash,
-        ...(authenticatedUserId ? { user_id: authenticatedUserId } : {}),
+        ...nextUserIdUpdate,
         genders: input.genders,
         sizes: input.sizes,
         brands: input.brands,
@@ -222,7 +302,7 @@ export async function handleCreateSubscription(
       p256dh: input.p256dh,
       auth: input.auth,
       owner_token_hash: ownerTokenHash,
-      ...(authenticatedUserId ? { user_id: authenticatedUserId } : {}),
+      user_id: authenticatedUserId ?? null,
       genders: input.genders,
       sizes: input.sizes,
       brands: input.brands,
@@ -258,6 +338,11 @@ export async function handlePatchSubscription(
   deps?: PushHandlerDeps,
   explicitId?: string
 ): Promise<Response> {
+  const rateLimited = checkMutationRateLimit(request, deps);
+  if (rateLimited) {
+    return rateLimited;
+  }
+
   const rawToken = extractOwnerToken(request.headers);
   if (!rawToken) {
     return jsonNoStore(
@@ -303,6 +388,13 @@ export async function handlePatchSubscription(
     }
 
     const authenticatedUserId = await resolveOptionalUserId(deps);
+    if (hasConflictingUserOwner(existing.user_id, authenticatedUserId)) {
+      return jsonNoStore(
+        { error: "Bu abonelik farklı bir kullanıcı hesabına bağlı." },
+        403
+      );
+    }
+
     const updated = await repo.updatePreferences(existing.id, {
       ...validated.data.patch,
       ...(authenticatedUserId ? { user_id: authenticatedUserId } : {}),
@@ -323,7 +415,7 @@ export async function handlePatchSubscription(
 
 /**
  * `DELETE /api/push/subscriptions` veya `DELETE /api/push/subscriptions/[id]`
- * Sahiplik doğrulamasından sonra aboneliği pasifleştirir (`is_active = false`, `user_unsubscribed`)
+ * Sahiplik doğrulamasından sonra aboneliği pasifleştirir (`is_active = false`, `user_id = null`, `user_unsubscribed`)
  * ve sahiplik çerezini temizler.
  */
 export async function handleDeleteSubscription(
@@ -331,6 +423,11 @@ export async function handleDeleteSubscription(
   deps?: PushHandlerDeps,
   explicitId?: string
 ): Promise<Response> {
+  const rateLimited = checkMutationRateLimit(request, deps);
+  if (rateLimited) {
+    return rateLimited;
+  }
+
   const rawToken = extractOwnerToken(request.headers);
   if (!rawToken) {
     return jsonNoStore(
@@ -381,6 +478,14 @@ export async function handleDeleteSubscription(
       );
     }
 
+    const authenticatedUserId = await resolveOptionalUserId(deps);
+    if (hasConflictingUserOwner(existing.user_id, authenticatedUserId)) {
+      return jsonNoStore(
+        { error: "Bu abonelik farklı bir kullanıcı hesabına bağlı." },
+        403
+      );
+    }
+
     await repo.deactivate(existing.id, "user_unsubscribed");
 
     return jsonNoStore(
@@ -402,6 +507,7 @@ export async function handleDeleteSubscription(
 /**
  * `POST /api/push/test`
  * Sahiplik doğrulamalı ve abonelik/IP bazlı oran sınırlı (`429`) test bildirimi gönderir.
+ * Soğuma penceresi `sender.send()` ÖNCESİNDE atomik koşullu güncelleme ile kilitlenir.
  * Push servisinden HTTP 404/410 dönerse aboneliği otomatik pasifleştirir.
  */
 export async function handleTestPush(
@@ -450,10 +556,25 @@ export async function handleTestPush(
       );
     }
 
+    const authenticatedUserId = await resolveOptionalUserId(deps);
+    if (hasConflictingUserOwner(subscription.user_id, authenticatedUserId)) {
+      return jsonNoStore(
+        { error: "Bu abonelik farklı bir kullanıcı hesabına bağlı." },
+        403
+      );
+    }
+
     if (!subscription.is_active) {
       return jsonNoStore(
         { error: "Bu push aboneliği pasif durumda. Lütfen bildirimleri yeniden etkinleştirin." },
         410
+      );
+    }
+
+    if (!isValidPushEndpoint(subscription.endpoint)) {
+      return jsonNoStore(
+        { error: "Bu abonelik adresi güvenlik politikasına uygun değil." },
+        400
       );
     }
 
@@ -475,6 +596,32 @@ export async function handleTestPush(
         429,
         {
           "Retry-After": String(rateDecision.retryAfterSeconds),
+        }
+      );
+    }
+
+    // DB soğuma kilidini sender.send() ÖNCESİNDE atomik olarak al (TOCTOU + 502 bypass koruması)
+    const cooldownMs = limiter.getSubscriptionCooldownMs();
+    const sentAtIso = nowDate.toISOString();
+    const cooldownCutoffIso = new Date(
+      nowMs - Math.max(0, cooldownMs)
+    ).toISOString();
+    const claimed = await repo.claimTestPushCooldown(
+      subscription.id,
+      sentAtIso,
+      cooldownCutoffIso
+    );
+
+    if (!claimed) {
+      const retryAfterSeconds = Math.max(1, Math.ceil(cooldownMs / 1000));
+      return jsonNoStore(
+        {
+          error: "Çok fazla test bildirimi isteği gönderildi. Lütfen kısa süre sonra tekrar deneyin.",
+          retry_after_seconds: retryAfterSeconds,
+        },
+        429,
+        {
+          "Retry-After": String(retryAfterSeconds),
         }
       );
     }
@@ -522,9 +669,6 @@ export async function handleTestPush(
         502
       );
     }
-
-    const sentAtIso = nowDate.toISOString();
-    await repo.markTestPushSent(subscription.id, sentAtIso);
 
     return jsonNoStore(
       {

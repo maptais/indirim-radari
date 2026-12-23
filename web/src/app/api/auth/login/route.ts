@@ -1,14 +1,39 @@
 import { NextResponse } from "next/server";
 import { loginCredentialsSchema } from "@/lib/account/validation";
+import {
+  extractClientIp,
+  loginAccountRateLimiter,
+  loginIpRateLimiter,
+} from "@/lib/rate-limit";
+import { PRIVATE_NO_STORE_CACHE_CONTROL } from "@/lib/security-headers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, private",
+  "Cache-Control": PRIVATE_NO_STORE_CACHE_CONTROL,
   Pragma: "no-cache",
+  Vary: "Cookie",
   "X-Content-Type-Options": "nosniff",
 };
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const clientIp = extractClientIp(request.headers);
+  const ipDecision = loginIpRateLimiter.checkAndConsume(clientIp);
+  if (!ipDecision.allowed) {
+    return NextResponse.json(
+      {
+        error: "Çok fazla giriş denemesi yapıldı. Lütfen kısa süre sonra tekrar deneyin.",
+        retry_after_seconds: ipDecision.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "Retry-After": String(ipDecision.retryAfterSeconds),
+        },
+      }
+    );
+  }
+
   const supabase = await createServerSupabaseClient();
   if (!supabase) {
     return NextResponse.json(
@@ -36,6 +61,26 @@ export async function POST(request: Request): Promise<NextResponse> {
           "E-posta ve şifre alanlarını kontrol edin.",
       },
       { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  const accountDecision = loginAccountRateLimiter.checkAndConsume(
+    `${clientIp}:${normalizedEmail}`
+  );
+  if (!accountDecision.allowed) {
+    return NextResponse.json(
+      {
+        error: "Çok fazla giriş denemesi yapıldı. Lütfen kısa süre sonra tekrar deneyin.",
+        retry_after_seconds: accountDecision.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "Retry-After": String(accountDecision.retryAfterSeconds),
+        },
+      }
     );
   }
 

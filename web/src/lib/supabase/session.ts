@@ -1,9 +1,21 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { getPublicSupabaseConfig } from "./config";
+import { PRIVATE_NO_STORE_CACHE_CONTROL } from "@/lib/security-headers";
+import {
+  getHardenedSupabaseCookieOptions,
+  getPublicSupabaseConfig,
+} from "./config";
 
 const AUTH_PAGES = new Set(["/login", "/register"]);
 const ONBOARDING_GUARDED_PAGES = new Set(["/", "/settings"]);
+
+/**
+ * Halka açık ve `Cache-Control: public` ile önbelleklenen katalog API yanıtlarında
+ * oturum yenilemesi yapılıp `Set-Cookie` eklenmesini engeller.
+ */
+export function shouldSkipSessionRefresh(pathname: string): boolean {
+  return pathname === "/api/catalog" || pathname.startsWith("/api/catalog/");
+}
 
 function buildRedirectWithCookies(
   request: NextRequest,
@@ -16,8 +28,18 @@ function buildRedirectWithCookies(
   url.search = search ? `?${search}` : "";
 
   const redirectResponse = NextResponse.redirect(url);
+  redirectResponse.headers.set("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL);
+  redirectResponse.headers.set("Pragma", "no-cache");
+  redirectResponse.headers.set("Vary", "Cookie");
+
+  const hardenedCookieOptions = getHardenedSupabaseCookieOptions();
   for (const cookie of sourceResponse.cookies.getAll()) {
-    redirectResponse.cookies.set(cookie);
+    redirectResponse.cookies.set({
+      ...cookie,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: hardenedCookieOptions.secure,
+    });
   }
   return redirectResponse;
 }
@@ -30,14 +52,21 @@ function buildRedirectWithCookies(
 export async function updateSupabaseSession(
   request: NextRequest
 ): Promise<NextResponse> {
+  const pathname = request.nextUrl.pathname;
+  if (shouldSkipSessionRefresh(pathname)) {
+    return NextResponse.next({ request });
+  }
+
   const config = getPublicSupabaseConfig();
   if (!config) {
     return NextResponse.next({ request });
   }
 
   let response = NextResponse.next({ request });
+  const hardenedCookieOptions = getHardenedSupabaseCookieOptions();
 
   const supabase = createServerClient(config.url, config.anonKey, {
+    cookieOptions: hardenedCookieOptions,
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -48,7 +77,12 @@ export async function updateSupabaseSession(
         }
         response = NextResponse.next({ request });
         for (const { name, value, options } of cookiesToSet) {
-          response.cookies.set(name, value, options);
+          response.cookies.set(name, value, {
+            ...options,
+            httpOnly: true,
+            sameSite: "lax",
+            secure: hardenedCookieOptions.secure,
+          });
         }
       },
     },
@@ -61,8 +95,6 @@ export async function updateSupabaseSession(
   } catch {
     return response;
   }
-
-  const pathname = request.nextUrl.pathname;
 
   // API ve callback uç noktalarında yalnızca oturum çerezini yenile, yönlendirme yapma
   if (pathname.startsWith("/api/") || pathname.startsWith("/auth/")) {

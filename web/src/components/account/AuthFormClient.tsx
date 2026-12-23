@@ -73,7 +73,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
 
         if (res.data?.requiresEmailConfirmation) {
           setInfoMessage(
-            "Hesabınız oluşturuldu! E-posta adresinize gönderilen doğrulama bağlantısına tıkladıktan sonra tek seferlik profil kurulumuna yönlendirileceksiniz."
+            "Kayıt isteğiniz alındı! E-posta adresinize doğrulama bağlantısı gönderildiyse bağlantıya tıklayarak profil kurulumuna geçebilirsiniz; zaten hesabınız varsa giriş yapabilirsiniz."
           );
           return;
         }

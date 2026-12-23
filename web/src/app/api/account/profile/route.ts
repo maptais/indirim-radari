@@ -9,11 +9,13 @@ import {
   sanitizeUserProfileRow,
 } from "@/lib/account/validation";
 import { syncLinkedPushSubscriptionsForUser } from "@/lib/push/repository";
+import { extractClientIp, profileUpdateRateLimiter } from "@/lib/rate-limit";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, private",
   Pragma: "no-cache",
+  Vary: "Cookie",
   "X-Content-Type-Options": "nosniff",
 };
 
@@ -57,6 +59,25 @@ export async function GET(): Promise<NextResponse> {
 }
 
 export async function PUT(request: Request): Promise<NextResponse> {
+  const clientIp = extractClientIp(request.headers);
+  const ipDecision = profileUpdateRateLimiter.checkAndConsume(`ip:${clientIp}`);
+  if (!ipDecision.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          "Çok fazla profil güncelleme isteği gönderildi. Lütfen kısa süre sonra tekrar deneyin.",
+        retry_after_seconds: ipDecision.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "Retry-After": String(ipDecision.retryAfterSeconds),
+        },
+      }
+    );
+  }
+
   const supabase = await createServerSupabaseClient();
   if (!supabase) {
     return NextResponse.json(
@@ -70,6 +91,26 @@ export async function PUT(request: Request): Promise<NextResponse> {
     return NextResponse.json(
       { error: "Profilinizi güncellemek için giriş yapmalısınız." },
       { status: 401, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const userDecision = profileUpdateRateLimiter.checkAndConsume(
+    `user:${authData.user.id}`
+  );
+  if (!userDecision.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          "Çok fazla profil güncelleme isteği gönderildi. Lütfen kısa süre sonra tekrar deneyin.",
+        retry_after_seconds: userDecision.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "Retry-After": String(userDecision.retryAfterSeconds),
+        },
+      }
     );
   }
 

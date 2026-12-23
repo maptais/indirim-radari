@@ -307,7 +307,7 @@ class TestSafeCompleteOnlyDeactivation(unittest.TestCase):
         self.assertEqual(dry_partial.planned_deactivations, {})
         self.assertEqual(dry_partial.db_write_count, 0)
 
-    def test_complete_run_with_empty_seen_list_deactivates_only_target_brand_actives(self) -> None:
+    def test_empty_scrape_marks_partial_and_never_deactivates_active_products(self) -> None:
         class _EmptyCompleteScraper(BaseScraper):
             def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
                 return []
@@ -353,20 +353,20 @@ class TestSafeCompleteOnlyDeactivation(unittest.TestCase):
         finally:
             scraper.close()
 
-        self.assertEqual(res.run.status, "complete")
+        # Boş tarama sonucu kesinlikle partial olmalı ve hiçbir aktif ürünü pasifleştirmemeli
+        self.assertEqual(res.run.status, "partial")
+        self.assertEqual(res.run.error_code, "EMPTY_SCRAPE_RESULT")
         self.assertEqual(res.run.scraped_count, 0)
-        self.assertEqual(res.run.deactivated_count, 2)
+        self.assertEqual(res.run.deactivated_count, 0)
 
         by_key = {(r["brand"], r["external_id"]): r["is_active"] for r in fake_sb.active_products}
-        self.assertFalse(by_key[("mango", "MNG-1")])
-        self.assertFalse(by_key[("mango", "MNG-2")])
+        self.assertTrue(by_key[("mango", "MNG-1")])
+        self.assertTrue(by_key[("mango", "MNG-2")])
         self.assertFalse(by_key[("mango", "MNG-OFF")])
-        # Farklı markanın aktif ürünü kesinlikle korunmalı
         self.assertTrue(by_key[("zara", "ZR-KEEP")])
 
-        # batch_size=1 olduğundan 2 ayrı toplu update çağrısı atılmış olmalı
         update_calls = [c for c in fake_sb.calls if c["table"] == "products" and c["op"] == "update"]
-        self.assertEqual(len(update_calls), 2)
+        self.assertEqual(update_calls, [])
 
     def test_complete_run_respects_matching_last_seen_run_id_in_supabase_and_dry_run(self) -> None:
         # SupabaseStorage: active_run_id ile eşleşen satırlar seen_external_ids içinde olmasa bile korunur

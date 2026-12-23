@@ -20,12 +20,19 @@ export interface SecurityHeaderOptions {
   isDevelopment?: boolean;
   supabaseUrl?: string;
   upgradeInsecureRequests?: boolean;
+  includeHsts?: boolean;
 }
 
 export const PERMISSIONS_POLICY_VALUE =
   "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()";
 
 export const REFERRER_POLICY_VALUE = "strict-origin-when-cross-origin";
+
+export const STRICT_TRANSPORT_SECURITY_VALUE =
+  "max-age=63072000; includeSubDomains; preload";
+
+export const PRIVATE_NO_STORE_CACHE_CONTROL =
+  "no-store, no-cache, must-revalidate, private";
 
 function extractSafeHttpsOrigin(rawUrl?: string): string | null {
   if (!rawUrl) return null;
@@ -45,22 +52,21 @@ export function buildContentSecurityPolicy(
   options: SecurityHeaderOptions = {}
 ): string {
   const isDevelopment = options.isDevelopment ?? false;
-  const upgradeInsecureRequests = options.upgradeInsecureRequests ?? false;
+  const upgradeInsecureRequests =
+    options.upgradeInsecureRequests ?? !isDevelopment;
 
+  // Next.js 16 `cacheComponents: true` statik kabuk hydration script'leri için
+  // `'unsafe-inline'` korunur; oturum çerezleri `HttpOnly` olarak sertleştirilir.
   const scriptSrc = ["'self'", "'unsafe-inline'"];
   if (isDevelopment) {
     scriptSrc.push("'unsafe-eval'");
   }
 
-  const connectSrc = ["'self'", "https://*.supabase.co"];
+  // Geçerli https:// Supabase URL'si verildiğinde wildcard yerine tek origin'e sabitle
   const customSupabaseOrigin = extractSafeHttpsOrigin(options.supabaseUrl);
-  if (
-    customSupabaseOrigin &&
-    !customSupabaseOrigin.endsWith(".supabase.co") &&
-    !connectSrc.includes(customSupabaseOrigin)
-  ) {
-    connectSrc.push(customSupabaseOrigin);
-  }
+  const connectSrc = customSupabaseOrigin
+    ? ["'self'", customSupabaseOrigin]
+    : ["'self'", "https://*.supabase.co"];
 
   const directives: string[] = [
     "default-src 'self'",
@@ -89,7 +95,10 @@ export function buildContentSecurityPolicy(
 export function buildGlobalSecurityHeaders(
   options: SecurityHeaderOptions = {}
 ): SecurityHeaderEntry[] {
-  return [
+  const isDevelopment = options.isDevelopment ?? false;
+  const includeHsts = options.includeHsts ?? !isDevelopment;
+
+  const headers: SecurityHeaderEntry[] = [
     {
       key: "Content-Security-Policy",
       value: buildContentSecurityPolicy(options),
@@ -119,7 +128,35 @@ export function buildGlobalSecurityHeaders(
       value: "off",
     },
   ];
+
+  if (includeHsts) {
+    headers.push({
+      key: "Strict-Transport-Security",
+      value: STRICT_TRANSPORT_SECURITY_VALUE,
+    });
+  }
+
+  return headers;
 }
+
+const PRIVATE_NO_STORE_RULE_HEADERS: SecurityHeaderEntry[] = [
+  {
+    key: "Cache-Control",
+    value: PRIVATE_NO_STORE_CACHE_CONTROL,
+  },
+  {
+    key: "Pragma",
+    value: "no-cache",
+  },
+  {
+    key: "Vary",
+    value: "Cookie",
+  },
+  {
+    key: "X-Content-Type-Options",
+    value: "nosniff",
+  },
+];
 
 export function buildNextSecurityHeaderRules(
   options: SecurityHeaderOptions = {}
@@ -164,11 +201,15 @@ export function buildNextSecurityHeaderRules(
       headers: [
         {
           key: "Cache-Control",
-          value: "no-store, no-cache, must-revalidate, private",
+          value: PRIVATE_NO_STORE_CACHE_CONTROL,
         },
         {
           key: "Pragma",
           value: "no-cache",
+        },
+        {
+          key: "Vary",
+          value: "Cookie, X-Push-Owner-Token",
         },
         {
           key: "X-Content-Type-Options",
@@ -178,20 +219,19 @@ export function buildNextSecurityHeaderRules(
     },
     {
       source: "/api/(account|auth|saved)/:path*",
-      headers: [
-        {
-          key: "Cache-Control",
-          value: "no-store, no-cache, must-revalidate, private",
-        },
-        {
-          key: "Pragma",
-          value: "no-cache",
-        },
-        {
-          key: "X-Content-Type-Options",
-          value: "nosniff",
-        },
-      ],
+      headers: [...PRIVATE_NO_STORE_RULE_HEADERS],
+    },
+    {
+      source: "/auth/:path*",
+      headers: [...PRIVATE_NO_STORE_RULE_HEADERS],
+    },
+    {
+      source: "/settings",
+      headers: [...PRIVATE_NO_STORE_RULE_HEADERS],
+    },
+    {
+      source: "/onboarding",
+      headers: [...PRIVATE_NO_STORE_RULE_HEADERS],
     },
   ];
 }

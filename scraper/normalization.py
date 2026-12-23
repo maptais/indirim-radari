@@ -7,7 +7,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import re
 from typing import Any, TypeVar
-from urllib.parse import unquote, urlsplit
+import unicodedata
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from scraper.models import (
     ADULT_GENDERS,
@@ -46,22 +47,27 @@ _ADULT_SAFE_PHRASES_RE = re.compile(
     r"boyfriend|girlfriend|tomboy|cowboy|playboy|bellboy|"
     r"uzun\s+boy|kisa\s+boy|midi\s+boy|maxi\s+boy|mini\s+boy|tam\s+boy|"
     r"bilek\s+boy|diz\s+boy|orta\s+boy|buyuk\s+boy|kucuk\s+boy|tek\s+boy|"
-    r"standart\s+boy|normal\s+boy|crop\s+boy"
+    r"standart\s+boy|normal\s+boy|crop\s+boy|galatasaray\s+gs"
     r")\b"
 )
 
 # Başlık, kategori veya etiketlerde çocuk/bebek/junior belirten kesin kalıplar
 _KIDS_TEXT_RE = re.compile(
     r"(?:"
-    r"\b(?:cocuk|cocuklar|bebek|bebekler|yenidogan|ilkokul|kres|okul\s+oncesi)\b|"
-    r"\b(?:kiz\s+cocuk|erkek\s+cocuk|kiz\s+bebek|erkek\s+bebek|genc\s+kiz|genc\s+erkek)\b|"
+    r"\b(?:cocuk\w*|cocug\w*|bebek\w*|yenidogan\w*|ilkokul\w*|kres|okul\s+oncesi)\b|"
+    r"\b(?:kiz\s+cocuk\w*|erkek\s+cocuk\w*|kiz\s+bebek\w*|erkek\s+bebek\w*|genc\s+kiz\w*|genc\s+erkek\w*)\b|"
+    r"\b(?:ninos?|ninas?|bebes?|infantil(?:es)?)\b|"
     r"\b(?:kids?|child(?:ren)?|bab(?:y|ies)|infant|toddler|newborn|junior|juniors|jr|youth|preteen|tween|teen|teens)\b|"
     r"\b(?:boys|boy['’]s|little\s+boy|big\s+boy|girls|girl['’]s|little\s+girl|big\s+girl)\b|"
     r"\b(?:little\s+kids?|big\s+kids?|preschool|pre-school|grade\s+school)\b|"
     r"\b(?:zara\s+mini|mango\s+mini|baby\s+mini|kids\s+mini)\b|"
-    r"\((?:gs|ps|td|bg|gg|jr)\)"
+    r"\((?:gs|ps|td|bg|gg|jr)\)|"
+    r"\b(?:gs|ps|td)\b"
     r")"
 )
+
+# Kategori/etiket/URL bağlamında tekil "kız" belirteci
+_KIDS_CATEGORY_ONLY_RE = re.compile(r"\b(?:kiz|kizlar)\b")
 
 # Yaş / ay aralığı kalıpları (örn: "2-3 yaş", "6-12 ay", "8 yaş", "3-6m", "10-12 yrs")
 _KIDS_AGE_PATTERN_RE = re.compile(
@@ -72,13 +78,26 @@ _KIDS_AGE_PATTERN_RE = re.compile(
     r")"
 )
 
-# URL yol segmentlerinde çocuk bölümü kalıpları
+# URL yol/sorgu segmentlerinde çocuk bölümü kalıpları
 _KIDS_URL_SEGMENT_RE = re.compile(
     r"(?:^|[-_/])(?:"
-    r"kids?|cocuk|bebek|baby|babies|junior|juniors|jr|infant|toddler|newborn|"
-    r"boys?|girls?|youth|teen|teens|kiz-cocuk|erkek-cocuk|kiz-bebek|erkek-bebek|"
-    r"genc-kiz|genc-erkek|yenidogan|mini-kids"
+    r"kids?|cocuk\w*|cocug\w*|bebek\w*|baby|babies|junior|juniors|jr|infant|toddler|newborn|"
+    r"boys?|girls?|kiz|kizlar|ninos?|ninas?|bebes?|infantil(?:es)?|"
+    r"youth|teen|teens|kiz-cocuk\w*|erkek-cocuk\w*|kiz-bebek\w*|erkek-bebek\w*|"
+    r"genc-kiz\w*|genc-erkek\w*|yenidogan\w*|mini-kids"
     r")(?:$|[-_/])"
+)
+
+# Açık yaş/ay/cm çocuk beden etiketi (beden listesinde tek bir eşleşme bile çocuk ürünüdür)
+_KIDS_EXPLICIT_AGE_SIZE_RE = re.compile(
+    r"^(?:"
+    r"\d{1,2}\s*[-–/]\s*\d{1,2}\s*(?:y|yr|yrs|yas|m|mo|mos|ay)$|"
+    r"\d{1,2}\s*(?:yas|ay|yr|yrs|mo|mos)$|"
+    r"(?:0|3|6|9|12|18|24|36)\s*m$|"
+    r"(?:2|3|4|5|6|7|8|9|10|11|12|13|14|15|16)\s*y$|"
+    r"(?:50|56|62|68|74|80|86|92|98|104|110|116|122|128|134|140|146|152|158|164)"
+    r"(?:\s*[-–/]\s*(?:56|62|68|74|80|86|92|98|104|110|116|122|128|134|140|146|152|158|164|170))?\s*cm$"
+    r")"
 )
 
 # Çocuk beden etiketleri (örn: "3-4 yaş", "4-5Y", "6-9M", "98-104 cm", "110/116")
@@ -89,6 +108,19 @@ _KIDS_SIZE_LABEL_RE = re.compile(
     r"(?:50|56|62|68|74|80|86|92|98|104|110|116|122|128|134|140|146|152|158|164)"
     r"(?:\s*[-–/]\s*(?:56|62|68|74|80|86|92|98|104|110|116|122|128|134|140|146|152|158|164|170))?\s*(?:cm)?$"
     r")"
+)
+
+_SHOE_CONTEXT_RE = re.compile(
+    r"\b(?:"
+    r"ayakkabi|sneaker|sneakers|bot|cizme|terlik|sandalet|loafer|espadril|krampon|"
+    r"shoe|shoes|footwear|boot|boots|trainer|trainers|slipper|sandal|runner"
+    r")\b"
+)
+_SHOE_EU_NUM_RE = re.compile(
+    r"^(?:(?:eur|eu|tr|fr)\s*[:\-]?\s*)?(\d{2})(?:[.,]\d{1,2}|\s*[\-\s]\s*[12]/[23])?(?:\s*(?:eur|eu|tr|fr))?$"
+)
+_SHOE_EU_RANGE_NUM_RE = re.compile(
+    r"^(?:(?:eur|eu|tr|fr)\s*[:\-]?\s*)?(\d{2})\s*[-/]\s*(\d{2})(?:\s*(?:eur|eu|tr|fr))?$"
 )
 
 _WOMEN_TOKENS: frozenset[str] = frozenset({
@@ -137,9 +169,15 @@ _KIDS_GENDER_TOKENS: frozenset[str] = frozenset({
     "child",
     "children",
     "cocuk",
+    "cocuklar",
     "bebek",
+    "bebekler",
     "baby",
+    "bebe",
+    "bebes",
     "infant",
+    "infantil",
+    "infantiles",
     "toddler",
     "junior",
     "juniors",
@@ -148,7 +186,12 @@ _KIDS_GENDER_TOKENS: frozenset[str] = frozenset({
     "boys",
     "girl",
     "girls",
+    "nino",
+    "ninos",
+    "nina",
+    "ninas",
     "kiz",
+    "kizlar",
     "kiz cocuk",
     "erkek cocuk",
     "kiz bebek",
@@ -304,9 +347,12 @@ _HTTPS_URL_RE = re.compile(r"^https://\S+$")
 
 
 def fold_turkish_text(text: str) -> str:
-    """Türkçe karakterleri büyük/küçük duyarlı biçimde küçültür ve ASCII'ye katlar."""
-    lowered = text.translate(_TR_LOWER_TABLE).lower()
-    return lowered.translate(_ASCII_FOLD_TABLE)
+    """Türkçe ve aksanlı karakterleri NFC'ye normalize eder, büyük/küçük duyarlı küçültüp ASCII'ye katlar."""
+    normalized = unicodedata.normalize("NFC", text)
+    lowered = normalized.translate(_TR_LOWER_TABLE).lower()
+    folded = lowered.translate(_ASCII_FOLD_TABLE)
+    decomposed = unicodedata.normalize("NFD", folded)
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
 
 
 def _extract_size_labels(sizes: Iterable[Any] | None) -> list[str]:
@@ -325,14 +371,86 @@ def _extract_size_labels(sizes: Iterable[Any] | None) -> list[str]:
     return labels
 
 
+def _url_has_kids_signal(raw_url: str) -> bool:
+    """URL yol segmentleri ve query parametre değerlerinde çocuk/bebek sinyali arar."""
+    try:
+        parsed = urlsplit(raw_url)
+        path = unquote(parsed.path)
+        query = parsed.query
+    except ValueError:
+        path = raw_url
+        query = ""
+
+    folded_path = fold_turkish_text(path)
+    for segment in folded_path.split("/"):
+        if not segment:
+            continue
+        cleaned_segment = _ADULT_SAFE_PHRASES_RE.sub("", segment.replace("-", " ").replace("_", " "))
+        cleaned_segment = cleaned_segment.strip().replace(" ", "-")
+        if cleaned_segment and _KIDS_URL_SEGMENT_RE.search(cleaned_segment):
+            return True
+
+    if query:
+        for _q_key, q_val in parse_qsl(query, keep_blank_values=True):
+            if not q_val:
+                continue
+            folded_val = fold_turkish_text(unquote(q_val)).strip()
+            if not folded_val:
+                continue
+            cleaned_val = _ADULT_SAFE_PHRASES_RE.sub(
+                " ",
+                folded_val.replace("-", " ").replace("_", " "),
+            ).strip()
+            if not cleaned_val:
+                continue
+            if (
+                cleaned_val in _KIDS_GENDER_TOKENS
+                or _KIDS_TEXT_RE.search(cleaned_val)
+                or _KIDS_AGE_PATTERN_RE.search(cleaned_val)
+                or _KIDS_CATEGORY_ONLY_RE.search(cleaned_val)
+                or _KIDS_URL_SEGMENT_RE.search(cleaned_val.replace(" ", "-"))
+            ):
+                return True
+    return False
+
+
+def _extract_eu_shoe_numbers(size_labels: Sequence[str]) -> list[int]:
+    """Ayakkabı beden etiketlerinden geçerli EU tam sayı numaralarını çıkarır."""
+    nums: list[int] = []
+    for lbl in size_labels:
+        cleaned = (
+            lbl.replace("½", " 1/2")
+            .replace("⅓", " 1/3")
+            .replace("⅔", " 2/3")
+            .replace("–", "-")
+            .replace("—", "-")
+        )
+        folded = fold_turkish_text(cleaned).strip()
+        folded = re.sub(r"\s+", " ", folded)
+        range_match = _SHOE_EU_RANGE_NUM_RE.match(folded)
+        if range_match:
+            left_n, right_n = int(range_match.group(1)), int(range_match.group(2))
+            if 16 <= left_n <= 55 and 16 <= right_n <= 55:
+                nums.extend((left_n, right_n))
+            continue
+        num_match = _SHOE_EU_NUM_RE.match(folded)
+        if num_match:
+            whole = int(num_match.group(1))
+            if 16 <= whole <= 55:
+                nums.append(whole)
+    return nums
+
+
 def is_kids_product(
     title: str = "",
     *,
     category: str | None = None,
     url: str | None = None,
+    detail_url: str | None = None,
     gender: str | None = None,
     tags: Iterable[str] | None = None,
     sizes: Iterable[Any] | None = None,
+    category_type: str | None = None,
 ) -> bool:
     """Çocuk, bebek, yenidoğan ve junior ürünlerini %100 elemek için çok sinyalli filtre.
 
@@ -346,7 +464,7 @@ def is_kids_product(
         if g_folded in _KIDS_GENDER_TOKENS:
             return True
         g_cleaned = _ADULT_SAFE_PHRASES_RE.sub(" ", g_folded)
-        if _KIDS_TEXT_RE.search(g_cleaned):
+        if _KIDS_TEXT_RE.search(g_cleaned) or _KIDS_CATEGORY_ONLY_RE.search(g_cleaned):
             return True
 
     # 2. Başlık, kategori ve etiket metinlerini güvenli ifadeleri temizleyerek kontrol et.
@@ -355,38 +473,72 @@ def is_kids_product(
         text_parts.append(title)
     if category:
         text_parts.append(category)
-    if tags:
-        text_parts.extend(str(tag) for tag in tags if tag)
+    tag_list = [str(tag) for tag in tags if tag] if tags else []
+    if tag_list:
+        text_parts.extend(tag_list)
 
+    combined_text = ""
     if text_parts:
-        combined = fold_turkish_text(" ".join(text_parts))
-        cleaned = _ADULT_SAFE_PHRASES_RE.sub(" ", combined)
+        combined_text = fold_turkish_text(" ".join(text_parts))
+        cleaned = _ADULT_SAFE_PHRASES_RE.sub(" ", combined_text)
         if _KIDS_TEXT_RE.search(cleaned) or _KIDS_AGE_PATTERN_RE.search(cleaned):
             return True
 
-    # 3. URL yol segmentlerini kontrol et (alan adını dışarıda bırak).
-    if url:
-        try:
-            path = unquote(urlsplit(url).path)
-        except ValueError:
-            path = url
-        folded_path = fold_turkish_text(path)
-        for segment in folded_path.split("/"):
-            if not segment:
-                continue
-            cleaned_segment = _ADULT_SAFE_PHRASES_RE.sub("", segment.replace("-", " "))
-            cleaned_segment = cleaned_segment.strip().replace(" ", "-")
-            if cleaned_segment and _KIDS_URL_SEGMENT_RE.search(cleaned_segment):
-                return True
+    # Kategori veya etiketlerde tekil "kız" / "kızlar" belirtecini yakala.
+    cat_tag_parts: list[str] = []
+    if category:
+        cat_tag_parts.append(category)
+    if tag_list:
+        cat_tag_parts.extend(tag_list)
+    if cat_tag_parts:
+        cat_folded = fold_turkish_text(" ".join(cat_tag_parts))
+        cat_cleaned = _ADULT_SAFE_PHRASES_RE.sub(" ", cat_folded)
+        if _KIDS_CATEGORY_ONLY_RE.search(cat_cleaned):
+            return True
 
-    # 4. Beden listesinin tamamı yaş/çocuk boy ölçüsü ise çocuk ürünüdür.
+    # 3. Hem product_url hem detail_url için yol segmentlerini ve query parametrelerini kontrol et.
+    urls_to_check: list[str] = []
+    for candidate_url in (url, detail_url):
+        if isinstance(candidate_url, str) and candidate_url.strip():
+            cleaned_u = candidate_url.strip()
+            if cleaned_u not in urls_to_check:
+                urls_to_check.append(cleaned_u)
+    for candidate_url in urls_to_check:
+        if _url_has_kids_signal(candidate_url):
+            return True
+
+    # 4. Beden sinyalleri:
+    #    - Tek bir açık yaş/ay/cm çocuk bedeni varsa doğrudan çocuk sayılır.
+    #    - Tüm bedenler çocuk beden kalıbındaysa çocuk sayılır.
+    #    - Ayakkabı bağlamında EU 16-34 numarası varsa veya tüm numaralar 16-35 aralığındaysa çocuk sayılır.
     size_labels = _extract_size_labels(sizes)
     if size_labels:
-        kids_size_hits = sum(
-            1 for lbl in size_labels if _KIDS_SIZE_LABEL_RE.match(fold_turkish_text(lbl).strip())
-        )
-        if kids_size_hits > 0 and kids_size_hits == len(size_labels):
+        folded_sizes = [fold_turkish_text(lbl).strip() for lbl in size_labels]
+        if any(_KIDS_EXPLICIT_AGE_SIZE_RE.match(lbl) for lbl in folded_sizes):
             return True
+
+        kids_size_hits = sum(1 for lbl in folded_sizes if _KIDS_SIZE_LABEL_RE.match(lbl))
+        if kids_size_hits > 0 and kids_size_hits == len(folded_sizes):
+            return True
+
+        shoe_context_text = " ".join(
+            part
+            for part in (
+                combined_text,
+                *(fold_turkish_text(u) for u in urls_to_check),
+            )
+            if part
+        )
+        is_shoe_context = category_type == "shoes" or (
+            category_type != "clothing" and bool(_SHOE_CONTEXT_RE.search(shoe_context_text))
+        )
+        if is_shoe_context:
+            shoe_nums = _extract_eu_shoe_numbers(size_labels)
+            if shoe_nums:
+                if any(16 <= num <= 34 for num in shoe_nums):
+                    return True
+                if all(16 <= num <= 35 for num in shoe_nums):
+                    return True
 
     return False
 
@@ -396,6 +548,7 @@ def normalize_gender(
     *,
     category: str | None = None,
     url: str | None = None,
+    detail_url: str | None = None,
     default: str | None = None,
 ) -> str | None:
     """Ham cinsiyet/kategori/URL bilgisini yetişkin kümesine (`men|women|unisex`) eşler.
@@ -410,18 +563,36 @@ def normalize_gender(
         candidates.append(raw_gender)
     if category:
         candidates.append(category)
-    if url:
+    for raw_u in (url, detail_url):
+        if not raw_u:
+            continue
         try:
-            candidates.append(unquote(urlsplit(url).path))
+            parsed = urlsplit(raw_u)
+            if parsed.path:
+                candidates.append(unquote(parsed.path))
+            for _q_key, q_val in parse_qsl(parsed.query, keep_blank_values=True):
+                if q_val:
+                    candidates.append(unquote(q_val))
         except ValueError:
-            candidates.append(url)
+            candidates.append(raw_u)
+
+    # Önce tüm kaynaklarda çocuk cinsiyeti/etiketi var mı kontrol et (çocuk sinyali her zaman baskındır).
+    for raw in candidates:
+        folded = fold_turkish_text(raw).strip()
+        if not folded:
+            continue
+        spaced = re.sub(r"[-_]+", " ", folded)
+        cleaned = _ADULT_SAFE_PHRASES_RE.sub(" ", spaced).strip()
+        if cleaned in _KIDS_GENDER_TOKENS:
+            return None
+        tokens = [tok for tok in re.split(r"[\s/,|]+", cleaned) if tok]
+        if set(tokens) & _KIDS_GENDER_TOKENS:
+            return None
 
     for raw in candidates:
         folded = fold_turkish_text(raw).strip()
         if not folded:
             continue
-        if folded in _KIDS_GENDER_TOKENS:
-            return None
         if folded in _UNISEX_TOKENS:
             return "unisex"
         if folded in _WOMEN_TOKENS:
@@ -432,8 +603,6 @@ def normalize_gender(
         # Çok parçalı kategori/URL yollarında ayırıcı bazlı tarama
         tokens = [tok for tok in re.split(r"[\s/,_\-|]+", folded) if tok]
         token_set = set(tokens)
-        if token_set & _KIDS_GENDER_TOKENS:
-            return None
         has_women = bool(token_set & {"women", "woman", "womens", "kadin", "bayan", "female", "ladies"})
         has_men = bool(token_set & {"men", "man", "mens", "erkek", "male"})
         if "unisex" in token_set or (has_women and has_men):
@@ -813,20 +982,24 @@ def normalize_candidate(
 
     Çocuk ürünleri, geçersiz URL/fiyat veya yetişkin dışı cinsiyet durumunda `None` döner.
     """
+    effective_category_type = candidate.category_type or default_category_type
     if is_kids_product(
         candidate.title,
         category=candidate.category,
-        url=candidate.product_url or candidate.detail_url,
+        url=candidate.product_url,
+        detail_url=candidate.detail_url,
         gender=candidate.gender,
         tags=candidate.tags,
         sizes=candidate.sizes,
+        category_type=effective_category_type,
     ):
         return None
 
     gender = normalize_gender(
         candidate.gender,
         category=candidate.category,
-        url=candidate.product_url or candidate.detail_url,
+        url=candidate.product_url,
+        detail_url=candidate.detail_url,
     )
     if gender not in ADULT_GENDERS:
         return None

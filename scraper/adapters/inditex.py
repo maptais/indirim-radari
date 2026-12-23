@@ -58,14 +58,25 @@ _KIDS_SECTION_TOKENS: frozenset[str] = frozenset({
     "cocuk",
     "cocuklar",
     "bebek",
+    "bebekler",
     "baby",
     "babies",
+    "bebe",
+    "bebes",
+    "nino",
+    "ninos",
+    "nina",
+    "ninas",
+    "infantil",
+    "infantiles",
     "mini",
     "zara mini",
     "boy",
     "boys",
     "girl",
     "girls",
+    "kiz",
+    "kizlar",
     "teen",
     "teens",
     "junior",
@@ -281,16 +292,12 @@ def _is_skipped_category_node(
     )
 
 
-def extract_adult_categories(
+def _extract_adult_categories_with_truncation(
     payload: Any,
     *,
     max_per_gender: int = 8,
-) -> list[InditexCategoryTarget]:
-    """Inditex kategori ağacından yalnız yetişkin (`men|women|unisex`) hedefleri çıkarır.
-
-    Çocuk/bebek/junior dalları özyineleme sırasında bütünüyle budanır; kalan yetişkin
-    kategoriler `interleave_by_gender()` ile dengeli sıraya sokulur.
-    """
+) -> tuple[list[InditexCategoryTarget], bool]:
+    """Yetişkin kategorileri ve `max_per_gender` kırpması olup olmadığını döndürür."""
     if isinstance(payload, Mapping):
         roots = payload.get("categories") or payload.get("data") or []
     elif isinstance(payload, list):
@@ -299,16 +306,18 @@ def extract_adult_categories(
         roots = []
 
     if not isinstance(roots, list):
-        return []
+        return [], False
 
     by_gender: dict[str, list[InditexCategoryTarget]] = {g: [] for g in ADULT_GENDERS}
     seen_ids: set[str] = set()
+    truncated = False
 
     def _walk(
         nodes: Sequence[Any],
         inherited_gender: str | None,
         path_parts: tuple[str, ...],
     ) -> None:
+        nonlocal truncated
         for node in nodes:
             if not isinstance(node, Mapping):
                 continue
@@ -358,6 +367,7 @@ def extract_adult_categories(
 
             bucket = by_gender[resolved_gender]
             if max_per_gender > 0 and len(bucket) >= max_per_gender:
+                truncated = True
                 continue
 
             seen_ids.add(cat_id)
@@ -371,7 +381,24 @@ def extract_adult_categories(
             )
 
     _walk(roots, None, ())
-    return interleave_by_gender(by_gender)
+    return interleave_by_gender(by_gender), truncated
+
+
+def extract_adult_categories(
+    payload: Any,
+    *,
+    max_per_gender: int = 8,
+) -> list[InditexCategoryTarget]:
+    """Inditex kategori ağacından yalnız yetişkin (`men|women|unisex`) hedefleri çıkarır.
+
+    Çocuk/bebek/junior dalları özyineleme sırasında bütünüyle budanır; kalan yetişkin
+    kategoriler `interleave_by_gender()` ile dengeli sıraya sokulur.
+    """
+    targets, _ = _extract_adult_categories_with_truncation(
+        payload,
+        max_per_gender=max_per_gender,
+    )
+    return targets
 
 
 class InditexBaseScraper(BaseScraper):
@@ -737,10 +764,12 @@ class InditexBaseScraper(BaseScraper):
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
         """Yetişkin kategorilerini keşfeder ve dengeli sırada ham ürün adayları üretir."""
         categories_payload = self.http.get_json(self.build_categories_url())
-        targets = extract_adult_categories(
+        targets, categories_truncated = _extract_adult_categories_with_truncation(
             categories_payload,
             max_per_gender=self.max_categories_per_gender,
         )
+        if categories_truncated:
+            self.mark_truncated("max_categories_per_gender")
 
         seen_ids: set[str] = set()
         for target in targets:
@@ -808,9 +837,33 @@ class InditexBaseScraper(BaseScraper):
         if isinstance(detail_name, str) and detail_name.strip():
             candidate.title = detail_name.strip()
 
-        detail_section = detail_node.get("sectionName") or detail_node.get("section")
-        if isinstance(detail_section, str) and detail_section.strip():
-            candidate.tags.append(detail_section.strip())
+        detail_gender_raw = (
+            detail_node.get("gender")
+            or detail_node.get("sectionName")
+            or detail_node.get("section")
+        )
+        if isinstance(detail_gender_raw, str) and detail_gender_raw.strip():
+            cleaned_gender = detail_gender_raw.strip()
+            if is_kids_product(gender=cleaned_gender) or normalize_gender(cleaned_gender) in ADULT_GENDERS:
+                candidate.gender = cleaned_gender
+
+        detail_category = detail_node.get("category") or detail_node.get("categoryName")
+        if isinstance(detail_category, str) and detail_category.strip():
+            cat_str = detail_category.strip()
+            if not candidate.category:
+                candidate.category = cat_str
+            elif cat_str not in candidate.category:
+                candidate.category = f"{candidate.category} / {cat_str}"
+
+        for field_name in ("sectionName", "section", "familyName", "subfamilyName", "kind"):
+            val = detail_node.get(field_name)
+            if isinstance(val, str) and val.strip() and val.strip() not in candidate.tags:
+                candidate.tags.append(val.strip())
+        if isinstance(detail_node.get("tags"), list):
+            for tag in detail_node["tags"]:
+                tag_str = str(tag).strip()
+                if tag_str and tag_str not in candidate.tags:
+                    candidate.tags.append(tag_str)
 
         return candidate
 

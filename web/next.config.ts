@@ -2,7 +2,8 @@ import type { NextConfig } from "next";
 import { buildNextSecurityHeaderRules } from "./src/lib/security-headers";
 
 const isDevelopment = process.env.NODE_ENV === "development";
-const isVercelHttps = process.env.VERCEL === "1";
+const isProduction =
+  process.env.NODE_ENV === "production" || process.env.VERCEL === "1";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
@@ -20,7 +21,8 @@ const nextConfig: NextConfig = {
     return buildNextSecurityHeaderRules({
       isDevelopment,
       supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
-      upgradeInsecureRequests: isVercelHttps,
+      upgradeInsecureRequests: isProduction,
+      includeHsts: isProduction,
     });
   },
 };

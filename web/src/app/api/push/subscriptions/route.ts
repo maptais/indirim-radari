@@ -11,7 +11,7 @@ const authDeps = {
 };
 
 export async function GET(request: Request): Promise<Response> {
-  return handleGetSubscription(request);
+  return handleGetSubscription(request, authDeps);
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -23,5 +23,5 @@ export async function PATCH(request: Request): Promise<Response> {
 }
 
 export async function DELETE(request: Request): Promise<Response> {
-  return handleDeleteSubscription(request);
+  return handleDeleteSubscription(request, authDeps);
 }

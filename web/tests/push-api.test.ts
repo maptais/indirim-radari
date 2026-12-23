@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { describe, it } from "node:test";
 import { hashOwnerToken, parseCookieValue, verifyOwnerToken } from "../src/lib/push/auth";
 import {
   OWNER_TOKEN_COOKIE_NAME,
   OWNER_TOKEN_HEADER_NAME,
+  SUBSCRIPTION_AUTH_COLUMNS,
+  SUBSCRIPTION_DELIVERY_COLUMNS,
   VALID_BRAND_SLUGS,
 } from "../src/lib/push/constants";
 import {
@@ -17,7 +20,11 @@ import {
   handleTestPush,
   type PushHandlerDeps,
 } from "../src/lib/push/handlers";
-import { SlidingWindowRateLimiter } from "../src/lib/push/rate-limit";
+import {
+  extractClientIp,
+  FixedCapacitySlidingWindowLimiter,
+  SlidingWindowRateLimiter,
+} from "../src/lib/push/rate-limit";
 import { maskEndpoint, redactForLog } from "../src/lib/push/redact";
 import type {
   CreateSubscriptionRowInput,
@@ -29,12 +36,17 @@ import type {
   SubscriptionDeliveryRecord,
   UpdateSubscriptionPreferencesInput,
 } from "../src/lib/push/repository";
-import type {
-  WebPushNotificationPayload,
-  WebPushSendResult,
-  WebPushSender,
-  WebPushTarget,
+import {
+  VapidWebPushSender,
+  type WebPushNotificationPayload,
+  type WebPushSendResult,
+  type WebPushSender,
+  type WebPushTarget,
 } from "../src/lib/push/sender";
+import {
+  isPrivateOrReservedIp,
+  isValidPushEndpoint,
+} from "../src/lib/push/validation";
 
 interface StoredSub extends SubscriptionAuthRecord {
   endpoint: string;
@@ -66,6 +78,7 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
     return {
       ...this.toPublic(row),
       owner_token_hash: row.owner_token_hash,
+      user_id: row.user_id,
     };
   }
 
@@ -76,6 +89,7 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
       p256dh: row.p256dh,
       auth: row.auth,
       owner_token_hash: row.owner_token_hash,
+      user_id: row.user_id,
       is_active: row.is_active,
       last_test_push_at: row.last_test_push_at,
     };
@@ -133,6 +147,7 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
       p256dh: input.p256dh,
       auth: input.auth,
       owner_token_hash: input.owner_token_hash,
+      user_id: input.user_id ?? null,
       genders: [...input.genders],
       sizes: [...input.sizes],
       brands: [...input.brands],
@@ -158,6 +173,7 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
     existing.p256dh = input.p256dh;
     existing.auth = input.auth;
     if (input.owner_token_hash) existing.owner_token_hash = input.owner_token_hash;
+    if (input.user_id !== undefined) existing.user_id = input.user_id;
     if (input.genders !== undefined) existing.genders = [...input.genders];
     if (input.sizes !== undefined) existing.sizes = [...input.sizes];
     if (input.brands !== undefined) existing.brands = [...input.brands];
@@ -180,6 +196,7 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
   ): Promise<PublicSubscriptionSummary | null> {
     const existing = this.rows.get(id);
     if (!existing) return null;
+    if (patch.user_id !== undefined) existing.user_id = patch.user_id;
     if (patch.genders !== undefined) existing.genders = [...patch.genders];
     if (patch.sizes !== undefined) existing.sizes = [...patch.sizes];
     if (patch.brands !== undefined) existing.brands = [...patch.brands];
@@ -199,8 +216,43 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
     if (!existing) return false;
     existing.is_active = false;
     existing.deactivated_reason = reason;
+    existing.user_id = null;
     existing.updated_at = new Date().toISOString();
     return true;
+  }
+
+  async claimTestPushCooldown(
+    id: string,
+    nowIso: string,
+    cooldownCutoffIso: string
+  ): Promise<boolean> {
+    const existing = this.rows.get(id);
+    if (!existing || !existing.is_active) {
+      return false;
+    }
+    if (existing.last_test_push_at !== null) {
+      const lastMs = Date.parse(existing.last_test_push_at);
+      const cutoffMs = Date.parse(cooldownCutoffIso);
+      if (Number.isFinite(lastMs) && Number.isFinite(cutoffMs) && lastMs > cutoffMs) {
+        return false;
+      }
+    }
+    existing.last_test_push_at = nowIso;
+    return true;
+  }
+
+  async unlinkUserByOwnerTokenHash(
+    ownerTokenHash: string,
+    userId: string
+  ): Promise<boolean> {
+    let changed = false;
+    for (const row of this.rows.values()) {
+      if (row.owner_token_hash === ownerTokenHash && row.user_id === userId) {
+        row.user_id = null;
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   async markTestPushSent(id: string, sentAtIso: string): Promise<void> {
@@ -262,6 +314,10 @@ describe("Web Push Abonelik API — Sahiplik, Oran Sınırı ve Güvenlik", () =
       repo,
       sender,
       rateLimiter,
+      mutationRateLimiter: new FixedCapacitySlidingWindowLimiter({
+        windowMs: 60_000,
+        maxRequests: 50,
+      }),
       now: () => new Date(currentTimeMs),
     };
 
@@ -525,6 +581,10 @@ describe("Web Push Abonelik API — Sahiplik, Oran Sınırı ve Güvenlik", () =
       repo,
       sender,
       rateLimiter: new SlidingWindowRateLimiter(),
+      mutationRateLimiter: new FixedCapacitySlidingWindowLimiter({
+        windowMs: 60_000,
+        maxRequests: 50,
+      }),
     };
 
     const created = await handleCreateSubscription(
@@ -562,7 +622,13 @@ describe("Web Push Abonelik API — Sahiplik, Oran Sınırı ve Güvenlik", () =
   });
 
   it("girdi şema doğrulaması güvensiz endpoint, geçersiz anahtar ve bilinmeyen markaları reddeder", async () => {
-    const deps: PushHandlerDeps = { repo: new InMemoryPushRepository() };
+    const deps: PushHandlerDeps = {
+      repo: new InMemoryPushRepository(),
+      mutationRateLimiter: new FixedCapacitySlidingWindowLimiter({
+        windowMs: 60_000,
+        maxRequests: 50,
+      }),
+    };
 
     const invalidPayloads = [
       // http:// endpoint reddedilmeli
@@ -672,5 +738,546 @@ describe("Web Push Abonelik API — Sahiplik, Oran Sınırı ve Güvenlik", () =
       "utf8"
     );
     assert.ok(!/\.select\(\s*['"]\*['"]\s*\)/.test(repoSource));
+  });
+
+  it("Push SSRF koruması: resmi sağlayıcı allowlist, port/kimlik/kontrol karakteri reddi ve DNS özel IP engeli", async () => {
+    // İzin verilen resmi Web Push sağlayıcıları
+    const allowed = [
+      "https://fcm.googleapis.com/fcm/send/abc123",
+      "https://fcm.googleapis.com:443/fcm/send/abc123",
+      "https://updates.push.services.mozilla.com/wpush/v2/abc",
+      "https://push.services.mozilla.com/wpush/v2/abc",
+      "https://web.push.apple.com/QBS123",
+      "https://api.sandbox.push.apple.com/3/device/abc",
+      "https://wns2-par02p.notify.windows.com/w/?token=abc",
+      "https://android.googleapis.com/gcm/send/abc",
+    ];
+    for (const url of allowed) {
+      assert.equal(isValidPushEndpoint(url), true, `İzin verilmeli: ${url}`);
+    }
+
+    // Reddedilmesi gereken SSRF / sahte host / özel port / kimlik bilgisi / kontrol karakteri URL'leri
+    const rejected = [
+      "https://evil.example.com/push/abc",
+      "https://evilpush.apple.com/push/abc",
+      "https://push.apple.com/push/abc",
+      "https://notify.windows.com/push/abc",
+      "https://fcm.googleapis.com.evil.com/fcm/send/abc",
+      "https://fcm.googleapis.com:8443/fcm/send/abc",
+      "https://user:pass@fcm.googleapis.com/fcm/send/abc",
+      "https://fcm.googleapis.com/fcm/send/abc\nX-Injected: 1",
+      "https://fcm.googleapis.com/fcm\\send/abc",
+      "http://fcm.googleapis.com/fcm/send/abc",
+      "https://169.254.169.254/latest/meta-data",
+      "https://[::1]/push",
+      "https://localhost/push",
+    ];
+    for (const url of rejected) {
+      assert.equal(isValidPushEndpoint(url), false, `Reddedilmeli: ${url}`);
+    }
+
+    // Özel / loopback / link-local / metadata / IPv4-mapped IPv6 adresleri engellenmeli
+    for (const privateIp of [
+      "127.0.0.1",
+      "10.0.0.1",
+      "172.16.5.10",
+      "192.168.1.5",
+      "169.254.169.254",
+      "100.64.0.1",
+      "0.0.0.0",
+      "224.0.0.1",
+      "::1",
+      "::",
+      "fc00::1",
+      "fd12:3456::1",
+      "fe80::1",
+      "::ffff:127.0.0.1",
+      "::ffff:169.254.169.254",
+      "::ffff:a9fe:a9fe",
+    ]) {
+      assert.equal(
+        isPrivateOrReservedIp(privateIp),
+        true,
+        `Özel/rezerve IP engellenmeli: ${privateIp}`
+      );
+    }
+
+    for (const publicIp of ["142.250.190.46", "8.8.8.8", "2607:f8b0:4005:80b::200e"]) {
+      assert.equal(
+        isPrivateOrReservedIp(publicIp),
+        false,
+        `Genel IP kabul edilmeli: ${publicIp}`
+      );
+    }
+
+    // VapidWebPushSender: DNS rebinding -> 169.254.169.254 veya 127.0.0.1 dönünce sendNotification ASLA çağrılmaz
+    let sendCalls = 0;
+    const senderPrivateDns = new VapidWebPushSender({
+      dnsLookup: async () => [{ address: "169.254.169.254", family: 4 }],
+      sendNotificationFn: (async () => {
+        sendCalls += 1;
+        return { statusCode: 201, body: "", headers: {} };
+      }) as never,
+    });
+    const blockedRes = await senderPrivateDns.send(
+      {
+        endpoint: "https://fcm.googleapis.com/fcm/send/rebinding-test",
+        keys: { p256dh: VALID_P256DH, auth: VALID_AUTH },
+      },
+      {
+        title: "Test",
+        body: "Body",
+        url: "/settings",
+        tag: "test",
+        type: "test",
+      }
+    );
+    assert.equal(blockedRes.ok, false);
+    assert.equal(blockedRes.errorCode, "SSRF_BLOCKED_IP");
+    assert.equal(sendCalls, 0);
+
+    // İzin listesi dışı domain DNS sorgusu bile yapmadan reddedilir
+    let dnsCalls = 0;
+    const senderInvalidHost = new VapidWebPushSender({
+      dnsLookup: async () => {
+        dnsCalls += 1;
+        return [{ address: "142.250.190.46", family: 4 }];
+      },
+      sendNotificationFn: (async () => {
+        sendCalls += 1;
+        return { statusCode: 201, body: "", headers: {} };
+      }) as never,
+    });
+    const invalidHostRes = await senderInvalidHost.send(
+      {
+        endpoint: "https://attacker.example/ssrf",
+        keys: { p256dh: VALID_P256DH, auth: VALID_AUTH },
+      },
+      {
+        title: "Test",
+        body: "Body",
+        url: "/settings",
+        tag: "test",
+        type: "test",
+      }
+    );
+    assert.equal(invalidHostRes.ok, false);
+    assert.equal(invalidHostRes.errorCode, "INVALID_PUSH_ENDPOINT");
+    assert.equal(dnsCalls, 0);
+    assert.equal(sendCalls, 0);
+  });
+
+  it("Rate-limit sertleştirmesi: IP başlık önceliği, sınırlı LRU tahliyesi, atomik TOCTOU/502 kilidi ve mutasyon limiti", async () => {
+    // 1. IP çıkarma önceliği ve x-forwarded-for en sağdaki hop
+    assert.equal(
+      extractClientIp(
+        new Headers({
+          "x-forwarded-for": "1.1.1.1, 2.2.2.2",
+          "x-vercel-forwarded-for": "198.51.100.42",
+          "x-real-ip": "203.0.113.9",
+        })
+      ),
+      "198.51.100.42"
+    );
+    assert.equal(
+      extractClientIp(
+        new Headers({
+          "x-forwarded-for": "1.1.1.1, 2.2.2.2",
+          "cf-connecting-ip": "198.51.100.77",
+        })
+      ),
+      "198.51.100.77"
+    );
+    assert.equal(
+      extractClientIp(
+        new Headers({
+          "x-forwarded-for": "1.1.1.1, 2.2.2.2",
+          "x-real-ip": "203.0.113.9",
+        })
+      ),
+      "203.0.113.9"
+    );
+    assert.equal(
+      extractClientIp(
+        new Headers({
+          "x-forwarded-for": "1.2.3.4, 5.6.7.8, 198.51.100.88",
+        })
+      ),
+      "198.51.100.88"
+    );
+
+    // 2. Kapasite aşımında map.clear() yerine LRU/süresi dolmuş tahliye: aktif kullanıcının limiti silinmez
+    const bounded = new FixedCapacitySlidingWindowLimiter({
+      windowMs: 60_000,
+      maxRequests: 2,
+      maxEntries: 5,
+    });
+    const t0 = 1_700_000_000_000;
+    // Önce eski anahtarlar dolar
+    for (let i = 0; i < 4; i += 1) {
+      assert.equal(bounded.checkAndConsume(`filler-${i}`, t0).allowed, true);
+    }
+    // Aktif hedef kullanıcı limiti doldurur (LRU sonunda yer alır)
+    assert.equal(bounded.checkAndConsume("active-target", t0 + 10).allowed, true);
+    assert.equal(bounded.checkAndConsume("active-target", t0 + 20).allowed, true);
+    assert.equal(bounded.checkAndConsume("active-target", t0 + 30).allowed, false);
+    // 2 yeni sahte IP gelince en eski filler-0 ve filler-1 atılır, active-target korunur ve hâlâ engellidir
+    assert.equal(bounded.checkAndConsume("flood-1", t0 + 40).allowed, true);
+    assert.equal(bounded.checkAndConsume("flood-2", t0 + 50).allowed, true);
+    assert.equal(bounded.size <= 5, true);
+    assert.equal(bounded.checkAndConsume("active-target", t0 + 60).allowed, false);
+
+    // 3. Eşzamanlı TOCTOU ve 502 bypass kapanışı
+    const repo = new InMemoryPushRepository();
+    const sender = new FakeWebPushSender();
+    const now = new Date("2026-12-20T12:00:00.000Z");
+
+    const createRes = await handleCreateSubscription(
+      new Request("https://indirimradari.example/api/push/subscriptions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.10",
+        },
+        body: JSON.stringify({
+          endpoint: "https://fcm.googleapis.com/fcm/send/toctou-test",
+          p256dh: VALID_P256DH,
+          auth: VALID_AUTH,
+        }),
+      }),
+      {
+        repo,
+        mutationRateLimiter: new FixedCapacitySlidingWindowLimiter({
+          windowMs: 60_000,
+          maxRequests: 10,
+        }),
+      }
+    );
+    const token = extractOwnerCookie(createRes);
+
+    // İki ayrı sunucu örneğini (iki ayrı bellek-içi rateLimiter) simüle ederek eşzamanlı test isteği gönder
+    const [r1, r2] = await Promise.all([
+      handleTestPush(
+        new Request("https://indirimradari.example/api/push/test", {
+          method: "POST",
+          headers: {
+            cookie: `${OWNER_TOKEN_COOKIE_NAME}=${token}`,
+            "x-vercel-forwarded-for": "198.51.100.10",
+          },
+        }),
+        { repo, sender, rateLimiter: new SlidingWindowRateLimiter(), now: () => now }
+      ),
+      handleTestPush(
+        new Request("https://indirimradari.example/api/push/test", {
+          method: "POST",
+          headers: {
+            cookie: `${OWNER_TOKEN_COOKIE_NAME}=${token}`,
+            "x-vercel-forwarded-for": "198.51.100.11",
+          },
+        }),
+        { repo, sender, rateLimiter: new SlidingWindowRateLimiter(), now: () => now }
+      ),
+    ]);
+    assert.deepEqual([r1.status, r2.status].sort(), [200, 429]);
+    assert.equal(sender.calls.length, 1);
+
+    // 502 başarısız gönderim sonrası soğuma yine de kilitlenir (502 bypass kapalı)
+    const later = new Date(now.getTime() + 45_000);
+    sender.nextResult = { ok: false, statusCode: 502, errorCode: "HTTP_502" };
+    const failed502 = await handleTestPush(
+      new Request("https://indirimradari.example/api/push/test", {
+        method: "POST",
+        headers: {
+          cookie: `${OWNER_TOKEN_COOKIE_NAME}=${token}`,
+          "x-vercel-forwarded-for": "198.51.100.12",
+        },
+      }),
+      { repo, sender, rateLimiter: new SlidingWindowRateLimiter(), now: () => later }
+    );
+    assert.equal(failed502.status, 502);
+
+    // 5 sn sonra yeni örnekten gelen tekrar istek 429 ile reddedilir
+    const after5s = new Date(later.getTime() + 5_000);
+    const retryAfter502 = await handleTestPush(
+      new Request("https://indirimradari.example/api/push/test", {
+        method: "POST",
+        headers: {
+          cookie: `${OWNER_TOKEN_COOKIE_NAME}=${token}`,
+          "x-vercel-forwarded-for": "198.51.100.13",
+        },
+      }),
+      { repo, sender, rateLimiter: new SlidingWindowRateLimiter(), now: () => after5s }
+    );
+    assert.equal(retryAfter502.status, 429);
+
+    // 4. Push abonelik mutasyon uçlarında oran sınırı (429 + Retry-After)
+    const strictMutationLimiter = new FixedCapacitySlidingWindowLimiter({
+      windowMs: 60_000,
+      maxRequests: 1,
+    });
+    const m1 = await handleCreateSubscription(
+      new Request("https://indirimradari.example/api/push/subscriptions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-real-ip": "203.0.113.55",
+        },
+        body: JSON.stringify({
+          endpoint: "https://fcm.googleapis.com/fcm/send/mut-limit-1",
+          p256dh: VALID_P256DH,
+          auth: VALID_AUTH,
+        }),
+      }),
+      { repo, mutationRateLimiter: strictMutationLimiter }
+    );
+    assert.equal(m1.status, 201);
+    const m2 = await handleCreateSubscription(
+      new Request("https://indirimradari.example/api/push/subscriptions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-real-ip": "203.0.113.55",
+        },
+        body: JSON.stringify({
+          endpoint: "https://fcm.googleapis.com/fcm/send/mut-limit-2",
+          p256dh: VALID_P256DH,
+          auth: VALID_AUTH,
+        }),
+      }),
+      { repo, mutationRateLimiter: strictMutationLimiter }
+    );
+    assert.equal(m2.status, 429);
+    assertNoStoreHeader(m2);
+    assert.ok(Number(m2.headers.get("retry-after")) >= 1);
+  });
+
+  it("Push user_id izolasyonu: deactivate temizler, pasif yeniden etkinleştirme eski user_id taşımaz, farklı kullanıcı 403 alır", async () => {
+    assert.ok(SUBSCRIPTION_AUTH_COLUMNS.includes("user_id"));
+    assert.ok(SUBSCRIPTION_DELIVERY_COLUMNS.includes("user_id"));
+
+    const repo = new InMemoryPushRepository();
+    const sender = new FakeWebPushSender();
+    const mutLimiter = new FixedCapacitySlidingWindowLimiter({
+      windowMs: 60_000,
+      maxRequests: 50,
+    });
+
+    // Kullanıcı A abonelik oluşturur -> user_id = user-a
+    const createA = await handleCreateSubscription(
+      new Request("https://indirimradari.example/api/push/subscriptions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          endpoint: "https://fcm.googleapis.com/fcm/send/shared-browser-sub",
+          p256dh: VALID_P256DH,
+          auth: VALID_AUTH,
+        }),
+      }),
+      {
+        repo,
+        mutationRateLimiter: mutLimiter,
+        getAuthenticatedUserId: async () => "user-a",
+      }
+    );
+    assert.equal(createA.status, 201);
+    const tokenA = extractOwnerCookie(createA);
+    const { subscription: subA } = (await createA.json()) as {
+      subscription: PublicSubscriptionSummary;
+    };
+    assert.equal(repo.rows.get(subA.id)?.user_id, "user-a");
+
+    // Farklı oturum açmış kullanıcı B, A'nın ir_push_owner çereziyle GET/PATCH/DELETE/test yapamaz (403)
+    const userBDeps: PushHandlerDeps = {
+      repo,
+      sender,
+      mutationRateLimiter: mutLimiter,
+      getAuthenticatedUserId: async () => "user-b",
+    };
+    const getByUserB = await handleGetSubscription(
+      new Request("https://indirimradari.example/api/push/subscriptions", {
+        method: "GET",
+        headers: { cookie: `${OWNER_TOKEN_COOKIE_NAME}=${tokenA}` },
+      }),
+      userBDeps
+    );
+    assert.equal(getByUserB.status, 403);
+
+    const patchByUserB = await handlePatchSubscription(
+      new Request(`https://indirimradari.example/api/push/subscriptions/${subA.id}`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          cookie: `${OWNER_TOKEN_COOKIE_NAME}=${tokenA}`,
+        },
+        body: JSON.stringify({ min_discount: 10 }),
+      }),
+      userBDeps,
+      subA.id
+    );
+    assert.equal(patchByUserB.status, 403);
+
+    const deleteByUserB = await handleDeleteSubscription(
+      new Request(`https://indirimradari.example/api/push/subscriptions/${subA.id}`, {
+        method: "DELETE",
+        headers: { cookie: `${OWNER_TOKEN_COOKIE_NAME}=${tokenA}` },
+      }),
+      userBDeps,
+      subA.id
+    );
+    assert.equal(deleteByUserB.status, 403);
+
+    const testByUserB = await handleTestPush(
+      new Request("https://indirimradari.example/api/push/test", {
+        method: "POST",
+        headers: { cookie: `${OWNER_TOKEN_COOKIE_NAME}=${tokenA}` },
+      }),
+      userBDeps
+    );
+    assert.equal(testByUserB.status, 403);
+    assert.equal(sender.calls.length, 0);
+
+    // Kullanıcı A aboneliği iptal edince user_id null yapılır
+    const deleteByUserA = await handleDeleteSubscription(
+      new Request(`https://indirimradari.example/api/push/subscriptions/${subA.id}`, {
+        method: "DELETE",
+        headers: { cookie: `${OWNER_TOKEN_COOKIE_NAME}=${tokenA}` },
+      }),
+      {
+        repo,
+        mutationRateLimiter: mutLimiter,
+        getAuthenticatedUserId: async () => "user-a",
+      },
+      subA.id
+    );
+    assert.equal(deleteByUserA.status, 200);
+    assert.equal(repo.rows.get(subA.id)?.is_active, false);
+    assert.equal(repo.rows.get(subA.id)?.user_id, null);
+
+    // Pasif abonelikte (eski satırda user_id kalmış olsa dahi) oturumsuz yeniden etkinleştirme user_id'yi null yapar
+    const stored = repo.rows.get(subA.id)!;
+    stored.user_id = "legacy-stale-user";
+    const reactivatedGuest = await handleCreateSubscription(
+      new Request("https://indirimradari.example/api/push/subscriptions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          endpoint: "https://fcm.googleapis.com/fcm/send/shared-browser-sub",
+          p256dh: VALID_P256DH,
+          auth: VALID_AUTH,
+        }),
+      }),
+      {
+        repo,
+        mutationRateLimiter: mutLimiter,
+        getAuthenticatedUserId: async () => null,
+      }
+    );
+    assert.equal(reactivatedGuest.status, 200);
+    assert.equal(repo.rows.get(subA.id)?.user_id, null);
+
+    // Logout unlink doğrulaması
+    stored.user_id = "user-a";
+    const newToken = extractOwnerCookie(reactivatedGuest);
+    assert.equal(
+      await repo.unlinkUserByOwnerTokenHash(hashOwnerToken(newToken), "user-b"),
+      false
+    );
+    assert.equal(stored.user_id, "user-a");
+    assert.equal(
+      await repo.unlinkUserByOwnerTokenHash(hashOwnerToken(newToken), "user-a"),
+      true
+    );
+    assert.equal(stored.user_id, null);
+  });
+
+  it("Service Worker sw.js /\\ bypass, kontrol karakteri, kimlik bilgisi ve client.url origin spoof saldırılarını engeller", async () => {
+    const swSource = fs.readFileSync(
+      path.join(process.cwd(), "public", "sw.js"),
+      "utf8"
+    );
+
+    const listeners = new Map<string, (event: unknown) => void>();
+    const navigatedUrls: string[] = [];
+    const openedUrls: string[] = [];
+    const focusedClients: string[] = [];
+
+    const sandbox: Record<string, unknown> = {
+      URL,
+      self: {
+        location: { origin: "https://indirimradari.example" },
+        skipWaiting: () => Promise.resolve(),
+        clients: {
+          claim: () => Promise.resolve(),
+          matchAll: async () => [
+            {
+              url: "https://indirimradari.example.evil.com/settings",
+              navigate: async (u: string) => navigatedUrls.push(`evil:${u}`),
+              focus: async () => focusedClients.push("evil"),
+            },
+            {
+              url: "https://indirimradari.example/",
+              navigate: async (u: string) => navigatedUrls.push(u),
+              focus: async () => focusedClients.push("good"),
+            },
+          ],
+          openWindow: async (u: string) => openedUrls.push(u),
+        },
+        registration: {
+          showNotification: async () => {},
+        },
+        addEventListener: (name: string, fn: (event: unknown) => void) => {
+          listeners.set(name, fn);
+        },
+      },
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+      `${swSource}\n;globalThis.__sanitizeNotificationUrl = sanitizeNotificationUrl;`,
+      sandbox
+    );
+
+    const sanitize = sandbox.__sanitizeNotificationUrl as (u: unknown) => string;
+
+    // Geçerli uygulama içi ve temiz https:// URL'ler
+    assert.equal(sanitize("/settings"), "/settings");
+    assert.equal(sanitize("/?brand=zara#top"), "/?brand=zara#top");
+    assert.equal(
+      sanitize("https://www.zara.com/tr/product-1"),
+      "https://www.zara.com/tr/product-1"
+    );
+
+    // /\ backslash bypass, // protokol-göreli, kontrol karakteri ve kimlik bilgisi reddi
+    for (const malicious of [
+      "/\\evil.com",
+      "\\/evil.com",
+      "//evil.com/path",
+      "/settings\\evil",
+      "/settings\r\nX-Test: 1",
+      "/settings\u0000",
+      "javascript:alert(1)",
+      "http://www.zara.com/tr/1",
+      "https://user:pass@www.zara.com/tr/1",
+    ]) {
+      assert.equal(sanitize(malicious), "/", `Engellenmeli: ${JSON.stringify(malicious)}`);
+    }
+
+    // notificationclick: origin önek taklidi (indirimradari.example.evil.com) atlanır, yalnız gerçek origin eşleşir
+    const clickHandler = listeners.get("notificationclick");
+    assert.ok(clickHandler);
+    let waitPromise: Promise<unknown> | null = null;
+    clickHandler({
+      notification: {
+        close: () => {},
+        data: { url: "/settings" },
+      },
+      waitUntil: (p: Promise<unknown>) => {
+        waitPromise = p;
+      },
+    });
+    assert.ok(waitPromise);
+    await waitPromise;
+    assert.deepEqual(navigatedUrls, ["https://indirimradari.example/settings"]);
+    assert.deepEqual(focusedClients, ["good"]);
+    assert.deepEqual(openedUrls, []);
   });
 });

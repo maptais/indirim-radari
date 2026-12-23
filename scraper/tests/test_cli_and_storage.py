@@ -65,6 +65,7 @@ class _FakeTableQuery:
         self._filters: dict[str, Any] = {}
         self._select_cols: str | None = None
         self._range: tuple[int, int] | None = None
+        self._orders: list[tuple[str, bool]] = []
 
     def select(self, columns: str) -> _FakeTableQuery:
         self._op = "select"
@@ -81,6 +82,10 @@ class _FakeTableQuery:
 
     def range(self, start: int, end: int) -> _FakeTableQuery:
         self._range = (start, end)
+        return self
+
+    def order(self, col: str, *, desc: bool = False) -> _FakeTableQuery:
+        self._orders.append((col, desc))
         return self
 
     def upsert(self, payload: Any, **kwargs: Any) -> _FakeTableQuery:
@@ -109,6 +114,7 @@ class _FakeTableQuery:
                 "select_cols": self._select_cols,
                 "filters": dict(self._filters),
                 "range": self._range,
+                "orders": list(self._orders),
                 "payload": self._payload,
                 "kwargs": self._kwargs,
             }
@@ -169,6 +175,12 @@ class _FakeTableQuery:
                     if (brand is None or row["brand"] == brand)
                     and bool(row.get("is_active", True)) == wanted_active
                 ]
+                if self._orders:
+                    for col, desc in reversed(self._orders):
+                        matched_rows.sort(
+                            key=lambda r: str(r.get(col) or ""),
+                            reverse=desc,
+                        )
                 if self._range is not None:
                     start, end = self._range
                     matched_rows = matched_rows[start : end + 1]

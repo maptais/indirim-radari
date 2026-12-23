@@ -31,10 +31,20 @@ from scraper.normalization import (
     normalize_gender,
 )
 from scraper.rules import evaluate_product_rules
-from scraper.storage import StorageProtocol
+from scraper.storage import (
+    DeactivationGuardTriggeredError,
+    DeactivationPartialError,
+    StorageProtocol,
+)
 
 _ERROR_CODE_SANITIZE_RE = re.compile(r"[^A-Z0-9_]+")
-_URL_IN_TEXT_RE = re.compile(r"https?://\S+")
+_URL_IN_TEXT_RE = re.compile(r"https?://[^\s'\"<>]+", re.IGNORECASE)
+_BEARER_TOKEN_RE = re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]+=*")
+_VAPID_HEADER_RE = re.compile(r"(?i)\bvapid\s+[^\n\r;'\"}]+")
+_JWT_TOKEN_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]+)?\b")
+_SECRET_KV_RE = re.compile(
+    r"""(?i)(['"]?\b(?:api[_-]?key|authorization|proxy-authorization|access[_-]?token|refresh[_-]?token|token|secret(?:[_-]?key)?|vapid(?:[_-]?(?:private[_-]?key|public[_-]?key|claims|key))?|service[_-]?role[_-]?key|password|passwd|p256dh)\b['"]?\s*[:=]\s*)(['"]?)([^\s,;'"\}\]]+)\2"""
+)
 
 
 def sanitize_error_code(exc: Exception) -> str:
@@ -58,11 +68,15 @@ def sanitize_error_code(exc: Exception) -> str:
 
 
 def sanitize_error_detail(exc: Exception) -> str:
-    """Hata detayından olası sorgu dizgelerini/belirteçleri temizler (yalnız iç kullanım)."""
+    """Hata detayından olası sorgu dizgelerini, JWT/Bearer ve gizli anahtarları temizler."""
     raw = str(exc).strip()
     if not raw:
         return type(exc).__name__
     redacted = _URL_IN_TEXT_RE.sub(lambda m: sanitize_url_for_log(m.group(0)), raw)
+    redacted = _VAPID_HEADER_RE.sub("vapid [REDACTED]", redacted)
+    redacted = _BEARER_TOKEN_RE.sub(r"\1 [REDACTED]", redacted)
+    redacted = _JWT_TOKEN_RE.sub("[REDACTED_JWT]", redacted)
+    redacted = _SECRET_KV_RE.sub(r"\1\2[REDACTED]\2", redacted)
     return redacted[:500]
 
 
@@ -99,6 +113,8 @@ class BaseScraper(ABC):
         )
         self.detail_request_limit: int | None = detail_request_limit
         self.critical_stock_threshold: int = max(1, int(critical_stock_threshold))
+        self._listing_truncated: bool = False
+        self._truncation_reasons: list[str] = []
 
         self.budget: SoftBudgetTimer = budget or SoftBudgetTimer(
             soft_budget_seconds=float(brand_config.soft_budget_seconds),
@@ -122,6 +138,16 @@ class BaseScraper(ABC):
         if self._owns_http:
             self.http.close()
 
+    def mark_truncated(self, reason: str = "limit_reached") -> None:
+        """Sayfalama/kategori/detay kırpması oluştuğunu işaretler (pasifleştirme engellenir)."""
+        self._listing_truncated = True
+        if reason and reason not in self._truncation_reasons:
+            self._truncation_reasons.append(reason)
+
+    @property
+    def is_truncated(self) -> bool:
+        return self._listing_truncated
+
     @abstractmethod
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
         """Yetişkin kategorilerinden ham ürün adaylarını döndürür (generator desteklenir)."""
@@ -141,13 +167,16 @@ class BaseScraper(ABC):
 
         try:
             for candidate in raw_candidates:
+                effective_cat_type = candidate.category_type or self.brand_config.category_type
                 if is_kids_product(
                     candidate.title,
                     category=candidate.category,
-                    url=candidate.product_url or candidate.detail_url,
+                    url=candidate.product_url,
+                    detail_url=candidate.detail_url,
                     gender=candidate.gender,
                     tags=candidate.tags,
                     sizes=candidate.sizes,
+                    category_type=effective_cat_type,
                 ):
                     skipped_kids += 1
                     continue
@@ -155,7 +184,8 @@ class BaseScraper(ABC):
                 resolved_gender = normalize_gender(
                     candidate.gender,
                     category=candidate.category,
-                    url=candidate.product_url or candidate.detail_url,
+                    url=candidate.product_url,
+                    detail_url=candidate.detail_url,
                 )
                 if resolved_gender not in ADULT_GENDERS:
                     skipped_kids += 1
@@ -185,9 +215,12 @@ class BaseScraper(ABC):
         effective_run_id = run_id or str(uuid.uuid4())
         started_at = self._now_provider()
         self.budget.start()
+        self._listing_truncated = False
+        self._truncation_reasons = []
 
         skipped_kids = 0
         budget_exhausted = False
+        truncated = False
         detail_order_genders: list[str] = []
         normalized_products: list[NormalizedProduct] = []
         seen_external_ids: set[str] = set()
@@ -242,11 +275,17 @@ class BaseScraper(ABC):
                 if listing_budget_hit:
                     budget_exhausted = True
 
+            if self._listing_truncated:
+                truncated = True
+
             # 2. Cinsiyetler arası dengeli detay sırası (`interleave_by_gender`)
             interleaved = interleave_by_gender(
                 adult_candidates,
                 limit=self.detail_request_limit,
             )
+            if self.detail_request_limit is not None and len(interleaved) < len(adult_candidates):
+                self.mark_truncated("detail_request_limit")
+                truncated = True
 
             # 3. Detay zenginleştirme ve normalizasyon (bütçe kontrolü her istekten önce)
             for candidate in interleaved:
@@ -264,13 +303,16 @@ class BaseScraper(ABC):
                 detail_order_genders.append(candidate.gender or "")
 
                 # Detay yanıtından çocuk sinyali gelirse tekrar doğrula.
+                enriched_cat_type = enriched.category_type or self.brand_config.category_type
                 if is_kids_product(
                     enriched.title,
                     category=enriched.category,
-                    url=enriched.product_url or enriched.detail_url,
+                    url=enriched.product_url,
+                    detail_url=enriched.detail_url,
                     gender=enriched.gender,
                     tags=enriched.tags,
                     sizes=enriched.sizes,
+                    category_type=enriched_cat_type,
                 ):
                     skipped_kids += 1
                     continue
@@ -291,18 +333,38 @@ class BaseScraper(ABC):
             # 4. Kural motoru + toplu Supabase yazımı (partial durumda da toplanan veri kaydedilir)
             _persist_verified_products()
 
-            # 5. Güvenli pasifleştirme: YALNIZCA status == 'complete' (bütçe dolmamış & hatasız)
+            # 5. Güvenli pasifleştirme: YALNIZCA eksiksiz, kırpılmamış, boş olmayan ve
+            #    ani düşüş korumasına takılmayan `complete` taramalarda çalışır.
             if budget_exhausted:
                 status = "partial"
                 error_code = "SOFT_BUDGET_EXHAUSTED"
                 deactivated_count = 0
+            elif truncated:
+                status = "partial"
+                error_code = "SCRAPE_TRUNCATED"
+                deactivated_count = 0
+            elif not seen_external_ids:
+                status = "partial"
+                error_code = "EMPTY_SCRAPE_RESULT"
+                deactivated_count = 0
             else:
-                status = "complete"
-                deactivated_count = storage.deactivate_unseen_products(
-                    self.brand_config.slug,
-                    effective_run_id,
-                    tuple(seen_external_ids),
-                )
+                try:
+                    status = "complete"
+                    deactivated_count = storage.deactivate_unseen_products(
+                        self.brand_config.slug,
+                        effective_run_id,
+                        tuple(seen_external_ids),
+                    )
+                except DeactivationGuardTriggeredError as guard_exc:
+                    status = "partial"
+                    deactivated_count = 0
+                    error_code = guard_exc.reason_code
+                    error_detail = sanitize_error_detail(guard_exc)
+                except DeactivationPartialError as partial_exc:
+                    status = "failed"
+                    deactivated_count = partial_exc.deactivated_so_far
+                    error_code = "DEACTIVATION_PARTIAL_ERROR"
+                    error_detail = sanitize_error_detail(partial_exc)
 
         except Exception as exc:
             status = "failed"

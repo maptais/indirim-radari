@@ -14,10 +14,11 @@ Kurallar:
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal
+import ipaddress
 import json
 import logging
 import os
@@ -26,7 +27,10 @@ import sys
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+import requests
+
 from scraper.config import BrandRegistry, load_brand_registry
+from scraper.http_client import SSRFBlockedError, resolve_and_validate_host
 from scraper.models import ADULT_GENDERS, VALID_EVENT_TYPES
 from scraper.normalization import normalize_https_url, normalize_size_label
 
@@ -55,24 +59,139 @@ DEFAULT_PUSH_TIMEOUT_SECONDS = 15
 
 _ERROR_CODE_SANITIZE_RE = re.compile(r"[^A-Z0-9_]+")
 _URL_REDACT_RE = re.compile(r"https?://[^\s'\"<>]+", re.IGNORECASE)
+_CONTROL_OR_SPACE_RE = re.compile(r"[\s\x00-\x1f\x7f]")
+_HOSTNAME_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_BEARER_TOKEN_RE = re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]+=*")
+_VAPID_HEADER_RE = re.compile(r"(?i)\bvapid\s+[^\n\r;'\"}]+")
+_JWT_TOKEN_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]+)?\b")
+_SECRET_KV_RE = re.compile(
+    r"""(?i)(['"]?\b(?:api[_-]?key|authorization|proxy-authorization|access[_-]?token|refresh[_-]?token|token|secret(?:[_-]?key)?|vapid(?:[_-]?(?:private[_-]?key|public[_-]?key|claims|key))?|service[_-]?role[_-]?key|password|passwd|p256dh)\b['"]?\s*[:=]\s*)(['"]?)([^\s,;'"\}\]]+)\2"""
+)
+
+ALLOWED_PUSH_EXACT_HOSTS: frozenset[str] = frozenset({
+    "fcm.googleapis.com",
+    "updates.push.services.mozilla.com",
+    "push.services.mozilla.com",
+    "android.googleapis.com",
+})
+ALLOWED_PUSH_SUFFIX_HOSTS: tuple[str, ...] = (
+    ".push.apple.com",
+    ".notify.windows.com",
+)
+
+
+class PushEndpointBlockedError(ValueError):
+    """Web Push abonelik `endpoint` URL'si SSRF/allowlist kurallarını ihlal ettiğinde yükseltilir."""
+
+
+def _is_allowed_push_host(hostname: str) -> bool:
+    if hostname in ALLOWED_PUSH_EXACT_HOSTS:
+        return True
+    for suffix in ALLOWED_PUSH_SUFFIX_HOSTS:
+        if hostname.endswith(suffix):
+            prefix = hostname[: -len(suffix)]
+            if not prefix:
+                return False
+            labels = prefix.split(".")
+            if all(_HOSTNAME_LABEL_RE.match(label) for label in labels):
+                return True
+    return False
+
+
+def validate_push_endpoint(
+    endpoint: str,
+    *,
+    resolve_dns: bool = True,
+    resolver: Callable[[str], Iterable[str]] | None = None,
+) -> str:
+    """Web Push `endpoint` URL'sini SSRF ve sağlayıcı allowlist kurallarına göre doğrular.
+
+    Kurallar:
+    - Yalnızca `https://` şeması, varsayılan port (`None` veya `443`)
+    - Kimlik bilgisi (`user:pass@`), boşluk veya kontrol karakteri içeremez
+    - Doğrudan IP adresi, `localhost` veya `.local` kabul edilmez
+    - Yalnızca resmi Web Push sağlayıcı alan adları (`fcm.googleapis.com`,
+      `updates.push.services.mozilla.com`, `push.services.mozilla.com`,
+      `*.push.apple.com`, `*.notify.windows.com`, `android.googleapis.com`) kabul edilir
+    - `resolve_dns=True` veya `resolver` verildiğinde DNS çözümlemesindeki TÜM IP'ler
+      global/public olmak zorundadır (private/loopback/link-local/reserved/multicast/unspecified reddedilir)
+    """
+    if not isinstance(endpoint, str) or not endpoint.strip():
+        raise PushEndpointBlockedError("Boş Web Push endpoint reddedildi.")
+
+    candidate = endpoint.strip()
+    if _CONTROL_OR_SPACE_RE.search(candidate):
+        raise PushEndpointBlockedError("Boşluk veya kontrol karakteri içeren endpoint reddedildi.")
+
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError as exc:
+        raise PushEndpointBlockedError(f"Ayrıştırılamayan endpoint reddedildi: {exc}") from exc
+
+    if parsed.scheme.lower() != "https":
+        raise PushEndpointBlockedError(
+            f"Web Push endpoint yalnız https:// olabilir (reddedilen: {parsed.scheme!r})."
+        )
+
+    if parsed.username is not None or parsed.password is not None:
+        raise PushEndpointBlockedError("Kimlik bilgisi gömülü endpoint reddedildi.")
+
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise PushEndpointBlockedError("Geçersiz port içeren endpoint reddedildi.") from exc
+    if port not in (None, 443):
+        raise PushEndpointBlockedError(f"Standart dışı port reddedildi: {port}")
+
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        raise PushEndpointBlockedError("Alan adı olmayan endpoint reddedildi.")
+
+    if hostname == "localhost" or hostname.endswith(".localhost") or hostname.endswith(".local"):
+        raise PushEndpointBlockedError(f"Yerel alan adı reddedildi: {hostname!r}")
+
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        raise PushEndpointBlockedError(f"Doğrudan IP adresi reddedildi: {hostname!r}")
+
+    if not _is_allowed_push_host(hostname):
+        raise PushEndpointBlockedError(f"İzinli Web Push sağlayıcı listesinde olmayan host: {hostname!r}")
+
+    if resolve_dns or resolver is not None:
+        try:
+            resolve_and_validate_host(hostname, resolver=resolver)
+        except SSRFBlockedError as exc:
+            raise PushEndpointBlockedError(str(exc)) from exc
+
+    return candidate
 
 
 def mask_endpoint(endpoint: str) -> str:
-    """Push endpoint URL'sinin yol/belirteç kısmını gizler, yalnız alan adını bırakır."""
+    """Push endpoint URL'sinin yol/belirteç ve olası kimlik bilgisini gizler, yalnız alan adını bırakır."""
     if not isinstance(endpoint, str) or not endpoint.strip():
         return "[REDACTED_ENDPOINT]"
     try:
         parsed = urlsplit(endpoint.strip())
-        if parsed.scheme and parsed.netloc:
-            return f"{parsed.scheme}://{parsed.netloc}/[REDACTED]"
+        scheme = parsed.scheme.lower()
+        hostname = (parsed.hostname or "").strip().lower()
+        if scheme and hostname:
+            return f"{scheme}://{hostname}/[REDACTED]"
     except ValueError:
         pass
     return "[REDACTED_ENDPOINT]"
 
 
 def sanitize_log_text(text: str) -> str:
-    """Log satırındaki olası push endpoint URL'lerini maskeler."""
-    return _URL_REDACT_RE.sub(lambda m: mask_endpoint(m.group(0)), text)
+    """Log satırındaki push endpoint URL'lerini ve olası gizli belirteçleri maskeler."""
+    redacted = _URL_REDACT_RE.sub(lambda m: mask_endpoint(m.group(0)), text)
+    redacted = _VAPID_HEADER_RE.sub("vapid [REDACTED]", redacted)
+    redacted = _BEARER_TOKEN_RE.sub(r"\1 [REDACTED]", redacted)
+    redacted = _JWT_TOKEN_RE.sub("[REDACTED_JWT]", redacted)
+    redacted = _SECRET_KV_RE.sub(r"\1\2[REDACTED]\2", redacted)
+    return redacted
 
 
 def sanitize_error_code(raw: str | None) -> str:
@@ -343,6 +462,10 @@ def match_event_to_subscription(
     """
     if not subscription.is_active:
         return False, ()
+    try:
+        validate_push_endpoint(subscription.endpoint, resolve_dns=False)
+    except PushEndpointBlockedError:
+        return False, ()
     if not event.is_valid_verified_event():
         return False, ()
     if product is None or not product.is_active:
@@ -458,6 +581,32 @@ class PushSenderProtocol(Protocol):
         ...
 
 
+class _SafePushSession(requests.Session):
+    """Yönlendirmeleri ve ortam proxy/.netrc ayarlarını kesin olarak kapatan push oturumu."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.trust_env = False
+
+    def request(
+        self,
+        method: str | bytes,
+        url: str | bytes,
+        *args: Any,
+        **kwargs: Any,
+    ) -> requests.Response:
+        kwargs["allow_redirects"] = False
+        return super().request(method, url, *args, **kwargs)
+
+    def send(
+        self,
+        request: requests.PreparedRequest,
+        **kwargs: Any,
+    ) -> requests.Response:
+        kwargs["allow_redirects"] = False
+        return super().send(request, **kwargs)
+
+
 class PyWebPushSender:
     """`pywebpush==2.5.0` tabanlı VAPID Web Push gönderici."""
 
@@ -468,11 +617,13 @@ class PyWebPushSender:
         vapid_claims_sub: str | None = None,
         ttl: int = DEFAULT_PUSH_TTL_SECONDS,
         timeout: int = DEFAULT_PUSH_TIMEOUT_SECONDS,
+        dns_resolver: Callable[[str], Iterable[str]] | None = None,
     ) -> None:
         self._vapid_private_key = vapid_private_key
         self._vapid_claims_sub = vapid_claims_sub
         self.ttl = max(60, int(ttl))
         self.timeout = max(1, int(timeout))
+        self._dns_resolver = dns_resolver
 
     def _resolve_vapid(self) -> tuple[str, str]:
         try:
@@ -504,24 +655,45 @@ class PyWebPushSender:
         subscription: PushSubscription,
         payload: Mapping[str, Any],
     ) -> PushSendResult:
+        try:
+            safe_endpoint = validate_push_endpoint(
+                subscription.endpoint,
+                resolve_dns=True,
+                resolver=self._dns_resolver,
+            )
+        except PushEndpointBlockedError as exc:
+            logger.warning(
+                sanitize_log_text(
+                    f"Güvensiz push endpoint engellendi: sub_id={subscription.id} "
+                    f"endpoint={mask_endpoint(subscription.endpoint)} reason={exc}"
+                )
+            )
+            return PushSendResult(
+                ok=False,
+                http_status=None,
+                error_code="PUSH_ENDPOINT_BLOCKED",
+            )
+
         from pywebpush import WebPushException, webpush
 
         private_key, claims_sub = self._resolve_vapid()
         try:
-            response = webpush(
-                subscription_info={
-                    "endpoint": subscription.endpoint,
-                    "keys": {
-                        "p256dh": subscription.p256dh,
-                        "auth": subscription.auth,
+            with _SafePushSession() as session:
+                response = webpush(
+                    subscription_info={
+                        "endpoint": safe_endpoint,
+                        "keys": {
+                            "p256dh": subscription.p256dh,
+                            "auth": subscription.auth,
+                        },
                     },
-                },
-                data=json.dumps(payload, ensure_ascii=False),
-                vapid_private_key=private_key,
-                vapid_claims={"sub": claims_sub},
-                ttl=self.ttl,
-                timeout=self.timeout,
-            )
+                    data=json.dumps(payload, ensure_ascii=False),
+                    vapid_private_key=private_key,
+                    vapid_claims={"sub": claims_sub},
+                    ttl=self.ttl,
+                    timeout=self.timeout,
+                    requests_session=session,
+                )
             status = int(getattr(response, "status_code", 201) or 201)
             if 200 <= status < 300:
                 return PushSendResult(ok=True, http_status=status)
@@ -677,7 +849,22 @@ class InMemoryNotifierStorage:
         return {pid: self._products[pid] for pid in product_ids if pid in self._products}
 
     def fetch_active_subscriptions(self) -> list[PushSubscription]:
-        return [sub for sub in self.subscriptions.values() if sub.is_active]
+        valid: list[PushSubscription] = []
+        for sub in self.subscriptions.values():
+            if not sub.is_active:
+                continue
+            try:
+                validate_push_endpoint(sub.endpoint, resolve_dns=False)
+            except PushEndpointBlockedError as exc:
+                logger.warning(
+                    sanitize_log_text(
+                        f"Geçersiz push endpoint abonelik yüklemesinde elendi: "
+                        f"sub_id={sub.id} endpoint={mask_endpoint(sub.endpoint)} reason={exc}"
+                    )
+                )
+                continue
+            valid.append(sub)
+        return valid
 
     def fetch_existing_delivery_keys(
         self,
@@ -860,7 +1047,18 @@ class SupabaseNotifierStorage:
             response = query.execute()
             rows = getattr(response, "data", None) or []
             for row in rows:
-                subscriptions.append(parse_subscription_row(row))
+                sub = parse_subscription_row(row)
+                try:
+                    validate_push_endpoint(sub.endpoint, resolve_dns=False)
+                except PushEndpointBlockedError as exc:
+                    logger.warning(
+                        sanitize_log_text(
+                            f"Geçersiz push endpoint abonelik yüklemesinde elendi: "
+                            f"sub_id={sub.id} endpoint={mask_endpoint(sub.endpoint)} reason={exc}"
+                        )
+                    )
+                    continue
+                subscriptions.append(sub)
             if len(rows) < self.page_size:
                 break
             offset += self.page_size
@@ -1122,10 +1320,10 @@ def notify_pending_events(
                 deactivated_set.add(subscription.id)
                 deactivated_ids.append(subscription.id)
                 logger.info(
-                    "Ölü abonelik otomatik pasifleştirildi: sub_id=%s status=%s endpoint=%s",
-                    subscription.id,
-                    result.http_status,
-                    mask_endpoint(subscription.endpoint),
+                    sanitize_log_text(
+                        f"Ölü abonelik otomatik pasifleştirildi: sub_id={subscription.id} "
+                        f"status={result.http_status} endpoint={mask_endpoint(subscription.endpoint)}"
+                    )
                 )
             else:
                 safe_code = sanitize_error_code(result.error_code)
@@ -1139,12 +1337,11 @@ def notify_pending_events(
                 )
                 failed_count += 1
                 logger.warning(
-                    "Push gönderimi başarısız: sub_id=%s event_id=%s status=%s code=%s endpoint=%s",
-                    subscription.id,
-                    event.id,
-                    result.http_status,
-                    safe_code,
-                    mask_endpoint(subscription.endpoint),
+                    sanitize_log_text(
+                        f"Push gönderimi başarısız: sub_id={subscription.id} "
+                        f"event_id={event.id} status={result.http_status} "
+                        f"code={safe_code} endpoint={mask_endpoint(subscription.endpoint)}"
+                    )
                 )
 
         if not dry_run and event.notified_at is None:

@@ -29,3 +29,26 @@ export function getPublicSupabaseConfig(): PublicSupabaseConfig | null {
 
   return { url, anonKey };
 }
+
+export interface HardenedSupabaseCookieOptions {
+  httpOnly: true;
+  sameSite: "lax";
+  secure: boolean;
+  path: "/";
+}
+
+/**
+ * Tüm Supabase Auth oturum çerezleri sunucu üzerinden yönetilir; `document.cookie`
+ * erişimini kapatmak için `HttpOnly`, CSRF koruması için `SameSite=Lax` ve
+ * üretimde `Secure` zorlanır.
+ */
+export function getHardenedSupabaseCookieOptions(
+  nodeEnv: string | undefined = process.env.NODE_ENV
+): HardenedSupabaseCookieOptions {
+  return {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: nodeEnv === "production",
+    path: "/",
+  };
+}

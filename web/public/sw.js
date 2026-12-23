@@ -5,13 +5,19 @@ const DEFAULT_TITLE = "İndirim Radarı";
 const DEFAULT_BODY = "Takip ettiğiniz ürünlerde yeni bir güncelleme var.";
 const DEFAULT_ICON = "/icons/icon-192x192.png";
 const DEFAULT_URL = "/";
+const UNSAFE_URL_CHAR_RE = /[\u0000-\u001f\u007f\\]/;
 
 /**
- * Yalnızca güvenli `https://` URL'lerini veya uygulama içi göreli yolları (`/`) kabul eder.
- * `javascript:`, `data:`, `http://` ve şema-göreli (`//`) adresleri `/` adresine düşürür.
+ * Yalnızca güvenli `https://` URL'lerini (kimlik bilgisiz) veya aynı origin uygulama içi
+ * göreli yolları (`/`) kabul eder.
+ * `javascript:`, `data:`, `http://`, şema-göreli (`//`), ters eğik çizgi (`/\`) ve
+ * kontrol karakteri içeren adresleri `/` adresine düşürür.
  */
 function sanitizeNotificationUrl(rawUrl) {
   if (typeof rawUrl !== "string") {
+    return DEFAULT_URL;
+  }
+  if (UNSAFE_URL_CHAR_RE.test(rawUrl)) {
     return DEFAULT_URL;
   }
   const trimmed = rawUrl.trim();
@@ -20,19 +26,43 @@ function sanitizeNotificationUrl(rawUrl) {
   }
 
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-    return trimmed;
+    try {
+      const resolved = new URL(trimmed, self.location.origin);
+      if (resolved.origin !== self.location.origin) {
+        return DEFAULT_URL;
+      }
+      if (resolved.username || resolved.password) {
+        return DEFAULT_URL;
+      }
+      return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+    } catch {
+      return DEFAULT_URL;
+    }
   }
 
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:") {
-      return parsed.href;
+    if (parsed.protocol !== "https:") {
+      return DEFAULT_URL;
     }
+    if (parsed.username || parsed.password) {
+      return DEFAULT_URL;
+    }
+    return parsed.href;
   } catch {
     return DEFAULT_URL;
   }
+}
 
-  return DEFAULT_URL;
+function isSameOriginUrl(urlString) {
+  if (typeof urlString !== "string" || !urlString) {
+    return false;
+  }
+  try {
+    return new URL(urlString).origin === self.location.origin;
+  } catch {
+    return false;
+  }
 }
 
 function sanitizeText(value, fallback, maxLength) {
@@ -112,10 +142,23 @@ self.addEventListener("notificationclick", (event) => {
 
   event.waitUntil(
     (async () => {
-      const isInternalPath = targetUrl.startsWith("/");
-      const resolvedUrl = isInternalPath
-        ? new URL(targetUrl, self.location.origin).href
-        : targetUrl;
+      const isInternalPath =
+        targetUrl.startsWith("/") &&
+        !targetUrl.startsWith("//") &&
+        !UNSAFE_URL_CHAR_RE.test(targetUrl);
+
+      let resolvedUrl = targetUrl;
+      if (isInternalPath) {
+        try {
+          const parsedInternal = new URL(targetUrl, self.location.origin);
+          resolvedUrl =
+            parsedInternal.origin === self.location.origin
+              ? parsedInternal.href
+              : new URL(DEFAULT_URL, self.location.origin).href;
+        } catch {
+          resolvedUrl = new URL(DEFAULT_URL, self.location.origin).href;
+        }
+      }
 
       if (isInternalPath) {
         const windowClients = await self.clients.matchAll({
@@ -124,7 +167,7 @@ self.addEventListener("notificationclick", (event) => {
         });
 
         for (const client of windowClients) {
-          if (client.url.startsWith(self.location.origin)) {
+          if (isSameOriginUrl(client.url)) {
             if (typeof client.navigate === "function" && client.url !== resolvedUrl) {
               try {
                 await client.navigate(resolvedUrl);

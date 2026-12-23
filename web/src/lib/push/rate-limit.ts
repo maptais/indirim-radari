@@ -3,12 +3,26 @@
  * Test push uç noktasının (`POST /api/push/test`) kötüye kullanımını engeller.
  */
 
+import {
+  evictBoundedMapEntries,
+  extractClientIp,
+  FixedCapacitySlidingWindowLimiter,
+  pushMutationRateLimiter,
+} from "../rate-limit";
+
+export {
+  extractClientIp,
+  FixedCapacitySlidingWindowLimiter,
+  pushMutationRateLimiter,
+};
+
 export interface RateLimitConfig {
   subscriptionWindowMs: number;
   subscriptionMaxRequests: number;
   subscriptionCooldownMs: number;
   ipWindowMs: number;
   ipMaxRequests: number;
+  maxEntries: number;
 }
 
 export const DEFAULT_TEST_PUSH_RATE_LIMIT: RateLimitConfig = {
@@ -17,6 +31,7 @@ export const DEFAULT_TEST_PUSH_RATE_LIMIT: RateLimitConfig = {
   subscriptionCooldownMs: 30 * 1000,
   ipWindowMs: 10 * 60 * 1000,
   ipMaxRequests: 10,
+  maxEntries: 5_000,
 };
 
 export interface RateLimitDecision {
@@ -34,13 +49,33 @@ export class SlidingWindowRateLimiter {
     this.config = { ...DEFAULT_TEST_PUSH_RATE_LIMIT, ...config };
   }
 
-  private prune(bucket: Map<string, number[]>, key: string, windowMs: number, nowMs: number): number[] {
-    const existing = bucket.get(key) ?? [];
+  public getSubscriptionCooldownMs(): number {
+    return this.config.subscriptionCooldownMs;
+  }
+
+  public getTrackedCounts(): { subscriptions: number; ips: number } {
+    return {
+      subscriptions: this.subHits.size,
+      ips: this.ipHits.size,
+    };
+  }
+
+  private prune(
+    bucket: Map<string, number[]>,
+    key: string,
+    windowMs: number,
+    nowMs: number
+  ): number[] {
+    const existing = bucket.get(key);
+    if (!existing || existing.length === 0) {
+      return [];
+    }
     const cutoff = nowMs - windowMs;
     const active = existing.filter((ts) => ts > cutoff);
     if (active.length === 0) {
       bucket.delete(key);
     } else {
+      bucket.delete(key);
       bucket.set(key, active);
     }
     return active;
@@ -132,38 +167,35 @@ export class SlidingWindowRateLimiter {
       };
     }
 
-    // Limit içinde: kaydet
+    // Kapasite dolduğunda haritanın tamamını temizlemek yerine yalnızca süresi dolmuş / en eski (LRU) kayıtları at
+    if (!this.subHits.has(subscriptionId)) {
+      evictBoundedMapEntries(
+        this.subHits,
+        this.config.subscriptionWindowMs,
+        nowMs,
+        this.config.maxEntries
+      );
+    }
+    if (!this.ipHits.has(clientIp)) {
+      evictBoundedMapEntries(
+        this.ipHits,
+        this.config.ipWindowMs,
+        nowMs,
+        this.config.maxEntries
+      );
+    }
+
+    // Limit içinde: kaydet ve LRU sırasını güncelle
     subTimestamps.push(nowMs);
+    this.subHits.delete(subscriptionId);
     this.subHits.set(subscriptionId, subTimestamps);
 
     ipTimestamps.push(nowMs);
+    this.ipHits.delete(clientIp);
     this.ipHits.set(clientIp, ipTimestamps);
-
-    // Sınırsız bellek büyümesine karşı basit temizlik
-    if (this.ipHits.size > 5000) {
-      this.ipHits.clear();
-    }
-    if (this.subHits.size > 5000) {
-      this.subHits.clear();
-    }
 
     return { allowed: true, retryAfterSeconds: 0 };
   }
-}
-
-export function extractClientIp(headers: Headers): string {
-  const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) {
-      return first;
-    }
-  }
-  const realIp = headers.get("x-real-ip")?.trim();
-  if (realIp) {
-    return realIp;
-  }
-  return "unknown";
 }
 
 export const defaultTestPushRateLimiter = new SlidingWindowRateLimiter();

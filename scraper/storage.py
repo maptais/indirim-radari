@@ -24,6 +24,87 @@ EXISTING_PRODUCT_COLUMNS = (
 DEACTIVATE_LOOKUP_COLUMNS = "id,external_id,last_seen_run_id"
 DEFAULT_BATCH_SIZE = 200
 DEACTIVATE_PAGE_SIZE = 1000
+DEFAULT_DEACTIVATION_MIN_ACTIVE_COUNT = 10
+DEFAULT_DEACTIVATION_MAX_DROP_RATIO = 0.50
+
+
+class DeactivationGuardTriggeredError(RuntimeError):
+    """Boş tarama veya olağandışı büyük düşüş nedeniyle pasifleştirme iptal edildiğinde yükseltilir."""
+
+    def __init__(
+        self,
+        *,
+        brand: str,
+        active_count: int,
+        unseen_count: int,
+        reason_code: str,
+        message: str | None = None,
+    ) -> None:
+        self.brand = brand
+        self.active_count = active_count
+        self.unseen_count = unseen_count
+        self.reason_code = reason_code
+        super().__init__(
+            message
+            or (
+                f"Güvenli pasifleştirme koruması tetiklendi ({reason_code}): "
+                f"brand={brand}, active={active_count}, unseen={unseen_count}"
+            )
+        )
+
+
+class DeactivationPartialError(RuntimeError):
+    """Parçalı (chunked) pasifleştirme ortasında hata oluştuğunda DB durumunu tutarlı raporlar."""
+
+    def __init__(
+        self,
+        *,
+        brand: str,
+        deactivated_so_far: int,
+        total_planned: int,
+        cause: Exception,
+    ) -> None:
+        self.brand = brand
+        self.deactivated_so_far = deactivated_so_far
+        self.total_planned = total_planned
+        self.cause = cause
+        super().__init__(
+            f"Pasifleştirme yarım kaldı: brand={brand}, "
+            f"deactivated={deactivated_so_far}/{total_planned}, cause={cause}"
+        )
+
+
+def _check_deactivation_guards(
+    *,
+    brand: str,
+    seen_set: set[str],
+    seen_in_run_count: int,
+    effective_active_count: int,
+    unseen_count: int,
+    min_active_for_drop_guard: int,
+    max_drop_ratio: float,
+) -> None:
+    """Boş sonuç ve olağandışı büyük düşüş korumalarını pasifleştirme öncesi uygular."""
+    if unseen_count <= 0:
+        return
+    if not seen_set and seen_in_run_count == 0:
+        raise DeactivationGuardTriggeredError(
+            brand=brand,
+            active_count=effective_active_count,
+            unseen_count=unseen_count,
+            reason_code="EMPTY_SCRAPE_RESULT",
+        )
+    if (
+        min_active_for_drop_guard > 0
+        and effective_active_count >= min_active_for_drop_guard
+        and (unseen_count / effective_active_count) > max_drop_ratio
+    ):
+        raise DeactivationGuardTriggeredError(
+            brand=brand,
+            active_count=effective_active_count,
+            unseen_count=unseen_count,
+            reason_code="EXCESSIVE_DEACTIVATION_DROP",
+        )
 
 
 def _chunked(items: Sequence[Any], batch_size: int) -> Iterable[Sequence[Any]]:
@@ -184,19 +265,39 @@ class DryRunStorage:
         brand: str,
         active_run_id: str,
         seen_external_ids: Sequence[str],
+        *,
+        min_active_for_drop_guard: int = DEFAULT_DEACTIVATION_MIN_ACTIVE_COUNT,
+        max_drop_ratio: float = DEFAULT_DEACTIVATION_MAX_DROP_RATIO,
     ) -> int:
         # Dry-run modunda gerçek DB yazımı yapılmaz (db_write_count = 0 kalır);
         # yalnızca pasifleştirilmesi planlanan görülmeyen aktif ürünler kaydedilir.
         slug = brand.strip().lower()
         seen_set = {str(ext_id).strip() for ext_id in seen_external_ids if str(ext_id).strip()}
         bucket = self._existing_by_brand.get(slug, {})
-        to_deactivate = [
-            ext_id
-            for ext_id, state in bucket.items()
-            if state.is_active
-            and ext_id not in seen_set
-            and state.last_seen_run_id != active_run_id
-        ]
+
+        active_ids: set[str] = set()
+        seen_in_run_count = 0
+        to_deactivate: list[str] = []
+        for ext_id, state in bucket.items():
+            if not state.is_active:
+                continue
+            active_ids.add(ext_id)
+            if ext_id in seen_set or state.last_seen_run_id == active_run_id:
+                seen_in_run_count += 1
+                continue
+            to_deactivate.append(ext_id)
+
+        effective_active_count = len(active_ids | seen_set)
+        _check_deactivation_guards(
+            brand=slug,
+            seen_set=seen_set,
+            seen_in_run_count=seen_in_run_count,
+            effective_active_count=effective_active_count,
+            unseen_count=len(to_deactivate),
+            min_active_for_drop_guard=min_active_for_drop_guard,
+            max_drop_ratio=max_drop_ratio,
+        )
+
         if to_deactivate:
             planned = self.planned_deactivations.setdefault(slug, [])
             for ext_id in to_deactivate:
@@ -334,16 +435,21 @@ class SupabaseStorage:
         brand: str,
         active_run_id: str,
         seen_external_ids: Sequence[str],
+        *,
+        min_active_for_drop_guard: int = DEFAULT_DEACTIVATION_MIN_ACTIVE_COUNT,
+        max_drop_ratio: float = DEFAULT_DEACTIVATION_MAX_DROP_RATIO,
     ) -> int:
         """Yalnızca `complete` tarama sonrası ilgili markanın görülmeyen aktif ürünlerini pasifleştirir.
 
-        `select('*')` kullanmaz; yalnızca `id,external_id,last_seen_run_id` sütunlarını okuyup
-        `is_active = True` olup bu `active_run_id` içinde görülmeyen ürünleri toplu `update`
-        ile `is_active = False` yapar.
+        `select('*')` kullanmaz; yalnızca `id,external_id,last_seen_run_id` sütunlarını
+        deterministik `.order("id", desc=False)` sıralamasıyla okuyup boş sonuç ve olağandışı
+        düşüş eşiklerini doğruladıktan sonra `is_active = False` güncellemesi yapar.
         """
         slug = brand.strip().lower()
         seen_set = {str(ext_id).strip() for ext_id in seen_external_ids if str(ext_id).strip()}
 
+        active_ids: set[str] = set()
+        seen_in_run_count = 0
         unseen_ids: list[str] = []
         seen_unseen: set[str] = set()
         offset = 0
@@ -354,6 +460,7 @@ class SupabaseStorage:
                 .select(DEACTIVATE_LOOKUP_COLUMNS)
                 .eq("brand", slug)
                 .eq("is_active", True)
+                .order("id", desc=False)
             )
             if hasattr(query, "range"):
                 query = query.range(offset, offset + DEACTIVATE_PAGE_SIZE - 1)
@@ -362,13 +469,16 @@ class SupabaseStorage:
 
             for row in rows:
                 ext_id = str(row.get("external_id") or "").strip()
-                if not ext_id or ext_id in seen_set or ext_id in seen_unseen:
+                if not ext_id or ext_id in active_ids:
                     continue
+                active_ids.add(ext_id)
                 row_run_id = str(row.get("last_seen_run_id") or "").strip()
-                if row_run_id == active_run_id:
+                if ext_id in seen_set or row_run_id == active_run_id:
+                    seen_in_run_count += 1
                     continue
-                seen_unseen.add(ext_id)
-                unseen_ids.append(ext_id)
+                if ext_id not in seen_unseen:
+                    seen_unseen.add(ext_id)
+                    unseen_ids.append(ext_id)
 
             if len(rows) < DEACTIVATE_PAGE_SIZE:
                 break
@@ -377,20 +487,41 @@ class SupabaseStorage:
         if not unseen_ids:
             return 0
 
+        effective_active_count = len(active_ids | seen_set)
+        _check_deactivation_guards(
+            brand=slug,
+            seen_set=seen_set,
+            seen_in_run_count=seen_in_run_count,
+            effective_active_count=effective_active_count,
+            unseen_count=len(unseen_ids),
+            min_active_for_drop_guard=min_active_for_drop_guard,
+            max_drop_ratio=max_drop_ratio,
+        )
+
         deactivated = 0
-        for chunk in _chunked(unseen_ids, self.batch_size):
-            response = (
-                self._client.table("products")
-                .update({"is_active": False})
-                .eq("brand", slug)
-                .eq("is_active", True)
-                .in_("external_id", list(chunk))
-                .execute()
-            )
-            rows = getattr(response, "data", None)
-            updated = len(rows) if isinstance(rows, list) else len(chunk)
-            deactivated += updated
-            self.db_write_count += updated
+        try:
+            for chunk in _chunked(unseen_ids, self.batch_size):
+                response = (
+                    self._client.table("products")
+                    .update({"is_active": False})
+                    .eq("brand", slug)
+                    .eq("is_active", True)
+                    .in_("external_id", list(chunk))
+                    .execute()
+                )
+                rows = getattr(response, "data", None)
+                updated = len(rows) if isinstance(rows, list) else len(chunk)
+                deactivated += updated
+                self.db_write_count += updated
+        except Exception as exc:
+            if deactivated > 0:
+                raise DeactivationPartialError(
+                    brand=slug,
+                    deactivated_so_far=deactivated,
+                    total_planned=len(unseen_ids),
+                    cause=exc,
+                ) from exc
+            raise
         return deactivated
 
     def record_scrape_run(

@@ -28,6 +28,8 @@ from scraper.http_client import SSRFBlockedError
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
+    is_kids_product,
+    normalize_gender,
     normalize_size_stock,
     parse_price,
 )
@@ -367,10 +369,13 @@ class TrendyolBaseScraper(BaseScraper):
                 seen_ids.add(candidate.external_id)
                 yield candidate
 
-            if next_url and page_num < self.max_pages_per_gender:
+            if next_url:
                 resolved_next = self._safe_allowed_url(next_url, base_origin=self._api_origin)
                 if resolved_next and resolved_next not in visited_urls:
-                    queue.append((gender, resolved_next, page_num + 1))
+                    if page_num < self.max_pages_per_gender:
+                        queue.append((gender, resolved_next, page_num + 1))
+                    else:
+                        self.mark_truncated("max_pages_per_gender")
 
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
         detail_url = candidate.detail_url or self.build_detail_url(candidate.external_id)
@@ -390,6 +395,38 @@ class TrendyolBaseScraper(BaseScraper):
                 detail_node = payload
         if detail_node is None:
             return candidate
+
+        detail_title = detail_node.get("name") or detail_node.get("title")
+        if isinstance(detail_title, str) and detail_title.strip():
+            candidate.title = detail_title.strip()
+
+        raw_gender = detail_node.get("gender")
+        if isinstance(raw_gender, Mapping):
+            raw_gender = raw_gender.get("name")
+        if isinstance(raw_gender, str) and raw_gender.strip():
+            cleaned_gender = raw_gender.strip()
+            if is_kids_product(gender=cleaned_gender) or normalize_gender(cleaned_gender) in ADULT_GENDERS:
+                candidate.gender = cleaned_gender
+
+        detail_category = detail_node.get("categoryHierarchy") or detail_node.get("categoryName")
+        if isinstance(detail_category, str) and detail_category.strip():
+            cat_str = detail_category.strip()
+            if not candidate.category:
+                candidate.category = cat_str
+            elif cat_str not in candidate.category:
+                candidate.category = f"{candidate.category} / {cat_str}"
+
+        for field in ("categoryName", "brand", "productGroupId"):
+            val = detail_node.get(field)
+            if isinstance(val, Mapping):
+                val = val.get("name")
+            if isinstance(val, str) and val.strip() and val.strip() not in candidate.tags:
+                candidate.tags.append(val.strip())
+        if isinstance(detail_node.get("tags"), list):
+            for t in detail_node["tags"]:
+                t_str = str(t).strip()
+                if t_str and t_str not in candidate.tags:
+                    candidate.tags.append(t_str)
 
         current_price, list_price = self._extract_prices(detail_node)
         if current_price is not None:

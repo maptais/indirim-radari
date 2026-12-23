@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { hashOwnerToken } from "./auth";
 import {
   SUBSCRIPTION_AUTH_COLUMNS,
   SUBSCRIPTION_DELIVERY_COLUMNS,
@@ -30,6 +31,7 @@ export interface PublicSubscriptionSummary {
 
 export interface SubscriptionAuthRecord extends PublicSubscriptionSummary {
   owner_token_hash: string;
+  user_id: string | null;
 }
 
 export interface SubscriptionDeliveryRecord {
@@ -38,6 +40,7 @@ export interface SubscriptionDeliveryRecord {
   p256dh: string;
   auth: string;
   owner_token_hash: string;
+  user_id: string | null;
   is_active: boolean;
   last_test_push_at: string | null;
 }
@@ -88,6 +91,15 @@ export interface PushSubscriptionRepository {
     patch: UpdateSubscriptionPreferencesInput
   ): Promise<PublicSubscriptionSummary | null>;
   deactivate(id: string, reason: DeactivatedReason): Promise<boolean>;
+  claimTestPushCooldown(
+    id: string,
+    nowIso: string,
+    cooldownCutoffIso: string
+  ): Promise<boolean>;
+  unlinkUserByOwnerTokenHash(
+    ownerTokenHash: string,
+    userId: string
+  ): Promise<boolean>;
   markTestPushSent(id: string, sentAtIso: string): Promise<void>;
 }
 
@@ -316,6 +328,7 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
       .update({
         is_active: false,
         deactivated_reason: reason,
+        user_id: null,
       })
       .eq("id", id)
       .select("id")
@@ -327,6 +340,47 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
     return Boolean(data);
   }
 
+  /**
+   * Test push soğuma penceresini `sender.send()` ÖNCESİNDE atomik koşullu UPDATE ile kilitler.
+   * Eşzamanlı TOCTOU yarışlarını ve 502 başarısız gönderim tekrarlarını kapatır.
+   */
+  async claimTestPushCooldown(
+    id: string,
+    nowIso: string,
+    cooldownCutoffIso: string
+  ): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .update({ last_test_push_at: nowIso })
+      .eq("id", id)
+      .eq("is_active", true)
+      .or(`last_test_push_at.is.null,last_test_push_at.lte.${cooldownCutoffIso}`)
+      .select("id")
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`DB_UPDATE_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+    return Boolean(data);
+  }
+
+  async unlinkUserByOwnerTokenHash(
+    ownerTokenHash: string,
+    userId: string
+  ): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("push_subscriptions")
+      .update({ user_id: null })
+      .eq("owner_token_hash", ownerTokenHash)
+      .eq("user_id", userId)
+      .select("id");
+
+    if (error) {
+      throw new Error(`DB_UPDATE_ERROR:${error.code ?? "UNKNOWN"}`);
+    }
+    return Array.isArray(data) && data.length > 0;
+  }
+
   async markTestPushSent(id: string, sentAtIso: string): Promise<void> {
     const { error } = await this.client
       .from("push_subscriptions")
@@ -336,6 +390,35 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
     if (error) {
       throw new Error(`DB_UPDATE_ERROR:${error.code ?? "UNKNOWN"}`);
     }
+  }
+}
+
+/**
+ * Çıkış (`POST /api/auth/logout`) sırasında cihazdaki `ir_push_owner` çerezine bağlı
+ * aboneliğin çıkış yapan kullanıcıyla olan `user_id` bağını koparır.
+ */
+export async function unlinkPushSubscriptionForUserByToken(
+  rawOwnerToken: string,
+  userId: string
+): Promise<boolean> {
+  const url = (
+    process.env.SUPABASE_URL ??
+    process.env.NEXT_PUBLIC_SUPABASE_URL ??
+    ""
+  ).trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+  if (!url || !serviceRoleKey || !rawOwnerToken || !userId) {
+    return false;
+  }
+
+  try {
+    const repo = new SupabasePushRepository(getSupabaseServiceClient());
+    return await repo.unlinkUserByOwnerTokenHash(
+      hashOwnerToken(rawOwnerToken),
+      userId
+    );
+  } catch {
+    return false;
   }
 }
 

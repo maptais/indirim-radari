@@ -1,11 +1,15 @@
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import { getPublicSupabaseConfig } from "./config";
+import {
+  getHardenedSupabaseCookieOptions,
+  getPublicSupabaseConfig,
+} from "./config";
 
 /**
  * Next.js Server Component ve Route Handler'lar için `@supabase/ssr` istemcisi.
  * Yalnızca halka açık `anon` anahtarıyla kullanıcı oturum çerezlerini kullanır (RLS etkin).
+ * Tüm Auth çerezleri `HttpOnly; SameSite=Lax` ve üretimde `Secure` ile yazılır.
  */
 export async function createServerSupabaseClient(): Promise<SupabaseClient | null> {
   const config = getPublicSupabaseConfig();
@@ -14,8 +18,10 @@ export async function createServerSupabaseClient(): Promise<SupabaseClient | nul
   }
 
   const cookieStore = await cookies();
+  const hardenedCookieOptions = getHardenedSupabaseCookieOptions();
 
   return createServerClient(config.url, config.anonKey, {
+    cookieOptions: hardenedCookieOptions,
     cookies: {
       getAll() {
         return cookieStore.getAll();
@@ -23,7 +29,12 @@ export async function createServerSupabaseClient(): Promise<SupabaseClient | nul
       setAll(cookiesToSet) {
         try {
           for (const { name, value, options } of cookiesToSet) {
-            cookieStore.set(name, value, options);
+            cookieStore.set(name, value, {
+              ...options,
+              httpOnly: true,
+              sameSite: "lax",
+              secure: hardenedCookieOptions.secure,
+            });
           }
         } catch {
           // Server Component render sırasında çerez yazımı proxy.ts üzerinden yenilenir.

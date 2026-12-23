@@ -30,6 +30,8 @@ from scraper.http_client import SSRFBlockedError
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
+    is_kids_product,
+    normalize_gender,
     normalize_size_stock,
     parse_price,
 )
@@ -425,10 +427,13 @@ class FashFedScraper(BaseScraper):
                 seen_ids.add(candidate.external_id)
                 yield candidate
 
-            if next_url and page_num < self.max_pages_per_gender:
+            if next_url:
                 resolved_next = self._safe_allowed_url(next_url)
                 if resolved_next and resolved_next not in visited_urls:
-                    queue.append((gender, resolved_next, page_num + 1))
+                    if page_num < self.max_pages_per_gender:
+                        queue.append((gender, resolved_next, page_num + 1))
+                    else:
+                        self.mark_truncated("max_pages_per_gender")
 
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
         """Ürün detay JSON uç noktasından giyim/ayakkabı beden ve stok bilgisini zenginleştirir."""
@@ -451,6 +456,14 @@ class FashFedScraper(BaseScraper):
         detail_title = detail_node.get("name") or detail_node.get("title")
         if isinstance(detail_title, str) and detail_title.strip():
             candidate.title = detail_title.strip()
+
+        detail_gender = detail_node.get("gender")
+        if not detail_gender and isinstance(detail_node.get("attributes"), Mapping):
+            detail_gender = detail_node["attributes"].get("gender")
+        if isinstance(detail_gender, str) and detail_gender.strip():
+            cleaned_gender = detail_gender.strip()
+            if is_kids_product(gender=cleaned_gender) or normalize_gender(cleaned_gender) in ADULT_GENDERS:
+                candidate.gender = cleaned_gender
 
         detail_price = parse_price(
             detail_node.get("price")
@@ -477,9 +490,13 @@ class FashFedScraper(BaseScraper):
             candidate.gender or "unisex",
         )
         if extra_cat and extra_cat not in (candidate.category or ""):
-            candidate.category = extra_cat
+            candidate.category = (
+                f"{candidate.category} / {extra_cat}" if candidate.category else extra_cat
+            )
         if extra_tags:
-            candidate.tags.extend(extra_tags)
+            for tag in extra_tags:
+                if tag not in candidate.tags:
+                    candidate.tags.append(tag)
 
         raw_variants = self._extract_raw_variant_dicts(detail_node)
         raw_labels = [

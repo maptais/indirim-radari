@@ -11,7 +11,9 @@
   },
   "include": [
     "src/lib/brands.ts",
+    "src/lib/rate-limit.ts",
     "src/lib/security-headers.ts",
+    "src/lib/supabase/config.ts",
     "src/lib/account/types.ts",
     "src/lib/account/validation.ts",
     "src/lib/catalog/types.ts",
