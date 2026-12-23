@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   formatProfileSummaryLabel,
   type UserProfile,
@@ -13,6 +13,8 @@ import {
   COMMON_CLOTHING_SIZES,
   COMMON_SHOE_SIZES,
   GENDER_LABELS,
+  OUTERWEAR_EU_SIZES,
+  PANTS_WAIST_EU_SIZES,
   type BrandSlug,
   type CatalogGenderFilter,
 } from "@/lib/brands";
@@ -48,7 +50,6 @@ function countDrawerFilters(filters: FeedFilters): number {
   if (filters.size !== "") count += 1;
   if (filters.onlyDiscounted) count += 1;
   if (filters.onlyCritical) count += 1;
-  if (filters.sort !== "discount_desc") count += 1;
   return count;
 }
 
@@ -77,78 +78,92 @@ export function CatalogFiltersBar({
   const hasProfile = Boolean(authenticated && profile);
   const favoriteBrands = profile?.favoriteBrands ?? [];
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [drawerOpen]);
+
   return (
     <section
-      aria-label="Katalog filtreleri ve sıralama"
-      className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 sm:p-4"
+      aria-label="Kategori ve Filtreler"
+      className="flex flex-col gap-3 pb-4 sm:gap-4 sm:pb-6"
     >
-      {/* 1. Satır: Arama çubuğu */}
-      <div className="relative flex items-center">
-        <label htmlFor="catalog-search-input" className="sr-only">
-          Ürün başlığında ara
-        </label>
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="pointer-events-none absolute left-3.5 h-4 w-4 text-[var(--text-muted)]"
+      {/* Mobil Arama Çubuğu (md ve üzeri üst bardadır) */}
+      <div className="md:hidden">
+        <label
+          htmlFor="mobile-catalog-search-input"
+          className="flex w-full items-center gap-2 border-b border-[var(--border-subtle)] pb-1.5 transition-colors duration-[120ms] focus-within:border-[var(--border-strong)]"
         >
-          <circle cx="11" cy="11" r="8" />
-          <path d="m21 21-4.3-4.3" />
-        </svg>
-        <input
-          id="catalog-search-input"
-          type="search"
-          value={searchInput}
-          onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Ürün, model veya kategori ara (örn. keten gömlek, sneaker)..."
-          maxLength={80}
-          autoComplete="off"
-          className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] pl-10 pr-12 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
-        />
-        {searchInput.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onSearchChange("")}
-            aria-label="Aramayı temizle"
-            className="absolute right-1 inline-flex h-10 min-h-[44px] w-10 min-w-[44px] items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          <span className="sr-only">Ürün başlığında ara</span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-4 w-4"
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <input
+            id="mobile-catalog-search-input"
+            type="search"
+            value={searchInput}
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder="Ara: Zara, trençkot, sneaker..."
+            maxLength={80}
+            autoComplete="off"
+            className="w-full border-0 bg-transparent p-0 text-[13px] leading-[18px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-0"
+          />
+          {searchInput.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => onSearchChange("")}
+              aria-label="Aramayı temizle"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        )}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
+          ) : null}
+        </label>
       </div>
 
-      {/* 2. Satır: 4 Ana Kategori sekmesi + Marka hızlı seçici */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-        {/* Ürün Türü / Ana Kategori hızlı seçimi */}
+      {/* 1. Satır: Ana Kategori Sekmeleri + Filtrele & Sırala + Sıralama Seçici */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)]">
         <div
-          role="group"
-          aria-label="Ana kategori filtresi"
-          className="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1"
+          role="tablist"
+          aria-label="Ana kategoriler"
+          className="scrollbar-none flex items-center gap-5 overflow-x-auto sm:gap-6"
         >
           {CATALOG_CATEGORY_FILTERS.map((cat) => {
             const active = activeCategory === cat;
             return (
               <button
                 key={cat}
+                role="tab"
                 type="button"
-                aria-pressed={active}
+                aria-selected={active}
                 onClick={() =>
                   onFilterChange({
                     categoryType: cat === "all" ? undefined : cat,
@@ -156,10 +171,10 @@ export function CatalogFiltersBar({
                   })
                 }
                 className={[
-                  "min-h-[40px] whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition-colors min-[400px]:text-xs sm:px-2.5 sm:text-sm",
+                  "shrink-0 whitespace-nowrap border-b-2 pb-2.5 text-[14px] font-medium leading-5 transition-colors duration-[120ms] ease-out",
                   active
-                    ? "bg-[var(--accent)] text-[var(--accent-on-solid)]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
+                    ? "border-[var(--border-strong)] text-[var(--text-primary)]"
+                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]",
                 ].join(" ")}
               >
                 {CATALOG_CATEGORY_LABELS[cat]}
@@ -168,89 +183,114 @@ export function CatalogFiltersBar({
           })}
         </div>
 
-        {/* Marka hızlı seçici */}
-        <div>
-          <label htmlFor="catalog-brand-select" className="sr-only">
-            Marka seçin
-          </label>
-          <select
-            id="catalog-brand-select"
-            value={filters.brand}
-            onChange={(event) =>
-              onFilterChange({ brand: event.target.value as BrandSlug | "" })
-            }
-            className="min-h-[48px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3.5 text-sm text-[var(--text-primary)]"
+        <div className="flex items-center gap-3 pb-2 sm:gap-4">
+          <button
+            type="button"
+            aria-expanded={drawerOpen}
+            aria-controls="catalog-filter-drawer"
+            onClick={() => setDrawerOpen(true)}
+            className={[
+              "inline-flex items-center gap-1.5 rounded-[2px] border px-3 py-1.5 text-[12px] font-semibold tracking-[0.06em] transition-colors duration-[120ms] ease-out",
+              drawerFilterCount > 0
+                ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
+            ].join(" ")}
           >
-            <option value="">Tüm Markalar (20)</option>
-            {favoriteBrands.length > 0 ? (
-              <optgroup label="Favori Markalarım">
-                {favoriteBrands.map((slug) => (
-                  <option key={`fav-${slug}`} value={slug}>
-                    ★ {BRAND_BY_SLUG[slug].name}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-            {BRAND_GROUPS.map((group) => (
-              <optgroup key={group.id} label={group.label}>
-                {group.brands.map((slug) => (
-                  <option key={slug} value={slug}>
-                    {BRAND_BY_SLUG[slug].name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-3.5 w-3.5 shrink-0"
+            >
+              <line x1="4" x2="20" y1="6" y2="6" />
+              <circle cx="9" cy="6" r="2" fill="currentColor" />
+              <line x1="4" x2="20" y1="12" y2="12" />
+              <circle cx="15" cy="12" r="2" fill="currentColor" />
+              <line x1="4" x2="20" y1="18" y2="18" />
+              <circle cx="11" cy="18" r="2" fill="currentColor" />
+            </svg>
+            <span>
+              Filtrele &amp; Sırala
+              {drawerFilterCount > 0 ? ` (${drawerFilterCount})` : ""}
+            </span>
+          </button>
+
+          <label
+            htmlFor="catalog-sort-inline"
+            className="hidden items-center sm:inline-flex"
+          >
+            <span className="sr-only">Sıralama</span>
+            <select
+              id="catalog-sort-inline"
+              value={filters.sort}
+              onChange={(event) =>
+                onFilterChange({
+                  sort: event.target.value as CatalogSortOption,
+                })
+              }
+              className="cursor-pointer border-0 border-b border-transparent bg-transparent py-1 pl-0 pr-5 text-[13px] font-medium leading-[18px] text-[var(--text-primary)] transition-colors duration-[120ms] hover:border-[var(--border-subtle)] focus:border-[var(--border-strong)] focus:outline-none focus:ring-0"
+            >
+              {CATALOG_SORT_OPTIONS.map((option) => (
+                <option
+                  key={option}
+                  value={option}
+                  className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                >
+                  {CATALOG_SORT_LABELS[option]}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 
-      {/* 2.5. Satır: Dinamik alt kategori çipleri (Tümü seçiliyken gizli) */}
-      {subCategoryOptions ? (
-        <div
-          role="group"
-          aria-label={`${CATALOG_CATEGORY_LABELS[activeCategory]} alt kategori filtresi`}
-          className="scrollbar-none -mx-0.5 flex items-center gap-1.5 overflow-x-auto px-0.5 py-0.5"
-        >
-          {subCategoryOptions.map((sub) => {
-            const active = activeSubCategory === sub;
-            return (
-              <button
-                key={sub}
-                type="button"
-                aria-pressed={active}
-                onClick={() =>
-                  onFilterChange({
-                    subCategory: sub === "all" ? undefined : sub,
-                  })
-                }
-                className={[
-                  "inline-flex min-h-[34px] shrink-0 items-center whitespace-nowrap rounded-full border px-3 py-1 text-xs transition-colors",
-                  active
-                    ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
-                ].join(" ")}
-              >
-                {CATALOG_SUBCATEGORY_LABELS[sub]}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-
-      {/* 3. Satır: Kompakt Profilime Göre etiketi + "Filtreler" çekmece düğmesi */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-        <div className="flex flex-wrap items-center gap-2">
-          {hasProfile && profile ? (
-            <>
+      {/* 2. Satır: Yatay Alt Kategori Bağlantıları (veya Profil Kısayolu) + Marka Seçici */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="scrollbar-none flex min-w-0 flex-1 items-center gap-5 overflow-x-auto py-0.5">
+          {subCategoryOptions ? (
+            <nav
+              aria-label={`${CATALOG_CATEGORY_LABELS[activeCategory]} alt kategorileri`}
+              className="flex items-center gap-5"
+            >
+              {subCategoryOptions.map((sub) => {
+                const active = activeSubCategory === sub;
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      onFilterChange({
+                        subCategory: sub === "all" ? undefined : sub,
+                      })
+                    }
+                    className={[
+                      "shrink-0 whitespace-nowrap text-[13px] leading-[18px] transition-colors duration-[120ms] ease-out",
+                      active
+                        ? "font-medium text-[var(--text-primary)] underline underline-offset-4"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                    ].join(" ")}
+                  >
+                    {sub === "all" ? "Hepsi" : CATALOG_SUBCATEGORY_LABELS[sub]}
+                  </button>
+                );
+              })}
+            </nav>
+          ) : hasProfile && profile ? (
+            <div className="flex shrink-0 items-center gap-3">
               <button
                 type="button"
                 aria-pressed={useProfileFilter}
                 onClick={onToggleProfileFilter}
                 className={[
-                  "inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                  "inline-flex shrink-0 items-center gap-1.5 text-[13px] leading-[18px] transition-colors duration-[120ms]",
                   useProfileFilter
-                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+                    ? "font-medium text-[var(--text-primary)] underline underline-offset-4"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
                 ].join(" ")}
               >
                 <span
@@ -258,7 +298,7 @@ export function CatalogFiltersBar({
                   className={[
                     "h-1.5 w-1.5 rounded-full",
                     useProfileFilter
-                      ? "bg-[var(--accent)]"
+                      ? "bg-[var(--text-primary)]"
                       : "bg-[var(--text-muted)]",
                   ].join(" ")}
                 />
@@ -267,222 +307,394 @@ export function CatalogFiltersBar({
                 </span>
               </button>
               {useProfileFilter ? (
-                <span className="hidden text-[11px] text-[var(--text-muted)] sm:inline">
+                <span className="hidden text-[12px] text-[var(--text-muted)] sm:inline">
                   {formatProfileSummaryLabel(profile)}
                 </span>
               ) : null}
-            </>
+            </div>
           ) : (
             <Link
               href="/login"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-text)]"
+              className="inline-flex shrink-0 items-center gap-1.5 text-[13px] leading-[18px] text-[var(--text-muted)] transition-colors duration-[120ms] hover:text-[var(--text-primary)]"
             >
               <span
                 aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]"
+                className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]"
               />
-              Bedenine göre kişiselleştir
+              <span>Bedenine göre kişiselleştir</span>
             </Link>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-4">
           {showReset ? (
             <button
               type="button"
               onClick={onResetFilters}
-              className="inline-flex min-h-[36px] items-center rounded-full border border-[var(--border-strong)] bg-transparent px-3 py-1 text-xs font-semibold text-[var(--accent-text)] transition-colors hover:bg-[var(--accent-soft)]"
+              className="text-[12px] font-medium text-[var(--text-muted)] underline underline-offset-4 transition-colors duration-[120ms] hover:text-[var(--text-primary)]"
             >
-              Filtreleri Temizle
+              Temizle
             </button>
           ) : null}
 
-          <button
-            type="button"
-            aria-expanded={drawerOpen}
-            aria-controls="catalog-advanced-filters"
-            onClick={() => setDrawerOpen((prev) => !prev)}
-            className={[
-              "inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors",
-              drawerOpen || drawerFilterCount > 0
-                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                : "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
-            ].join(" ")}
+          <label
+            htmlFor="catalog-brand-select"
+            className="inline-flex items-center"
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-3.5 w-3.5"
+            <span className="sr-only">Marka Filtresi</span>
+            <select
+              id="catalog-brand-select"
+              value={filters.brand}
+              onChange={(event) =>
+                onFilterChange({ brand: event.target.value as BrandSlug | "" })
+              }
+              className="cursor-pointer border-0 border-b border-transparent bg-transparent py-1 pl-0 pr-5 text-[13px] leading-[18px] text-[var(--text-primary)] transition-colors duration-[120ms] hover:border-[var(--border-subtle)] focus:border-[var(--border-strong)] focus:outline-none focus:ring-0"
             >
-              <line x1="4" x2="20" y1="6" y2="6" />
-              <line x1="7" x2="17" y1="12" y2="12" />
-              <line x1="10" x2="14" y1="18" y2="18" />
-            </svg>
-            <span>
-              Filtreler{drawerFilterCount > 0 ? ` (${drawerFilterCount})` : ""}
-            </span>
-          </button>
+              <option
+                value=""
+                className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+              >
+                Marka: Tümü
+              </option>
+              {favoriteBrands.length > 0 ? (
+                <optgroup
+                  label="Favori Markalarım"
+                  className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                >
+                  {favoriteBrands.map((slug) => (
+                    <option
+                      key={`fav-${slug}`}
+                      value={slug}
+                      className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                    >
+                      Marka: ★ {BRAND_BY_SLUG[slug].name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {BRAND_GROUPS.map((group) => (
+                <optgroup
+                  key={group.id}
+                  label={group.label}
+                  className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                >
+                  {group.brands.map((slug) => (
+                    <option
+                      key={slug}
+                      value={slug}
+                      className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                    >
+                      Marka: {BRAND_BY_SLUG[slug].name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 
-      {/* Kompakt "Filtreler" Açılır Çekmecesi (Sıralama / İndirim / Cinsiyet & Beden geçersiz kılma) */}
+      {/* İnditex Minimalist "Filtrele & Sırala" Sağ Çekmecesi */}
       {drawerOpen ? (
         <div
-          id="catalog-advanced-filters"
-          className="space-y-3.5 border-t border-[var(--border-subtle)] pt-3.5"
+          id="catalog-filter-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="filter-drawer-title"
+          className="fixed inset-0 z-50 flex justify-end"
         >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {/* Sıralama */}
-            <div className="space-y-1">
-              <label
-                htmlFor="catalog-sort-select"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
+          {/* Kapatma arka planı */}
+          <button
+            type="button"
+            aria-label="Filtre panelini kapat"
+            onClick={() => setDrawerOpen(false)}
+            className="fixed inset-0 bg-black/45 transition-opacity"
+          />
+
+          {/* Çekmece gövdesi */}
+          <div className="relative z-10 flex h-full w-full max-w-sm flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)]">
+            <div className="flex h-16 items-center justify-between border-b border-[var(--border-subtle)] px-6">
+              <h2
+                id="filter-drawer-title"
+                className="font-editorial text-[14px] font-semibold uppercase tracking-[0.12em] text-[var(--text-primary)]"
               >
-                Sıralama
-              </label>
-              <select
-                id="catalog-sort-select"
-                value={filters.sort}
-                onChange={(event) =>
-                  onFilterChange({
-                    sort: event.target.value as CatalogSortOption,
-                  })
-                }
-                className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"
+                Filtrele &amp; Sırala
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Kapat"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-primary)] transition-colors duration-[120ms] hover:bg-[var(--bg-subtle)]"
               >
-                {CATALOG_SORT_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {CATALOG_SORT_LABELS[option]}
-                  </option>
-                ))}
-              </select>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-4 w-4"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
             </div>
 
-            {/* Cinsiyet geçersiz kılma */}
-            <div className="space-y-1">
-              <label
-                htmlFor="catalog-gender-override"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Cinsiyet {hasProfile && useProfileFilter ? "(Profili Geçersiz Kıl)" : ""}
-              </label>
-              <select
-                id="catalog-gender-override"
-                value={filters.gender}
-                onChange={(event) =>
-                  onFilterChange({
-                    gender: event.target.value as CatalogGenderFilter,
-                  })
-                }
-                className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"
-              >
-                {CATALOG_GENDER_FILTERS.map((gender) => (
-                  <option key={gender} value={gender}>
-                    {gender === "all"
-                      ? hasProfile && useProfileFilter
-                        ? "Profil Tercihim"
-                        : "Tüm Yetişkinler"
-                      : GENDER_LABELS[gender]}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <div className="flex-1 space-y-7 overflow-y-auto px-6 py-6">
+              {/* Sıralama */}
+              <div className="space-y-2.5">
+                <label
+                  htmlFor="drawer-sort-select"
+                  className="block text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]"
+                >
+                  Sıralama
+                </label>
+                <select
+                  id="drawer-sort-select"
+                  value={filters.sort}
+                  onChange={(event) =>
+                    onFilterChange({
+                      sort: event.target.value as CatalogSortOption,
+                    })
+                  }
+                  className="h-11 w-full rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 text-[13px] text-[var(--text-primary)] transition-colors focus:border-[var(--border-strong)] focus:outline-none"
+                >
+                  {CATALOG_SORT_OPTIONS.map((option) => (
+                    <option
+                      key={option}
+                      value={option}
+                      className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                    >
+                      {CATALOG_SORT_LABELS[option]}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            {/* Beden geçersiz kılma */}
-            <div className="space-y-1">
-              <label
-                htmlFor="catalog-size-select"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Beden {hasProfile && useProfileFilter ? "(Profili Geçersiz Kıl)" : ""}
-              </label>
-              <select
-                id="catalog-size-select"
-                value={filters.size}
-                onChange={(event) =>
-                  onFilterChange({ size: event.target.value })
-                }
-                className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"
-              >
-                <option value="">
+              {/* Profil Filtresi */}
+              {hasProfile && profile ? (
+                <div className="space-y-2 border-t border-[var(--border-subtle)] pt-6">
+                  <span className="block text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Kişisel Profil
+                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={useProfileFilter}
+                    onClick={onToggleProfileFilter}
+                    className={[
+                      "flex w-full items-center justify-between rounded-[2px] border px-3.5 py-3 text-left text-[13px] font-medium transition-colors duration-[120ms]",
+                      useProfileFilter
+                        ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
+                    ].join(" ")}
+                  >
+                    <span>
+                      Profilime Göre: {useProfileFilter ? "Açık" : "Kapalı"}
+                    </span>
+                    <span className="text-[11px] uppercase tracking-[0.06em] opacity-80">
+                      {useProfileFilter ? "Aktif" : "Pasif"}
+                    </span>
+                  </button>
+                  <p className="text-[12px] text-[var(--text-muted)]">
+                    {formatProfileSummaryLabel(profile)}
+                  </p>
+                </div>
+              ) : null}
+
+              {/* Cinsiyet */}
+              <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-6">
+                <span className="block text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Cinsiyet{" "}
                   {hasProfile && useProfileFilter
-                    ? "Profil Bedenlerim"
-                    : "Tüm Bedenler"}
-                </option>
-                <optgroup label="Giyim">
-                  {COMMON_CLOTHING_SIZES.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="Ayakkabı (EU)">
-                  {COMMON_SHOE_SIZES.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
+                    ? "(Profili Geçersiz Kıl)"
+                    : ""}
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {CATALOG_GENDER_FILTERS.map((gender) => {
+                    const active = filters.gender === gender;
+                    return (
+                      <button
+                        key={gender}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onFilterChange({
+                            gender: gender as CatalogGenderFilter,
+                          })
+                        }
+                        className={[
+                          "h-10 rounded-[2px] border px-3 text-[13px] font-medium transition-colors duration-[120ms]",
+                          active
+                            ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
+                        ].join(" ")}
+                      >
+                        {gender === "all"
+                          ? hasProfile && useProfileFilter
+                            ? "Profil Tercihim"
+                            : "Tümü"
+                          : GENDER_LABELS[gender]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Beden */}
+              <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-6">
+                <label
+                  htmlFor="drawer-size-select"
+                  className="block text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]"
+                >
+                  Beden{" "}
+                  {hasProfile && useProfileFilter
+                    ? "(Profili Geçersiz Kıl)"
+                    : ""}
+                </label>
+                <select
+                  id="drawer-size-select"
+                  value={filters.size}
+                  onChange={(event) =>
+                    onFilterChange({ size: event.target.value })
+                  }
+                  className="h-11 w-full rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 text-[13px] text-[var(--text-primary)] transition-colors focus:border-[var(--border-strong)] focus:outline-none"
+                >
+                  <option
+                    value=""
+                    className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                  >
+                    {hasProfile && useProfileFilter
+                      ? "Profil Bedenlerim"
+                      : "Tüm Bedenler"}
+                  </option>
+                  <optgroup
+                    label="Üst Giyim & Harf Bedenler"
+                    className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                  >
+                    {COMMON_CLOTHING_SIZES.map((size) => (
+                      <option
+                        key={`top-${size}`}
+                        value={size}
+                        className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                      >
+                        {size}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup
+                    label="Dış Giyim (EU)"
+                    className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                  >
+                    {OUTERWEAR_EU_SIZES.map((size) => (
+                      <option
+                        key={`outer-${size}`}
+                        value={size}
+                        className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                      >
+                        {size}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup
+                    label="Pantolon (Bel / EU)"
+                    className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                  >
+                    {PANTS_WAIST_EU_SIZES.map((size) => (
+                      <option
+                        key={`pants-${size}`}
+                        value={size}
+                        className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                      >
+                        {size}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup
+                    label="Ayakkabı (EU)"
+                    className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                  >
+                    {COMMON_SHOE_SIZES.map((size) => (
+                      <option
+                        key={`shoe-${size}`}
+                        value={size}
+                        className="bg-[var(--bg-base)] text-[var(--text-primary)]"
+                      >
+                        {size}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
+
+              {/* İndirim & Kritik Stok Geçişleri */}
+              <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-6">
+                <span className="block text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Özel Filtreler
+                </span>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={filters.onlyDiscounted}
+                    onClick={() =>
+                      onFilterChange({
+                        onlyDiscounted: !filters.onlyDiscounted,
+                      })
+                    }
+                    className={[
+                      "flex h-11 w-full items-center justify-between rounded-[2px] border px-3.5 text-[13px] font-medium transition-colors duration-[120ms]",
+                      filters.onlyDiscounted
+                        ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
+                    ].join(" ")}
+                  >
+                    <span>Yalnızca Gerçek İndirim</span>
+                    <span className="text-[11px] uppercase tracking-[0.06em] opacity-80">
+                      {filters.onlyDiscounted ? "Açık" : "Kapalı"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={filters.onlyCritical}
+                    onClick={() =>
+                      onFilterChange({ onlyCritical: !filters.onlyCritical })
+                    }
+                    className={[
+                      "flex h-11 w-full items-center justify-between rounded-[2px] border px-3.5 text-[13px] font-medium transition-colors duration-[120ms]",
+                      filters.onlyCritical
+                        ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
+                    ].join(" ")}
+                  >
+                    <span>Kritik Stok (Son Adet)</span>
+                    <span className="text-[11px] uppercase tracking-[0.06em] opacity-80">
+                      {filters.onlyCritical ? "Açık" : "Kapalı"}
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
 
-          {/* İndirim ve Kritik Stok hızlı geçişleri */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={filters.onlyDiscounted}
-              onClick={() =>
-                onFilterChange({ onlyDiscounted: !filters.onlyDiscounted })
-              }
-              className={[
-                "inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm",
-                filters.onlyDiscounted
-                  ? "border-[var(--discount-border)] bg-[var(--discount-bg)] text-[var(--discount-text)]"
-                  : "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
-              ].join(" ")}
-            >
-              <span
-                aria-hidden="true"
-                className={[
-                  "h-2 w-2 rounded-full",
-                  filters.onlyDiscounted
-                    ? "bg-[var(--discount-text)]"
-                    : "bg-[var(--text-muted)]",
-                ].join(" ")}
-              />
-              Yalnızca Gerçek İndirim
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={filters.onlyCritical}
-              onClick={() =>
-                onFilterChange({ onlyCritical: !filters.onlyCritical })
-              }
-              className={[
-                "inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm",
-                filters.onlyCritical
-                  ? "border-[var(--critical-border)] bg-[var(--critical-bg)] text-[var(--critical-text)]"
-                  : "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
-              ].join(" ")}
-            >
-              <span
-                aria-hidden="true"
-                className={[
-                  "h-2 w-2 rounded-full",
-                  filters.onlyCritical
-                    ? "bg-[var(--critical-text)]"
-                    : "bg-[var(--text-muted)]",
-                ].join(" ")}
-              />
-              Kritik Stok
-            </button>
+            <div className="flex items-center gap-3 border-t border-[var(--border-subtle)] px-6 py-4">
+              <button
+                type="button"
+                onClick={() => {
+                  onResetFilters();
+                }}
+                className="inline-flex h-11 flex-1 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors duration-[120ms] hover:border-[var(--border-strong)]"
+              >
+                Temizle
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="inline-flex h-11 flex-1 items-center justify-center rounded-[2px] bg-[var(--accent)] text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity duration-[120ms] hover:opacity-90"
+              >
+                Uygula
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

@@ -48,10 +48,10 @@ export const NO_STORE_HEADERS: Readonly<Record<string, string>> = {
 
 /** `02-performans-ve-hiz.mdc` gereği asla `select('*')` kullanılmaz. */
 export const SUBSCRIPTION_PUBLIC_COLUMNS =
-  "id,genders,sizes,brands,min_discount,notify_price_drop,notify_critical_stock,is_active,last_test_push_at,created_at,updated_at";
+  "id,genders,sizes,clothing_sizes,outerwear_sizes,pants_sizes,shoe_sizes,brands,min_discount,notify_price_drop,notify_critical_stock,is_active,last_test_push_at,created_at,updated_at";
 
 export const SUBSCRIPTION_AUTH_COLUMNS =
-  "id,owner_token_hash,user_id,genders,sizes,brands,min_discount,notify_price_drop,notify_critical_stock,is_active,last_test_push_at,created_at,updated_at";
+  "id,owner_token_hash,user_id,genders,sizes,clothing_sizes,outerwear_sizes,pants_sizes,shoe_sizes,brands,min_discount,notify_price_drop,notify_critical_stock,is_active,last_test_push_at,created_at,updated_at";
 
 export const SUBSCRIPTION_DELIVERY_COLUMNS =
   "id,endpoint,p256dh,auth,owner_token_hash,user_id,is_active,last_test_push_at";

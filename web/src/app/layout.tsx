@@ -2,11 +2,19 @@ import type { Metadata, Viewport } from "next";
 import { AccountProvider } from "@/components/account/AccountProvider";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
+import { FeedSearchProvider } from "@/components/catalog/FeedSearchContext";
+import {
+  THEME_INIT_SCRIPT,
+  ThemeProvider,
+} from "@/components/theme/ThemeProvider";
 import "./globals.css";
 
 export const viewport: Viewport = {
-  themeColor: "#09090b",
-  colorScheme: "dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B0B0C" },
+  ],
+  colorScheme: "light dark",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -23,7 +31,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: "İndirim Radarı",
   },
   icons: {
@@ -46,24 +54,31 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="tr" className="h-full dark antialiased">
+    <html lang="tr" className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        <script>{THEME_INIT_SCRIPT}</script>
+      </head>
       <body className="flex min-h-dvh flex-col bg-[var(--bg-base)] text-[var(--text-primary)]">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[var(--accent)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--accent-on-solid)]"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[2px] focus:bg-[var(--accent)] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:uppercase focus:tracking-[0.06em] focus:text-[var(--accent-on-solid)]"
         >
           Ana içeriğe geç
         </a>
-        <AccountProvider>
-          <AppHeader />
-          <main
-            id="main-content"
-            className="safe-main-padding mx-auto w-full max-w-7xl flex-1 px-4 pt-4 sm:px-6 sm:pt-6"
-          >
-            {children}
-          </main>
-          <BottomNav />
-        </AccountProvider>
+        <ThemeProvider>
+          <AccountProvider>
+            <FeedSearchProvider>
+              <AppHeader />
+              <main
+                id="main-content"
+                className="safe-main-padding mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 sm:px-6 lg:px-8 lg:pt-6"
+              >
+                {children}
+              </main>
+              <BottomNav />
+            </FeedSearchProvider>
+          </AccountProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

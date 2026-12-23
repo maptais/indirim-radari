@@ -5,18 +5,13 @@ import { useState, type FormEvent } from "react";
 import { useAccount } from "@/components/account/AccountProvider";
 import { updateUserProfile } from "@/lib/account/client";
 import {
-  ONBOARDING_CLOTHING_SIZES,
   PROFILE_GENDER_LABELS,
   PROFILE_GENDERS,
   type ProfileGender,
   type UserProfile,
 } from "@/lib/account/types";
-import {
-  BRAND_BY_SLUG,
-  BRAND_GROUPS,
-  COMMON_SHOE_SIZES,
-  type BrandSlug,
-} from "@/lib/brands";
+import { BRAND_BY_SLUG, BRAND_GROUPS, type BrandSlug } from "@/lib/brands";
+import { CategorizedSizeSelector } from "./CategorizedSizeSelector";
 
 interface AccountProfileCardProps {
   onApplyProfileToPushForm?: (profile: UserProfile) => void;
@@ -33,7 +28,7 @@ export function AccountProfileCard({
       <section
         id="hesap"
         aria-label="Kişisel hesap yükleniyor"
-        className="h-32 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+        className="h-32 animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-subtle)]"
       />
     );
   }
@@ -43,32 +38,32 @@ export function AccountProfileCard({
       <section
         id="hesap"
         aria-labelledby="account-guest-heading"
-        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
+        className="border border-[var(--border-subtle)] bg-[var(--bg-base)] p-5 sm:p-6"
       >
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <h2
               id="account-guest-heading"
-              className="text-base font-semibold text-[var(--text-primary)]"
+              className="font-editorial text-[16px] font-semibold uppercase tracking-[0.04em] text-[var(--text-primary)]"
             >
               Kişisel Hesap ve Profil Tercihleri
             </h2>
-            <p className="max-w-xl text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
+            <p className="max-w-xl text-[13px] leading-relaxed text-[var(--text-muted)]">
               Giriş yaparak cinsiyet, giyim/ayakkabı bedenleri ve favori marka
               tercihlerinizi kaydedin; beğendiğiniz ürünleri cihazlar arasında
               senkronize edin.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <Link
               href="/login?next=/settings"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent-on-solid)] transition-colors hover:bg-[var(--accent-strong)]"
+              className="inline-flex h-10 items-center justify-center rounded-[2px] bg-[var(--accent)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90"
             >
               Giriş Yap
             </Link>
             <Link
               href="/register"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
             >
               Hesap Oluştur
             </Link>
@@ -122,6 +117,12 @@ function AuthenticatedProfileEditor({
   const [clothingSizes, setClothingSizes] = useState<string[]>(
     initialProfile?.clothingSizes ?? []
   );
+  const [outerwearSizes, setOuterwearSizes] = useState<string[]>(
+    initialProfile?.outerwearSizes ?? []
+  );
+  const [pantsSizes, setPantsSizes] = useState<string[]>(
+    initialProfile?.pantsSizes ?? []
+  );
   const [shoeSizes, setShoeSizes] = useState<string[]>(
     initialProfile?.shoeSizes ?? []
   );
@@ -168,6 +169,8 @@ function AuthenticatedProfileEditor({
         display_name: displayName.trim(),
         gender,
         clothing_sizes: clothingSizes,
+        outerwear_sizes: outerwearSizes,
+        pants_sizes: pantsSizes,
         shoe_sizes: shoeSizes,
         favorite_brands: favoriteBrands,
         onboarding_completed: true,
@@ -211,21 +214,21 @@ function AuthenticatedProfileEditor({
     <section
       id="hesap"
       aria-labelledby="account-profile-heading"
-      className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
+      className="space-y-6 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-5 sm:p-6"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div className="space-y-1">
           <h2
             id="account-profile-heading"
-            className="text-base font-semibold text-[var(--text-primary)]"
+            className="font-editorial text-[16px] font-semibold uppercase tracking-[0.04em] text-[var(--text-primary)]"
           >
             Kişisel Hesap &amp; Profil Tercihleri
           </h2>
-          <p className="text-xs text-[var(--text-secondary)]">
+          <p className="text-[13px] text-[var(--text-muted)]">
             {email ?? "Giriş yapılmış hesap"} ·{" "}
             <Link
               href="/?view=saved"
-              className="font-semibold text-[var(--accent-text)] underline underline-offset-2"
+              className="font-medium text-[var(--text-primary)] underline underline-offset-4"
             >
               {savedCount} kaydedilen ürün
             </Link>
@@ -236,7 +239,7 @@ function AuthenticatedProfileEditor({
           type="button"
           disabled={isSigningOut}
           onClick={() => void handleSignOut()}
-          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--status-failed-border)]/55 bg-[var(--status-failed-bg)] px-3.5 text-xs font-semibold text-[var(--status-failed-text)] transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="inline-flex h-9 items-center justify-center rounded-[2px] border border-[var(--status-failed-border)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--status-failed-text)] transition-opacity hover:opacity-80 disabled:opacity-50"
         >
           {isSigningOut ? "Çıkış yapılıyor…" : "Çıkış Yap"}
         </button>
@@ -246,22 +249,22 @@ function AuthenticatedProfileEditor({
         <div
           role={notice.kind === "error" ? "alert" : "status"}
           className={[
-            "rounded-xl border px-4 py-3 text-xs font-medium",
+            "border px-4 py-3 text-[13px]",
             notice.kind === "success"
-              ? "border-[var(--discount-border)]/55 bg-[var(--discount-bg)] text-[var(--discount-text)]"
-              : "border-[var(--status-failed-border)]/60 bg-[var(--status-failed-bg)] text-[var(--status-failed-text)]",
+              ? "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+              : "border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] text-[var(--status-failed-text)]",
           ].join(" ")}
         >
           {notice.text}
         </div>
       ) : null}
 
-      <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-6">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label
               htmlFor="profile-display-name"
-              className="block text-xs font-semibold text-[var(--text-secondary)]"
+              className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]"
             >
               Görünen Ad
             </label>
@@ -272,18 +275,18 @@ function AuthenticatedProfileEditor({
               onChange={(event) => setDisplayName(event.target.value)}
               placeholder="Örn. Deniz"
               maxLength={80}
-              className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+              className="h-11 w-full rounded-none border-0 border-b border-[var(--border-subtle)] bg-transparent px-0 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none focus:ring-0"
             />
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-xs font-semibold text-[var(--text-secondary)]">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
               Profil Cinsiyeti
             </span>
             <div
               role="group"
               aria-label="Profil cinsiyet tercihi"
-              className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--bg-elevated)] p-1"
+              className="grid grid-cols-3 gap-2"
             >
               {PROFILE_GENDERS.map((option) => {
                 const active = gender === option;
@@ -294,10 +297,10 @@ function AuthenticatedProfileEditor({
                     aria-pressed={active}
                     onClick={() => setGender(option)}
                     className={[
-                      "min-h-[40px] rounded-lg px-2 text-xs font-semibold transition-colors",
+                      "h-11 rounded-[2px] border px-2 text-[12px] font-semibold tracking-[0.04em] transition-colors duration-[120ms]",
                       active
-                        ? "bg-[var(--accent)] text-[var(--accent-on-solid)]"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
+                        ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
                     ].join(" ")}
                   >
                     {PROFILE_GENDER_LABELS[option]}
@@ -308,85 +311,47 @@ function AuthenticatedProfileEditor({
           </div>
         </div>
 
-        {/* Giyim Bedenleri */}
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-[var(--text-secondary)]">
-            Giyim Bedenleri (XS – XXL)
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {ONBOARDING_CLOTHING_SIZES.map((size) => {
-              const active = clothingSizes.includes(size);
-              return (
-                <button
-                  key={size}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() =>
-                    toggleToken(clothingSizes, size, setClothingSizes)
-                  }
-                  className={[
-                    "inline-flex min-h-[44px] min-w-[48px] items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-colors",
-                    active
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]",
-                  ].join(" ")}
-                >
-                  {size}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {/* Kategori Bazlı Giyim ve Ayakkabı Bedenleri */}
+        <CategorizedSizeSelector
+          clothingSizes={clothingSizes}
+          outerwearSizes={outerwearSizes}
+          pantsSizes={pantsSizes}
+          shoeSizes={shoeSizes}
+          onToggleClothingSize={(size) =>
+            toggleToken(clothingSizes, size, setClothingSizes)
+          }
+          onToggleOuterwearSize={(size) =>
+            toggleToken(outerwearSizes, size, setOuterwearSizes)
+          }
+          onTogglePantsSize={(size) =>
+            toggleToken(pantsSizes, size, setPantsSizes)
+          }
+          onToggleShoeSize={(size) =>
+            toggleToken(shoeSizes, size, setShoeSizes)
+          }
+        />
 
-        {/* Ayakkabı Numaraları */}
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-[var(--text-secondary)]">
-            Ayakkabı Numaraları (EU)
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {COMMON_SHOE_SIZES.map((size) => {
-              const active = shoeSizes.includes(size);
-              return (
-                <button
-                  key={size}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleToken(shoeSizes, size, setShoeSizes)}
-                  className={[
-                    "inline-flex min-h-[44px] min-w-[46px] items-center justify-center rounded-xl border px-2.5 text-xs font-semibold transition-colors",
-                    active
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]",
-                  ].join(" ")}
-                >
-                  {size}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Favori Markalar (açılır kompakt bölüm) */}
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
+        {/* Favori Markalar */}
+        <div className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[var(--text-primary)]">
+            <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
               Favori Markalar ({favoriteBrands.length} seçili)
             </span>
             <button
               type="button"
               aria-expanded={brandsExpanded}
               onClick={() => setBrandsExpanded((prev) => !prev)}
-              className="inline-flex min-h-[36px] items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--accent-text)] hover:bg-[var(--bg-hover)]"
+              className="text-[12px] font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-80"
             >
               {brandsExpanded ? "Gizle" : "Markaları Düzenle"}
             </button>
           </div>
 
           {brandsExpanded ? (
-            <div className="mt-3 space-y-3">
+            <div className="mt-4 space-y-4">
               {BRAND_GROUPS.map((group) => (
-                <div key={group.id} className="space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                <div key={group.id} className="space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                     {group.label}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -399,10 +364,10 @@ function AuthenticatedProfileEditor({
                           aria-pressed={active}
                           onClick={() => toggleBrand(slug)}
                           className={[
-                            "inline-flex min-h-[40px] items-center rounded-lg border px-3 text-xs font-medium transition-colors",
+                            "inline-flex h-9 items-center rounded-[2px] border px-3 text-[12px] font-medium transition-colors duration-[120ms]",
                             active
-                              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]",
+                              ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
                           ].join(" ")}
                         >
                           {BRAND_BY_SLUG[slug].name}
@@ -416,7 +381,7 @@ function AuthenticatedProfileEditor({
           ) : null}
         </div>
 
-        <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-xs text-[var(--text-secondary)]">
+        <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-[var(--text-secondary)]">
           <input
             type="checkbox"
             checked={syncPush}
@@ -429,11 +394,11 @@ function AuthenticatedProfileEditor({
           </span>
         </label>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex justify-end">
           <button
             type="submit"
             disabled={isSaving}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-5 py-2 text-sm font-semibold text-[var(--accent-on-solid)] transition-colors hover:bg-[var(--accent-strong)] disabled:opacity-50"
+            className="inline-flex h-11 items-center justify-center rounded-[2px] bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {isSaving ? "Kaydediliyor…" : "Profil Tercihlerini Kaydet"}
           </button>

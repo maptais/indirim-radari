@@ -12,10 +12,9 @@ import {
   BRAND_BY_SLUG,
   BRAND_CATALOG,
   BRAND_GROUPS,
-  COMMON_CLOTHING_SIZES,
-  COMMON_SHOE_SIZES,
   type BrandSlug,
 } from "@/lib/brands";
+import { mergeCategorizedSizes } from "@/lib/sizes";
 import {
   arePushPreferencesEqual,
   createPushSubscription,
@@ -38,6 +37,7 @@ import {
   type PushPreferencesFormState,
 } from "@/lib/push/client";
 import { AccountProfileCard } from "./AccountProfileCard";
+import { CategorizedSizeSelector } from "./CategorizedSizeSelector";
 import { IosPwaGuideCard } from "./IosPwaGuideCard";
 
 type FeedbackKind = "success" | "info" | "warning" | "error";
@@ -85,15 +85,14 @@ function formatTimestamp(iso: string | null): string {
 
 function getFeedbackClasses(kind: FeedbackKind): string {
   switch (kind) {
-    case "success":
-      return "border-[var(--discount-border)]/55 bg-[var(--discount-bg)] text-[var(--discount-text)]";
-    case "warning":
-      return "border-[var(--critical-border)]/55 bg-[var(--critical-bg)] text-[var(--critical-text)]";
     case "error":
-      return "border-[var(--status-failed-border)]/60 bg-[var(--status-failed-bg)] text-[var(--status-failed-text)]";
+      return "border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] text-[var(--status-failed-text)]";
+    case "warning":
+      return "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)]";
+    case "success":
     case "info":
     default:
-      return "border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent-text)]";
+      return "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)]";
   }
 }
 
@@ -179,6 +178,10 @@ export function SettingsClient() {
       ...prev,
       genderFilter: mapProfileGenderToPushChoice(profile.gender),
       sizes: getCombinedProfileSizes(profile),
+      clothingSizes: [...profile.clothingSizes],
+      outerwearSizes: [...profile.outerwearSizes],
+      pantsSizes: [...profile.pantsSizes],
+      shoeSizes: [...profile.shoeSizes],
       brands: [...profile.favoriteBrands],
     }));
   }, []);
@@ -204,17 +207,32 @@ export function SettingsClient() {
     applyProfileToPushForm,
   ]);
 
-  const toggleSize = useCallback((size: string) => {
-    setForm((prev) => {
-      const exists = prev.sizes.includes(size);
-      return {
-        ...prev,
-        sizes: exists
-          ? prev.sizes.filter((item) => item !== size)
-          : [...prev.sizes, size],
-      };
-    });
-  }, []);
+  const toggleBucketSize = useCallback(
+    (
+      key: "clothingSizes" | "outerwearSizes" | "pantsSizes" | "shoeSizes",
+      size: string
+    ) => {
+      setForm((prev) => {
+        const list = prev[key];
+        const nextList = list.includes(size)
+          ? list.filter((item) => item !== size)
+          : [...list, size];
+        const nextCategorized = {
+          clothingSizes: key === "clothingSizes" ? nextList : prev.clothingSizes,
+          outerwearSizes:
+            key === "outerwearSizes" ? nextList : prev.outerwearSizes,
+          pantsSizes: key === "pantsSizes" ? nextList : prev.pantsSizes,
+          shoeSizes: key === "shoeSizes" ? nextList : prev.shoeSizes,
+        };
+        return {
+          ...prev,
+          ...nextCategorized,
+          sizes: mergeCategorizedSizes(nextCategorized, 50),
+        };
+      });
+    },
+    []
+  );
 
   const toggleBrand = useCallback((slug: BrandSlug) => {
     setForm((prev) => {
@@ -458,9 +476,7 @@ export function SettingsClient() {
       }
 
       setSubscription((prev) =>
-        prev
-          ? { ...prev, last_test_push_at: apiResult.data.sent_at }
-          : prev
+        prev ? { ...prev, last_test_push_at: apiResult.data.sent_at } : prev
       );
       setFeedback({
         kind: "success",
@@ -519,46 +535,40 @@ export function SettingsClient() {
     }
   };
 
-  const statusBadge = useMemo(() => {
+  const statusMeta = useMemo(() => {
     if (isCheckingSubscription) {
       return {
         label: "Kontrol ediliyor…",
-        classes:
-          "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+        dotClass: "bg-[var(--text-muted)]",
       };
     }
     if (subscription?.is_active) {
       return {
         label: "Bildirimler Aktif",
-        classes:
-          "border-[var(--discount-border)]/50 bg-[var(--status-complete-bg)] text-[var(--status-complete-text)]",
+        dotClass: "bg-[var(--text-primary)]",
       };
     }
     if (env?.supportState === "ios_requires_home_screen") {
       return {
         label: "Ana Ekrana Ekleme Gerekli",
-        classes:
-          "border-[var(--critical-border)]/50 bg-[var(--status-partial-bg)] text-[var(--status-partial-text)]",
+        dotClass: "bg-amber-500",
       };
     }
     if (env?.permission === "denied") {
       return {
         label: "İzin Reddedildi",
-        classes:
-          "border-[var(--status-failed-border)]/50 bg-[var(--status-failed-bg)] text-[var(--status-failed-text)]",
+        dotClass: "bg-[var(--sale-red)]",
       };
     }
     if (env && env.supportState !== "ready") {
       return {
         label: "Tarayıcı Desteklemiyor",
-        classes:
-          "border-[var(--status-failed-border)]/50 bg-[var(--status-failed-bg)] text-[var(--status-failed-text)]",
+        dotClass: "bg-[var(--sale-red)]",
       };
     }
     return {
       label: "Bildirimler Kapalı",
-      classes:
-        "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+      dotClass: "bg-[var(--text-muted)]",
     };
   }, [env, isCheckingSubscription, subscription]);
 
@@ -566,55 +576,56 @@ export function SettingsClient() {
     !form.notifyPriceDrop && !form.notifyCriticalStock;
 
   return (
-    <section aria-labelledby="settings-heading" className="space-y-6">
-      {/* Başlık */}
-      <div className="space-y-2">
-        <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--accent-text)]">
-          <span>Web Push · VAPID</span>
-          <span aria-hidden="true">·</span>
-          <span>Cihaza Özel (no-store)</span>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby="settings-heading" className="space-y-8 pb-6">
+      {/* Üst Başlık */}
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
+        <div className="space-y-1">
+          <span className="font-mono text-[12px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
+            /settings · Web Push · VAPID
+          </span>
           <h1
             id="settings-heading"
-            className="text-2xl font-bold tracking-tight text-[var(--text-primary)]"
+            className="font-editorial text-[26px] font-semibold leading-8 tracking-[-0.02em] text-[var(--text-primary)] md:text-[36px] md:leading-[42px]"
           >
-            Bildirim Ayarları
+            Ayarlar &amp; Bildirimler
           </h1>
-          <span
-            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusBadge.classes}`}
-          >
-            {statusBadge.label}
-          </span>
+          <p className="max-w-2xl text-[13px] leading-[18px] text-[var(--text-muted)]">
+            Doğrulanmış gerçek fiyat düşüşü ve kritik stok bildirimlerini bu
+            cihaza özel tercihlerinizle yönetin. Bildirim izni asla otomatik
+            istenmez.
+          </p>
         </div>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
-          Doğrulanmış gerçek fiyat düşüşü ve kritik stok bildirimlerini bu
-          cihaza özel tercihlerinizle yönetin. Bildirim izni asla otomatik
-          istenmez; aşağıdaki düğmeyle istediğiniz zaman açıp kapatabilirsiniz.
-        </p>
+
+        <span className="inline-flex items-center gap-2 border border-[var(--border-subtle)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)]">
+          <span
+            aria-hidden="true"
+            className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`}
+          />
+          {statusMeta.label}
+        </span>
       </div>
 
       {/* Kişisel Hesap ve Profil Tercihleri */}
       <AccountProfileCard onApplyProfileToPushForm={applyProfileToPushForm} />
 
-      {/* Cinsiyet & Yerel Filtre Ayrımı Bilgi Kartı (UX Kuralı Zorunlu) */}
+      {/* Cinsiyet & Yerel Filtre Ayrımı Bilgi Kartı */}
       <div
         role="note"
         aria-labelledby="gender-separation-heading"
-        className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/55 p-4 sm:p-5"
+        className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-5"
       >
         <h2
           id="gender-separation-heading"
-          className="text-sm font-semibold text-[var(--accent-text)] sm:text-base"
+          className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]"
         >
           {PUSH_GENDER_EXPLANATION.heading}
         </h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-primary)]">
+        <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
           {PUSH_GENDER_EXPLANATION.body}
         </p>
       </div>
 
-      {/* Canlı Durum Geri Bildirimi (Toast / Alert) */}
+      {/* Canlı Durum Geri Bildirimi */}
       {feedback ? (
         <div
           role={
@@ -627,13 +638,13 @@ export function SettingsClient() {
               ? "assertive"
               : "polite"
           }
-          className={`flex items-start justify-between gap-3 rounded-2xl border p-4 ${getFeedbackClasses(
+          className={`flex items-start justify-between gap-4 border p-4 ${getFeedbackClasses(
             feedback.kind
           )}`}
         >
           <div className="min-w-0 space-y-1">
-            <p className="text-sm font-semibold">{feedback.title}</p>
-            <p className="text-sm leading-relaxed text-[var(--text-primary)]">
+            <p className="text-[13px] font-semibold">{feedback.title}</p>
+            <p className="text-[13px] leading-relaxed text-[var(--text-primary)]">
               {feedback.message}
             </p>
           </div>
@@ -641,7 +652,7 @@ export function SettingsClient() {
             type="button"
             onClick={() => setFeedback(null)}
             aria-label="Bildirim mesajını kapat"
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-current/30 px-2.5 text-xs font-medium transition-opacity hover:opacity-80"
+            className="shrink-0 text-[12px] font-semibold uppercase tracking-[0.06em] underline underline-offset-4"
           >
             Kapat
           </button>
@@ -654,10 +665,12 @@ export function SettingsClient() {
       ) : null}
 
       {/* Tarayıcı desteklemiyor / HTTPS dışı / İzin reddedildi uyarısı */}
-      {env && env.supportState !== "ready" && env.supportState !== "ios_requires_home_screen" ? (
+      {env &&
+      env.supportState !== "ready" &&
+      env.supportState !== "ios_requires_home_screen" ? (
         <div
           role="alert"
-          className="rounded-2xl border border-[var(--status-failed-border)]/50 bg-[var(--status-failed-bg)] p-4 text-sm text-[var(--status-failed-text)]"
+          className="border border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] p-4 text-[13px] text-[var(--status-failed-text)]"
         >
           <p className="font-semibold">Bu Ortamda Web Push Kullanılamıyor</p>
           <p className="mt-1 leading-relaxed text-[var(--text-primary)]">
@@ -669,7 +682,7 @@ export function SettingsClient() {
       {env?.permission === "denied" ? (
         <div
           role="alert"
-          className="rounded-2xl border border-[var(--status-failed-border)]/50 bg-[var(--status-failed-bg)] p-4 text-sm text-[var(--status-failed-text)]"
+          className="border border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] p-4 text-[13px] text-[var(--status-failed-text)]"
         >
           <p className="font-semibold">Tarayıcı Bildirim İzni Kapalı</p>
           <p className="mt-1 leading-relaxed text-[var(--text-primary)]">
@@ -684,11 +697,11 @@ export function SettingsClient() {
       {!vapidPublicKey ? (
         <div
           role="alert"
-          className="rounded-2xl border border-[var(--critical-border)]/50 bg-[var(--critical-bg)] p-4 text-sm text-[var(--critical-text)]"
+          className="border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4 text-[13px] text-[var(--text-primary)]"
         >
           <p className="font-semibold">VAPID Genel Anahtarı Yapılandırılmadı</p>
-          <p className="mt-1 leading-relaxed text-[var(--text-primary)]">
-            <code className="rounded bg-[var(--bg-base)]/60 px-1.5 py-0.5 font-mono text-xs">
+          <p className="mt-1 leading-relaxed text-[var(--text-muted)]">
+            <code className="font-mono text-[12px] text-[var(--text-primary)]">
               NEXT_PUBLIC_VAPID_PUBLIC_KEY
             </code>{" "}
             ortam değişkeni eksik olduğu için yeni bildirim aboneliği
@@ -698,26 +711,26 @@ export function SettingsClient() {
       ) : null}
 
       {/* Cihaz Abonelik Kontrol Paneli */}
-      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
+      <div className="border border-[var(--border-subtle)] bg-[var(--bg-base)] p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            <h2 className="font-editorial text-[16px] font-semibold uppercase tracking-[0.04em] text-[var(--text-primary)]">
               {subscription
                 ? "Bu Cihaz Bildirimlere Kayıtlı"
                 : "Bu Cihazda Bildirimleri Başlat"}
             </h2>
-            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+            <p className="text-[12px] leading-relaxed text-[var(--text-muted)]">
               {subscription
                 ? `Abonelik güncelleme: ${formatTimestamp(
                     subscription.updated_at
                   )} · Son test bildirimi: ${formatTimestamp(
                     subscription.last_test_push_at
                   )}`
-                : "Aşağıdaki tercihleri dilediğiniz gibi seçip tek dokunuşla bildirim aboneliği oluşturabilirsiniz."}
+                : "Aşağıdaki tercihleri seçip tek dokunuşla bildirim aboneliği oluşturabilirsiniz."}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             {!subscription ? (
               <button
                 type="button"
@@ -729,7 +742,7 @@ export function SettingsClient() {
                   env?.supportState !== "ready" ||
                   env?.permission === "denied"
                 }
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-colors hover:bg-[var(--accent-strong)] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-10 items-center justify-center rounded-[2px] bg-[var(--accent)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {isSubmitting ? "Etkinleştiriliyor…" : "Bildirimleri Etkinleştir"}
               </button>
@@ -739,33 +752,33 @@ export function SettingsClient() {
                   type="button"
                   onClick={() => void handleSavePreferences()}
                   disabled={isSubmitting || isDeleting}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-colors hover:bg-[var(--accent-strong)] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-10 items-center justify-center rounded-[2px] bg-[var(--accent)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   {isSubmitting
                     ? "Kaydediliyor…"
                     : hasUnsavedChanges
-                    ? "Tercihleri Kaydet *"
-                    : "Tercihleri Kaydet"}
+                      ? "Tercihleri Kaydet *"
+                      : "Tercihleri Kaydet"}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void handleSendTestPush()}
                   disabled={isSendingTest || isDeleting || cooldownSeconds > 0}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--discount-border)]/60 bg-[var(--discount-bg)] px-4 py-2.5 text-sm font-medium text-[var(--discount-text)] transition-colors hover:bg-[var(--discount-bg)]/80 disabled:cursor-not-allowed disabled:opacity-55"
+                  className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   {isSendingTest
                     ? "Gönderiliyor…"
                     : cooldownSeconds > 0
-                    ? `Test Bekleme (${cooldownSeconds} sn)`
-                    : "Test Bildirimi Gönder"}
+                      ? `Bekleme (${cooldownSeconds} sn)`
+                      : "Test Bildirimi Gönder"}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void handleDeleteSubscription()}
                   disabled={isDeleting || isSubmitting}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--status-failed-border)]/55 bg-[var(--status-failed-bg)] px-4 py-2.5 text-sm font-medium text-[var(--status-failed-text)] transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[var(--status-failed-border)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--status-failed-text)] transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   {isDeleting ? "Kapatılıyor…" : "Aboneliği Kapat / Sil"}
                 </button>
@@ -785,31 +798,31 @@ export function SettingsClient() {
             void handleEnableNotifications();
           }
         }}
-        className="space-y-6"
+        className="space-y-8"
       >
         {/* 1. Bildirim Cinsiyet Filtresi */}
-        <fieldset className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
-          <legend className="px-1 text-base font-semibold text-[var(--text-primary)]">
+        <fieldset className="space-y-4 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-5 sm:p-6">
+          <legend className="px-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]">
             1. Bildirim Cinsiyet Filtresi
           </legend>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+          <p className="text-[13px] leading-relaxed text-[var(--text-muted)]">
             Yalnızca hangi cinsiyet kategorisindeki bildirimleri almak
             istediğinizi belirler; İndirim Akışı (/) kataloğunu etkilemez.
           </p>
 
-          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {GENDER_OPTIONS.map((option) => {
               const selected = form.genderFilter === option.value;
               return (
                 <label
                   key={option.value}
-                  className={`flex min-h-[44px] cursor-pointer flex-col justify-between gap-1 rounded-xl border p-3.5 transition-colors ${
+                  className={`flex cursor-pointer flex-col justify-between gap-1.5 rounded-[2px] border p-4 transition-colors duration-[120ms] ${
                     selected
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                      ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
+                  <span className="flex items-center gap-2">
                     <input
                       type="radio"
                       name="push-gender-filter"
@@ -821,13 +834,17 @@ export function SettingsClient() {
                           genderFilter: option.value,
                         }))
                       }
-                      className="h-4 w-4 accent-[var(--accent)]"
+                      className="sr-only"
                     />
-                    <span className="text-sm font-semibold text-[var(--text-primary)]">
+                    <span className="text-[14px] font-semibold">
                       {option.label}
                     </span>
                   </span>
-                  <span className="pl-6 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <span
+                    className={`text-[12px] leading-relaxed ${
+                      selected ? "opacity-80" : "text-[var(--text-muted)]"
+                    }`}
+                  >
                     {option.description}
                   </span>
                 </label>
@@ -836,19 +853,19 @@ export function SettingsClient() {
           </div>
         </fieldset>
 
-        {/* 2. Bildirim Türleri & Minimum Gerçek İndirim */}
+        {/* 2. Bildirim Türleri & 3. Minimum Gerçek İndirim */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <fieldset className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
-            <legend className="px-1 text-base font-semibold text-[var(--text-primary)]">
+          <fieldset className="space-y-4 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-5 sm:p-6">
+            <legend className="px-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]">
               2. Bildirim Türleri
             </legend>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+            <p className="text-[13px] text-[var(--text-muted)]">
               Hangi doğrulanmış olaylarda anlık bildirim almak istediğinizi
               seçin.
             </p>
 
-            <div className="mt-3 space-y-2.5">
-              <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 hover:bg-[var(--bg-hover)]">
+            <div className="space-y-3">
+              <label className="flex cursor-pointer items-start gap-3 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4 transition-colors hover:border-[var(--border-strong)]">
                 <input
                   type="checkbox"
                   checked={form.notifyPriceDrop}
@@ -858,20 +875,20 @@ export function SettingsClient() {
                       notifyPriceDrop: event.target.checked,
                     }))
                   }
-                  className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--discount-solid)]"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
                 />
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                  <span className="block text-[14px] font-medium text-[var(--text-primary)]">
                     Doğrulanmış Fiyat Düşüşü
                   </span>
-                  <span className="mt-0.5 block text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <span className="mt-0.5 block text-[12px] leading-relaxed text-[var(--text-muted)]">
                     Ürünün önceki gözlenen fiyatına göre gerçek indirim
                     yakalandığında bildir.
                   </span>
                 </span>
               </label>
 
-              <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 hover:bg-[var(--bg-hover)]">
+              <label className="flex cursor-pointer items-start gap-3 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4 transition-colors hover:border-[var(--border-strong)]">
                 <input
                   type="checkbox"
                   checked={form.notifyCriticalStock}
@@ -881,13 +898,13 @@ export function SettingsClient() {
                       notifyCriticalStock: event.target.checked,
                     }))
                   }
-                  className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--critical-border)]"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
                 />
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                  <span className="block text-[14px] font-medium text-[var(--text-primary)]">
                     Kritik Stok Uyarısı
                   </span>
-                  <span className="mt-0.5 block text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <span className="mt-0.5 block text-[12px] leading-relaxed text-[var(--text-muted)]">
                     Seçtiğiniz bedenlerde son adet kritik stok sinyali
                     doğrulandığında bildir.
                   </span>
@@ -897,7 +914,7 @@ export function SettingsClient() {
               {bothNotificationTypesDisabled ? (
                 <p
                   role="alert"
-                  className="rounded-xl border border-[var(--critical-border)]/45 bg-[var(--critical-bg)] px-3 py-2 text-xs text-[var(--critical-text)]"
+                  className="border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[12px] text-[var(--text-primary)]"
                 >
                   Her iki bildirim türü kapalıyken cihazınıza yeni olay
                   bildirimi gönderilmez.
@@ -906,25 +923,25 @@ export function SettingsClient() {
             </div>
           </fieldset>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
+          <div className="space-y-4 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-5 sm:p-6">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="min-discount-range"
-                className="text-base font-semibold text-[var(--text-primary)]"
+                className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]"
               >
                 3. Minimum Gerçek İndirim Oranı
               </label>
-              <span className="rounded-full border border-[var(--discount-border)]/50 bg-[var(--discount-bg)] px-3 py-1 text-sm font-bold text-[var(--discount-text)]">
+              <span className="bg-[var(--sale-red)] px-2.5 py-1 text-[12px] font-semibold text-[var(--on-sale-red)] tabular-nums">
                 %{form.minDiscount}
               </span>
             </div>
 
-            <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+            <p className="text-[13px] text-[var(--text-muted)]">
               Yalnızca belirtilen oranın üzerindeki doğrulanmış gerçek fiyat
               düşüşleri için bildirim alırsınız (%0–%90).
             </p>
 
-            <div className="mt-4 flex items-center gap-3">
+            <div className="flex items-center gap-3 pt-1">
               <input
                 id="min-discount-range"
                 type="range"
@@ -938,7 +955,7 @@ export function SettingsClient() {
                     minDiscount: Number(event.target.value),
                   }))
                 }
-                className="h-2 w-full cursor-pointer accent-[var(--accent)]"
+                className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
               />
               <div className="flex shrink-0 items-center gap-1">
                 <label htmlFor="min-discount-number" className="sr-only">
@@ -960,15 +977,13 @@ export function SettingsClient() {
                       : 0;
                     setForm((prev) => ({ ...prev, minDiscount: clamped }));
                   }}
-                  className="min-h-[44px] w-20 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-2 text-center text-sm font-semibold text-[var(--text-primary)]"
+                  className="h-10 w-18 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2 text-center text-[13px] font-semibold text-[var(--text-primary)] tabular-nums focus:border-[var(--border-strong)] focus:outline-none"
                 />
-                <span className="text-sm font-medium text-[var(--text-secondary)]">
-                  %
-                </span>
+                <span className="text-[13px] text-[var(--text-muted)]">%</span>
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2">
               {PUSH_DISCOUNT_PRESETS.map((preset) => {
                 const active = form.minDiscount === preset;
                 return (
@@ -979,10 +994,10 @@ export function SettingsClient() {
                     onClick={() =>
                       setForm((prev) => ({ ...prev, minDiscount: preset }))
                     }
-                    className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    className={`inline-flex h-9 min-w-[48px] items-center justify-center rounded-[2px] border px-3 text-[12px] font-semibold tabular-nums transition-colors duration-[120ms] ${
                       active
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                        ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                     }`}
                   >
                     %{preset}
@@ -993,106 +1008,81 @@ export function SettingsClient() {
           </div>
         </div>
 
-        {/* 4. Beden Seçimi (Giyim + Ayakkabı) */}
+        {/* 4. Beden Seçimi (Kategori Bazlı Giyim + Ayakkabı) */}
         <section
           aria-labelledby="sizes-section-heading"
-          className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
+          className="space-y-5 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-5 sm:p-6"
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2
                 id="sizes-section-heading"
-                className="text-base font-semibold text-[var(--text-primary)]"
+                className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]"
               >
-                4. Bedenler (Giyim ve Ayakkabı)
+                4. Bedenler (Kategori Bazlı Giyim ve Ayakkabı)
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+              <p className="mt-1 text-[13px] text-[var(--text-muted)]">
                 {form.sizes.length === 0
                   ? "Beden seçilmedi — stoktaki tüm bedenler için bildirim alırsınız."
-                  : `${form.sizes.length} beden seçili — yalnızca stokta bu bedenlerden biri olan ürünlerde bildirim alırsınız.`}
+                  : `${
+                      form.clothingSizes.length +
+                      form.outerwearSizes.length +
+                      form.pantsSizes.length +
+                      form.shoeSizes.length || form.sizes.length
+                    } beden seçili — her ürün kendi kategori bedenleriyle eşleştirilir.`}
               </p>
             </div>
             {form.sizes.length > 0 ? (
               <button
                 type="button"
-                onClick={() => setForm((prev) => ({ ...prev, sizes: [] }))}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    sizes: [],
+                    clothingSizes: [],
+                    outerwearSizes: [],
+                    pantsSizes: [],
+                    shoeSizes: [],
+                  }))
+                }
+                className="text-[12px] font-medium text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--text-primary)]"
               >
                 Bedenleri Temizle
               </button>
             ) : null}
           </div>
 
-          <div className="space-y-3">
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-                Giyim Bedenleri
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {COMMON_CLOTHING_SIZES.map((size) => {
-                  const selected = form.sizes.includes(size);
-                  return (
-                    <button
-                      key={size}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => toggleSize(size)}
-                      className={`inline-flex min-h-[44px] min-w-[48px] items-center justify-center rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                        selected
-                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                      }`}
-                    >
-                      {size}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-                Ayakkabı Numaraları
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {COMMON_SHOE_SIZES.map((size) => {
-                  const selected = form.sizes.includes(size);
-                  return (
-                    <button
-                      key={size}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => toggleSize(size)}
-                      className={`inline-flex min-h-[44px] min-w-[48px] items-center justify-center rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                        selected
-                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                      }`}
-                    >
-                      {size}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
+          <CategorizedSizeSelector
+            clothingSizes={form.clothingSizes}
+            outerwearSizes={form.outerwearSizes}
+            pantsSizes={form.pantsSizes}
+            shoeSizes={form.shoeSizes}
+            onToggleClothingSize={(size) =>
+              toggleBucketSize("clothingSizes", size)
+            }
+            onToggleOuterwearSize={(size) =>
+              toggleBucketSize("outerwearSizes", size)
+            }
+            onTogglePantsSize={(size) => toggleBucketSize("pantsSizes", size)}
+            onToggleShoeSize={(size) => toggleBucketSize("shoeSizes", size)}
+          />
         </section>
 
         {/* 5. Favori Markalar (5 Grup · 20 Marka) */}
         <section
           aria-labelledby="brands-section-heading"
-          className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
+          className="space-y-5 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-5 sm:p-6"
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2
                 id="brands-section-heading"
-                className="text-base font-semibold text-[var(--text-primary)]"
+                className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]"
               >
                 5. Favori Markalar ({BRAND_GROUPS.length} Grup ·{" "}
                 {BRAND_CATALOG.length} Marka)
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+              <p className="mt-1 text-[13px] text-[var(--text-muted)]">
                 {form.brands.length === 0
                   ? "Marka seçilmedi — 20 markanın tamamından bildirim alırsınız."
                   : `${form.brands.length} / ${BRAND_CATALOG.length} marka seçili.`}
@@ -1102,7 +1092,7 @@ export function SettingsClient() {
               <button
                 type="button"
                 onClick={() => setForm((prev) => ({ ...prev, brands: [] }))}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                className="text-[12px] font-medium text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--text-primary)]"
               >
                 Tüm Markaları Takip Et (Temizle)
               </button>
@@ -1117,16 +1107,16 @@ export function SettingsClient() {
               return (
                 <div
                   key={group.id}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5"
+                  className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4"
                 >
-                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
                       {group.label}
                     </h3>
                     <button
                       type="button"
                       onClick={() => toggleGroupBrands(group.brands)}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                      className="text-[12px] font-medium text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--text-primary)]"
                     >
                       {allGroupSelected ? "Grubu Kaldır" : "Tüm Grubu Seç"}
                     </button>
@@ -1142,10 +1132,10 @@ export function SettingsClient() {
                           type="button"
                           aria-pressed={selected}
                           onClick={() => toggleBrand(slug)}
-                          className={`inline-flex min-h-[44px] items-center justify-center rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors ${
+                          className={`inline-flex h-9 items-center justify-center rounded-[2px] border px-3 text-[12px] font-medium transition-colors duration-[120ms] ${
                             selected
-                              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                              ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                           }`}
                         >
                           {brand.name}
@@ -1160,15 +1150,15 @@ export function SettingsClient() {
         </section>
 
         {/* Form Altı Kaydetme Çubuğu */}
-        <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+        <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-6 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-[13px] text-[var(--text-muted)]">
             {subscription
               ? hasUnsavedChanges
                 ? "Kaydedilmemiş tercih değişiklikleriniz var."
                 : "Tercihleriniz sunucuyla güncel durumda."
               : "Tercihlerinizi seçtikten sonra “Bildirimleri Etkinleştir” ile kaydedebilirsiniz."}
           </p>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
               disabled={
@@ -1180,17 +1170,17 @@ export function SettingsClient() {
                     env?.supportState !== "ready" ||
                     env?.permission === "denied"))
               }
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--accent)] bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-colors hover:bg-[var(--accent-strong)] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-11 items-center justify-center rounded-[2px] bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {isSubmitting
                 ? "İşleniyor…"
                 : subscription
-                ? "Tercihleri Kaydet"
-                : "Bildirimleri Etkinleştir"}
+                  ? "Tercihleri Kaydet"
+                  : "Bildirimleri Etkinleştir"}
             </button>
             <Link
               href="/"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="inline-flex h-11 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
             >
               İndirim Akışına Dön
             </Link>
@@ -1198,7 +1188,7 @@ export function SettingsClient() {
         </div>
       </form>
 
-      {/* iOS Safari 16.4+ 4 Adımlı Kurulum Rehberi (tüm kullanıcılar için erişilebilir) */}
+      {/* iOS Safari 16.4+ 4 Adımlı Kurulum Rehberi */}
       {env?.supportState !== "ios_requires_home_screen" ? (
         <IosPwaGuideCard highlightForIosBrowser={false} />
       ) : null}

@@ -1,4 +1,5 @@
 import type { BrandCategoryType } from "../brands";
+import type { ProductSizeBucket } from "../sizes";
 import type {
   CatalogCategoryFilter,
   CatalogMainCategory,
@@ -679,10 +680,38 @@ export function getCategoryFilterRule(
   return group[targetSub] ?? group.all ?? null;
 }
 
+const SHOE_EXCLUSION_LOWER: readonly string[] = SHOE_EXCLUSION_KEYWORDS.map(
+  (kw) => kw.toLocaleLowerCase("tr-TR")
+);
+
+const CLOTHING_EXCLUSION_LOWER: readonly string[] =
+  CLOTHING_EXCLUSION_KEYWORDS.map((kw) => kw.toLocaleLowerCase("tr-TR"));
+
+const RULE_LOWER_CACHE = new WeakMap<
+  CategoryFilterRule,
+  { include: readonly string[]; exclude: readonly string[] }
+>();
+
+function getLowercasedRuleKeywords(rule: CategoryFilterRule): {
+  include: readonly string[];
+  exclude: readonly string[];
+} {
+  let cached = RULE_LOWER_CACHE.get(rule);
+  if (!cached) {
+    cached = {
+      include: rule.includeKeywords.map((kw) => kw.toLocaleLowerCase("tr-TR")),
+      exclude: rule.excludeKeywords.map((kw) => kw.toLocaleLowerCase("tr-TR")),
+    };
+    RULE_LOWER_CACHE.set(rule, cached);
+  }
+  return cached;
+}
+
 export function matchesCategoryRuleInMemory(
   row: { title: string; category_type: string },
   categoryType?: CatalogCategoryFilter,
-  subCategory?: CatalogSubcategoryFilter
+  subCategory?: CatalogSubcategoryFilter,
+  precomputedTitleLower?: string
 ): boolean {
   const rule = getCategoryFilterRule(categoryType, subCategory);
   if (!rule) {
@@ -695,10 +724,12 @@ export function matchesCategoryRuleInMemory(
     return false;
   }
 
-  const titleLower = row.title.toLocaleLowerCase("tr-TR");
+  const titleLower =
+    precomputedTitleLower ?? row.title.toLocaleLowerCase("tr-TR");
+  const { include, exclude } = getLowercasedRuleKeywords(rule);
 
-  for (const kw of rule.excludeKeywords) {
-    if (titleLower.includes(kw.toLocaleLowerCase("tr-TR"))) {
+  for (const kw of exclude) {
+    if (titleLower.includes(kw)) {
       return false;
     }
   }
@@ -707,8 +738,8 @@ export function matchesCategoryRuleInMemory(
     return true;
   }
 
-  for (const kw of rule.includeKeywords) {
-    if (titleLower.includes(kw.toLocaleLowerCase("tr-TR"))) {
+  for (const kw of include) {
+    if (titleLower.includes(kw)) {
       return true;
     }
   }
@@ -733,4 +764,48 @@ export function buildPostgrestCategoryOrFilter(
   }
 
   return titleClauses;
+}
+
+/**
+ * Bir ürünü kategoriye duyarlı beden eşleştirmesi için 4 temel beden kovasından
+ * birine sınıflandırır: `shoes`, `outerwear`, `pants`, `tops`.
+ * - `42` pantolon ile `42` ayakkabı veya `M` tişört ile `L` kaban birbirine karışmaz.
+ */
+export function classifyProductSizeBucket(row: {
+  title: string;
+  category_type: string;
+}): ProductSizeBucket {
+  const titleLower = row.title.toLocaleLowerCase("tr-TR");
+
+  if (matchesCategoryRuleInMemory(row, "shoes", "all", titleLower)) {
+    return "shoes";
+  }
+
+  // Giyim markalarında (ör. Zara) doğrudan ayakkabı başlığı taşıyan ürünler
+  const hasShoeKeyword = SHOE_EXCLUSION_LOWER.some((kw) =>
+    titleLower.includes(kw)
+  );
+  const hasClothingKeyword = CLOTHING_EXCLUSION_LOWER.some((kw) =>
+    titleLower.includes(kw)
+  );
+  if (hasShoeKeyword && !hasClothingKeyword) {
+    return "shoes";
+  }
+
+  if (
+    matchesCategoryRuleInMemory(row, "tops", "coats", titleLower) ||
+    matchesCategoryRuleInMemory(row, "tops", "jackets", titleLower)
+  ) {
+    return "outerwear";
+  }
+
+  if (matchesCategoryRuleInMemory(row, "bottoms", "all", titleLower)) {
+    return "pants";
+  }
+
+  if (row.category_type === "shoes") {
+    return "shoes";
+  }
+
+  return "tops";
 }

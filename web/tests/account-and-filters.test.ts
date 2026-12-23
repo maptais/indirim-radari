@@ -19,6 +19,11 @@ import {
   sanitizeUserProfileRow,
   savedProductMutationSchema,
 } from "../src/lib/account/validation";
+import {
+  OUTERWEAR_EU_SIZES,
+  PANTS_WAIST_EU_SIZES,
+  SHOE_SIZE_OPTIONS,
+} from "../src/lib/sizes";
 import { getHardenedSupabaseCookieOptions } from "../src/lib/supabase/config";
 import {
   executeCatalogQuery,
@@ -56,15 +61,26 @@ describe("Kişisel Hesap, Onboarding Doğrulama ve Profil Eşleme", () => {
       displayName: "Deniz",
       gender: "men",
       clothingSizes: ["M", "L"],
-      shoeSizes: ["42", "43"],
+      outerwearSizes: ["L", "50"],
+      pantsSizes: ["34"],
+      shoeSizes: ["42", "42.5"],
       favoriteBrands: ["zara", "sneaksup"],
       onboardingCompleted: true,
       updatedAt: "2026-12-22T12:00:00.000Z",
     };
 
-    assert.deepEqual(getCombinedProfileSizes(profile), ["M", "L", "42", "43"]);
-    assert.equal(formatProfileSummaryLabel(profile), "Erkek · M, L, 42 +1");
+    assert.deepEqual(getCombinedProfileSizes(profile), [
+      "M",
+      "L",
+      "50",
+      "34",
+      "42",
+      "42.5",
+    ]);
+    assert.equal(formatProfileSummaryLabel(profile), "Erkek · M, L, 50 +3");
     assert.ok(!USER_PROFILE_COLUMNS.includes("*"));
+    assert.ok(USER_PROFILE_COLUMNS.includes("outerwear_sizes"));
+    assert.ok(USER_PROFILE_COLUMNS.includes("pants_sizes"));
     assert.ok(!SAVED_PRODUCT_COLUMNS.includes("*"));
   });
 
@@ -73,7 +89,9 @@ describe("Kişisel Hesap, Onboarding Doğrulama ve Profil Eşleme", () => {
       display_name: "  Ayşe  ",
       gender: "women",
       clothing_sizes: [" s ", "M", "s"],
-      shoe_sizes: ["38", "39"],
+      outerwear_sizes: ["m", "EU 48", "48"],
+      pants_sizes: ["s", "34", "EU 40"],
+      shoe_sizes: ["38", "42,5", "42 1/2", "42½"],
       favorite_brands: ["ZARA", "mango", "zara"],
       onboarding_completed: true,
     });
@@ -81,7 +99,9 @@ describe("Kişisel Hesap, Onboarding Doğrulama ve Profil Eşleme", () => {
     if (valid.success) {
       assert.equal(valid.data.display_name, "Ayşe");
       assert.deepEqual(valid.data.clothing_sizes, ["S", "M"]);
-      assert.deepEqual(valid.data.shoe_sizes, ["38", "39"]);
+      assert.deepEqual(valid.data.outerwear_sizes, ["M", "48"]);
+      assert.deepEqual(valid.data.pants_sizes, ["S", "34", "40"]);
+      assert.deepEqual(valid.data.shoe_sizes, ["38", "42.5"]);
       assert.deepEqual(valid.data.favorite_brands, ["zara", "mango"]);
     }
 
@@ -119,7 +139,9 @@ describe("Kişisel Hesap, Onboarding Doğrulama ve Profil Eşleme", () => {
       display_name: "  Ali ",
       gender: "invalid_gender",
       clothing_sizes: [" m ", "M"],
-      shoe_sizes: ["42"],
+      outerwear_sizes: ["L", "EU 50"],
+      pants_sizes: ["34", "42"],
+      shoe_sizes: ["42,5", "42 1/2"],
       favorite_brands: ["zara", "sahte_marka"],
       onboarding_completed: true,
       updated_at: "2026-12-22T12:00:00.000Z",
@@ -127,6 +149,9 @@ describe("Kişisel Hesap, Onboarding Doğrulama ve Profil Eşleme", () => {
     assert.ok(sanitizedRow);
     assert.equal(sanitizedRow.gender, "unisex");
     assert.deepEqual(sanitizedRow.clothingSizes, ["M"]);
+    assert.deepEqual(sanitizedRow.outerwearSizes, ["L", "50"]);
+    assert.deepEqual(sanitizedRow.pantsSizes, ["34", "42"]);
+    assert.deepEqual(sanitizedRow.shoeSizes, ["42.5"]);
     assert.deepEqual(sanitizedRow.favoriteBrands, ["zara"]);
   });
 
@@ -635,5 +660,183 @@ describe("Sadeleştirilmiş Ana Ekran — Kategori, Çoklu Cinsiyet ve Çoklu Be
     );
     assert.equal(mismatched.categoryType, "tops");
     assert.equal(mismatched.subCategory, undefined);
+  });
+
+  it("buçuklu ayakkabı (42,5 / 42 1/2), kaban EU bedeni, 34/32 pantolon bel eşleşmesi ve 42 pantolon / 42 ayakkabı ayrımını doğrular", async () => {
+    // 1. Beden seçenek sabitlerinin doğruluğu
+    assert.equal(SHOE_SIZE_OPTIONS.length, 21);
+    assert.equal(SHOE_SIZE_OPTIONS[0], "36");
+    assert.equal(SHOE_SIZE_OPTIONS[1], "36.5");
+    assert.equal(SHOE_SIZE_OPTIONS[13], "42.5");
+    assert.equal(SHOE_SIZE_OPTIONS[20], "46");
+    assert.deepEqual([...OUTERWEAR_EU_SIZES], ["44", "46", "48", "50", "52", "54"]);
+    assert.deepEqual(
+      [...PANTS_WAIST_EU_SIZES],
+      ["28", "29", "30", "31", "32", "33", "34", "36", "38", "40", "42", "44", "46"]
+    );
+
+    const baseRow: Omit<
+      SyntheticProductRecord,
+      "id" | "brand" | "title" | "category_type" | "in_stock_sizes"
+    > = {
+      gender: "men",
+      product_url: "https://www.zara.com/tr/test-item",
+      image_url: null,
+      currency: "TRY",
+      list_price: 2500,
+      current_price: 1500,
+      prev_verified_price: 2000,
+      discount_rate: 25,
+      list_discount_rate: 40,
+      critical_sizes: [],
+      has_critical_stock: false,
+      updated_at: "2026-12-24T00:00:00.000Z",
+      is_active: true,
+    };
+
+    const rows: SyntheticProductRecord[] = [
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000301",
+        brand: "zara",
+        title: "Pamuklu Bisiklet Yaka Tişört",
+        category_type: "clothing",
+        in_stock_sizes: ["M"],
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000302",
+        brand: "massimodutti",
+        title: "Yün Karışımlı Kaşe Kaban",
+        category_type: "clothing",
+        in_stock_sizes: ["EU 50"],
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000303",
+        brand: "massimodutti",
+        title: "Kaşe Kaban (Yalnız M)",
+        category_type: "clothing",
+        in_stock_sizes: ["M"],
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000304",
+        brand: "mavi",
+        title: "Jake Slim Fit Jean Pantolon",
+        category_type: "clothing",
+        in_stock_sizes: ["34/32", "36/32"],
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000305",
+        brand: "mavi",
+        title: "Straight Fit Jean (Bel 32 Boy 34)",
+        category_type: "clothing",
+        in_stock_sizes: ["32/34"],
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000306",
+        brand: "zara",
+        title: "Slim Fit Kumaş Pantolon",
+        category_type: "clothing",
+        in_stock_sizes: ["42"],
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000307",
+        brand: "sneaksup",
+        title: "Nike Air Force Sneaker (Virgüllü 42,5)",
+        category_type: "shoes",
+        in_stock_sizes: ["42,5"],
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000308",
+        brand: "barcin",
+        title: "Adidas Gazelle Sneaker (Kesirli 42 1/2)",
+        category_type: "shoes",
+        in_stock_sizes: ["42 1/2"],
+      },
+      {
+        ...baseRow,
+        id: "00000000-0000-4000-8000-000000000309",
+        brand: "barcin",
+        title: "New Balance Koşu Ayakkabısı (42 Numara)",
+        category_type: "shoes",
+        in_stock_sizes: ["42"],
+      },
+    ];
+
+    const repo = new InMemoryCatalogRepository(rows);
+
+    // 2. Kategoriye duyarlı ana akış profil filtresi:
+    //    Üst: M, Dış Giyim: 50, Pantolon: 34 & 42, Ayakkabı: 42.5
+    const categorizedRes = await executeCatalogQuery(repo, {
+      clothingSizes: ["M"],
+      outerwearSizes: ["50"],
+      pantsSizes: ["34", "42"],
+      shoeSizes: ["42,5"],
+    });
+    assert.equal(categorizedRes.ok, true);
+    assert.deepEqual(
+      categorizedRes.items.map((item) => item.id).sort(),
+      [
+        "00000000-0000-4000-8000-000000000301", // Tişört M (üst giyim)
+        "00000000-0000-4000-8000-000000000302", // Kaban EU 50 (dış giyim) — 303 (Kaban M) HARİÇ!
+        "00000000-0000-4000-8000-000000000304", // Jean 34/32 -> bel 34 eşleşti! 305 (32/34) HARİÇ!
+        "00000000-0000-4000-8000-000000000306", // Kumaş Pantolon 42
+        "00000000-0000-4000-8000-000000000307", // Sneaker 42,5 -> 42.5 normalize eşleşti!
+        "00000000-0000-4000-8000-000000000308", // Sneaker 42 1/2 -> 42.5 normalize eşleşti!
+        // 309 (Ayakkabı 42) HARİÇ — 42 pantolon ile 42 ayakkabı KARIŞMAZ!
+      ]
+    );
+
+    // 3. Yalnızca pantolon 42 seçildiğinde ayakkabı 42 asla dönmemeli
+    const onlyPants42 = await executeCatalogQuery(repo, {
+      pantsSizes: ["42"],
+    });
+    assert.deepEqual(
+      onlyPants42.items.map((item) => item.id),
+      ["00000000-0000-4000-8000-000000000306"]
+    );
+
+    // 4. Tekil beden filtresinde 42 1/2 ve 42,5 -> 42.5 normalize olarak her iki ayakkabıyı bulur
+    const halfSizeSearch = await executeCatalogQuery(repo, {
+      categoryType: "shoes",
+      size: "42 1/2",
+    });
+    assert.equal(halfSizeSearch.appliedQuery.size, "42.5");
+    assert.deepEqual(
+      halfSizeSearch.items.map((item) => item.id).sort(),
+      [
+        "00000000-0000-4000-8000-000000000307",
+        "00000000-0000-4000-8000-000000000308",
+      ]
+    );
+    // Ürün kartındaki beden etiketi de 42.5 olarak normalize edilmiştir
+    assert.deepEqual(halfSizeSearch.items[0]?.inStockSizes, ["42.5"]);
+
+    // 5. URL serileştirme ve geri okuma (kategori bazlı beden parametreleri)
+    const categorizedUrl = buildCatalogApiUrl(DEFAULT_FEED_FILTERS, 1, 24, {
+      genders: ["men", "unisex"],
+      clothingSizes: ["M"],
+      outerwearSizes: ["L", "50"],
+      pantsSizes: ["34", "42"],
+      shoeSizes: ["42.5"],
+    });
+    assert.match(categorizedUrl, /clothingSizes=M/);
+    assert.match(categorizedUrl, /outerwearSizes=L%2C50/);
+    assert.match(categorizedUrl, /pantsSizes=34%2C42/);
+    assert.match(categorizedUrl, /shoeSizes=42\.5/);
+
+    const parsedFromUrl = normalizeCatalogQuery(
+      new URLSearchParams(categorizedUrl.split("?")[1])
+    );
+    assert.deepEqual(parsedFromUrl.clothingSizes, ["M"]);
+    assert.deepEqual(parsedFromUrl.outerwearSizes, ["L", "50"]);
+    assert.deepEqual(parsedFromUrl.pantsSizes, ["34", "42"]);
+    assert.deepEqual(parsedFromUrl.shoeSizes, ["42.5"]);
   });
 });

@@ -107,19 +107,19 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
   return (
     <section
       aria-labelledby="auth-heading"
-      className="mx-auto w-full max-w-md space-y-5 py-2 sm:py-6"
+      className="mx-auto w-full max-w-md space-y-8 py-4 sm:py-10"
     >
-      <div className="space-y-2 text-center">
-        <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--accent-text)]">
-          Kişisel Hesap · Cihazlar Arası Senkronizasyon
-        </div>
+      <div className="space-y-2 border-b border-[var(--border-subtle)] pb-6">
+        <span className="font-mono text-[12px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
+          {isRegister ? "/register · Kişisel Hesap" : "/login · Kişisel Hesap"}
+        </span>
         <h1
           id="auth-heading"
-          className="text-2xl font-bold tracking-tight text-[var(--text-primary)]"
+          className="font-editorial text-[26px] font-semibold leading-8 tracking-[-0.02em] text-[var(--text-primary)] sm:text-[32px] sm:leading-10"
         >
-          {isRegister ? "Ücretsiz Hesap Oluştur" : "Hesabına Giriş Yap"}
+          {isRegister ? "Hesap Oluştur" : "Giriş Yap"}
         </h1>
-        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+        <p className="text-[13px] leading-[18px] text-[var(--text-muted)]">
           {isRegister
             ? "Beden, cinsiyet ve favori marka tercihlerini kaydet; beğendiğin indirimleri tüm cihazlarında takip et."
             : "Kişiselleştirilmiş indirim akışına ve kaydettiğin ürünlere hemen ulaş."}
@@ -129,7 +129,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
       {reason === "save" && !isRegister ? (
         <div
           role="status"
-          className="rounded-2xl border border-[var(--accent)]/45 bg-[var(--accent-soft)]/70 p-4 text-sm text-[var(--accent-text)]"
+          className="border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4 text-[13px] leading-relaxed text-[var(--text-primary)]"
         >
           Ürünleri kaydetmek ve cihazlar arasında senkronize etmek için
           hesabınıza giriş yapın veya saniyeler içinde yeni hesap oluşturun.
@@ -139,11 +139,11 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
       {!session.authConfigured ? (
         <div
           role="alert"
-          className="rounded-2xl border border-[var(--critical-border)]/50 bg-[var(--critical-bg)] p-4 text-sm text-[var(--critical-text)]"
+          className="border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4 text-[13px] leading-relaxed text-[var(--text-primary)]"
         >
           Supabase Auth ortam değişkenleri henüz yapılandırılmadı. Misafir
           olarak{" "}
-          <Link href="/" className="font-semibold underline">
+          <Link href="/" className="font-semibold underline underline-offset-4">
             İndirim Akışını
           </Link>{" "}
           görüntülemeye devam edebilirsiniz.
@@ -153,7 +153,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
       {errorMessage ? (
         <div
           role="alert"
-          className="rounded-2xl border border-[var(--status-failed-border)]/60 bg-[var(--status-failed-bg)] p-4 text-sm text-[var(--status-failed-text)]"
+          className="border border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] p-4 text-[13px] text-[var(--status-failed-text)]"
         >
           {errorMessage}
         </div>
@@ -162,7 +162,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
       {infoMessage ? (
         <div
           role="status"
-          className="rounded-2xl border border-[var(--discount-border)]/55 bg-[var(--discount-bg)] p-4 text-sm text-[var(--discount-text)]"
+          className="border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4 text-[13px] leading-relaxed text-[var(--text-primary)]"
         >
           {infoMessage}
         </div>
@@ -170,13 +170,13 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
 
       <form
         onSubmit={(event) => void handleSubmit(event)}
-        className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6"
+        className="space-y-6 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-6 sm:p-8"
       >
         {isRegister ? (
           <div className="space-y-1.5">
             <label
               htmlFor="auth-display-name"
-              className="block text-xs font-semibold text-[var(--text-secondary)]"
+              className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]"
             >
               Ad veya Takma Ad (İsteğe Bağlı)
             </label>
@@ -188,7 +188,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
               placeholder="Örn. Deniz"
               maxLength={80}
               autoComplete="name"
-              className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+              className="h-11 w-full rounded-none border-0 border-b border-[var(--border-subtle)] bg-transparent px-0 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-[120ms] focus:border-[var(--border-strong)] focus:outline-none focus:ring-0"
             />
           </div>
         ) : null}
@@ -196,7 +196,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
         <div className="space-y-1.5">
           <label
             htmlFor="auth-email"
-            className="block text-xs font-semibold text-[var(--text-secondary)]"
+            className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]"
           >
             E-posta Adresi
           </label>
@@ -208,14 +208,14 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
             onChange={(event) => setEmail(event.target.value)}
             placeholder="ornek@eposta.com"
             autoComplete="email"
-            className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+            className="h-11 w-full rounded-none border-0 border-b border-[var(--border-subtle)] bg-transparent px-0 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-[120ms] focus:border-[var(--border-strong)] focus:outline-none focus:ring-0"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="auth-password"
-            className="block text-xs font-semibold text-[var(--text-secondary)]"
+            className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]"
           >
             Şifre
           </label>
@@ -228,7 +228,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
             onChange={(event) => setPassword(event.target.value)}
             placeholder={isRegister ? "En az 8 karakter" : "Şifreniz"}
             autoComplete={isRegister ? "new-password" : "current-password"}
-            className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+            className="h-11 w-full rounded-none border-0 border-b border-[var(--border-subtle)] bg-transparent px-0 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-[120ms] focus:border-[var(--border-strong)] focus:outline-none focus:ring-0"
           />
         </div>
 
@@ -236,7 +236,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
           <div className="space-y-1.5">
             <label
               htmlFor="auth-confirm-password"
-              className="block text-xs font-semibold text-[var(--text-secondary)]"
+              className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]"
             >
               Şifre Tekrar
             </label>
@@ -249,7 +249,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
               onChange={(event) => setConfirmPassword(event.target.value)}
               placeholder="Şifrenizi tekrar girin"
               autoComplete="new-password"
-              className="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+              className="h-11 w-full rounded-none border-0 border-b border-[var(--border-subtle)] bg-transparent px-0 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-[120ms] focus:border-[var(--border-strong)] focus:outline-none focus:ring-0"
             />
           </div>
         ) : null}
@@ -257,7 +257,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
         <button
           type="submit"
           disabled={isSubmitting || !session.authConfigured}
-          className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-colors hover:bg-[var(--accent-strong)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-2 inline-flex h-12 w-full items-center justify-center rounded-[2px] bg-[var(--accent)] px-4 text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--accent-on-solid)] transition-opacity duration-[120ms] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
         >
           {isSubmitting
             ? isRegister
@@ -269,7 +269,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
         </button>
       </form>
 
-      <div className="flex flex-col items-center gap-2 text-center text-sm text-[var(--text-secondary)]">
+      <div className="flex flex-col items-center gap-3 text-center text-[13px] text-[var(--text-muted)]">
         {isRegister ? (
           <p>
             Zaten hesabın var mı?{" "}
@@ -279,7 +279,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
                   ? `/login?next=${encodeURIComponent(nextPath)}`
                   : "/login"
               }
-              className="font-semibold text-[var(--accent-text)] underline underline-offset-2 hover:text-[var(--text-primary)]"
+              className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-80"
             >
               Giriş Yap
             </Link>
@@ -289,7 +289,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
             Henüz hesabın yok mu?{" "}
             <Link
               href="/register"
-              className="font-semibold text-[var(--accent-text)] underline underline-offset-2 hover:text-[var(--text-primary)]"
+              className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-80"
             >
               Ücretsiz Hesap Oluştur
             </Link>
@@ -298,7 +298,7 @@ export function AuthFormClient({ mode }: AuthFormClientProps) {
 
         <Link
           href="/"
-          className="inline-flex min-h-[44px] items-center justify-center px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          className="text-[12px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
         >
           Misafir olarak İndirim Akışına dön
         </Link>

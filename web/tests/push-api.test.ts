@@ -63,6 +63,10 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
       id: row.id,
       genders: [...row.genders],
       sizes: [...row.sizes],
+      clothing_sizes: [...(row.clothing_sizes ?? [])],
+      outerwear_sizes: [...(row.outerwear_sizes ?? [])],
+      pants_sizes: [...(row.pants_sizes ?? [])],
+      shoe_sizes: [...(row.shoe_sizes ?? [])],
       brands: [...row.brands],
       min_discount: row.min_discount,
       notify_price_drop: row.notify_price_drop,
@@ -150,6 +154,10 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
       user_id: input.user_id ?? null,
       genders: [...input.genders],
       sizes: [...input.sizes],
+      clothing_sizes: [...(input.clothing_sizes ?? [])],
+      outerwear_sizes: [...(input.outerwear_sizes ?? [])],
+      pants_sizes: [...(input.pants_sizes ?? [])],
+      shoe_sizes: [...(input.shoe_sizes ?? [])],
       brands: [...input.brands],
       min_discount: input.min_discount,
       notify_price_drop: input.notify_price_drop,
@@ -176,6 +184,18 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
     if (input.user_id !== undefined) existing.user_id = input.user_id;
     if (input.genders !== undefined) existing.genders = [...input.genders];
     if (input.sizes !== undefined) existing.sizes = [...input.sizes];
+    if (input.clothing_sizes !== undefined) {
+      existing.clothing_sizes = [...input.clothing_sizes];
+    }
+    if (input.outerwear_sizes !== undefined) {
+      existing.outerwear_sizes = [...input.outerwear_sizes];
+    }
+    if (input.pants_sizes !== undefined) {
+      existing.pants_sizes = [...input.pants_sizes];
+    }
+    if (input.shoe_sizes !== undefined) {
+      existing.shoe_sizes = [...input.shoe_sizes];
+    }
     if (input.brands !== undefined) existing.brands = [...input.brands];
     if (input.min_discount !== undefined) existing.min_discount = input.min_discount;
     if (input.notify_price_drop !== undefined) {
@@ -199,6 +219,18 @@ class InMemoryPushRepository implements PushSubscriptionRepository {
     if (patch.user_id !== undefined) existing.user_id = patch.user_id;
     if (patch.genders !== undefined) existing.genders = [...patch.genders];
     if (patch.sizes !== undefined) existing.sizes = [...patch.sizes];
+    if (patch.clothing_sizes !== undefined) {
+      existing.clothing_sizes = [...patch.clothing_sizes];
+    }
+    if (patch.outerwear_sizes !== undefined) {
+      existing.outerwear_sizes = [...patch.outerwear_sizes];
+    }
+    if (patch.pants_sizes !== undefined) {
+      existing.pants_sizes = [...patch.pants_sizes];
+    }
+    if (patch.shoe_sizes !== undefined) {
+      existing.shoe_sizes = [...patch.shoe_sizes];
+    }
     if (patch.brands !== undefined) existing.brands = [...patch.brands];
     if (patch.min_discount !== undefined) existing.min_discount = patch.min_discount;
     if (patch.notify_price_drop !== undefined) {
@@ -330,7 +362,10 @@ describe("Web Push Abonelik API — Sahiplik, Oran Sınırı ve Güvenlik", () =
           endpoint: "https://fcm.googleapis.com/fcm/send/device-a-secret-endpoint",
           keys: { p256dh: VALID_P256DH, auth: VALID_AUTH },
           gender_filter: "men",
-          sizes: ["l", "42"],
+          clothing_sizes: ["l"],
+          outerwear_sizes: ["EU 50"],
+          pants_sizes: ["34"],
+          shoe_sizes: ["42,5", "42 1/2"],
           brands: ["zara", "adidas_outlet"],
           min_discount: 20,
         }),
@@ -345,7 +380,11 @@ describe("Web Push Abonelik API — Sahiplik, Oran Sınırı ve Güvenlik", () =
     };
     const idA = bodyA.subscription.id;
     assert.deepEqual(bodyA.subscription.genders, ["men", "unisex"]);
-    assert.deepEqual(bodyA.subscription.sizes, ["L", "42"]);
+    assert.deepEqual(bodyA.subscription.clothing_sizes, ["L"]);
+    assert.deepEqual(bodyA.subscription.outerwear_sizes, ["50"]);
+    assert.deepEqual(bodyA.subscription.pants_sizes, ["34"]);
+    assert.deepEqual(bodyA.subscription.shoe_sizes, ["42.5"]);
+    assert.deepEqual(bodyA.subscription.sizes, ["L", "50", "34", "42.5"]);
 
     // Yanıtta gizli alanlar (endpoint, p256dh, auth, owner_token_hash) bulunmamalı
     const bodyAStr = JSON.stringify(bodyA);

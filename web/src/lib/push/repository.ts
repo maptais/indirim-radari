@@ -19,6 +19,10 @@ export interface PublicSubscriptionSummary {
   id: string;
   genders: AdultGender[];
   sizes: string[];
+  clothing_sizes?: string[];
+  outerwear_sizes?: string[];
+  pants_sizes?: string[];
+  shoe_sizes?: string[];
   brands: BrandSlug[];
   min_discount: number;
   notify_price_drop: boolean;
@@ -53,6 +57,10 @@ export interface CreateSubscriptionRowInput {
   user_id?: string | null;
   genders: AdultGender[];
   sizes: string[];
+  clothing_sizes?: string[];
+  outerwear_sizes?: string[];
+  pants_sizes?: string[];
+  shoe_sizes?: string[];
   brands: BrandSlug[];
   min_discount: number;
   notify_price_drop: boolean;
@@ -63,6 +71,10 @@ export interface UpdateSubscriptionPreferencesInput {
   user_id?: string | null;
   genders?: AdultGender[];
   sizes?: string[];
+  clothing_sizes?: string[];
+  outerwear_sizes?: string[];
+  pants_sizes?: string[];
+  shoe_sizes?: string[];
   brands?: BrandSlug[];
   min_discount?: number;
   notify_price_drop?: boolean;
@@ -110,6 +122,10 @@ export function toPublicSubscriptionSummary(
     id: row.id,
     genders: row.genders,
     sizes: row.sizes,
+    clothing_sizes: row.clothing_sizes ?? [],
+    outerwear_sizes: row.outerwear_sizes ?? [],
+    pants_sizes: row.pants_sizes ?? [],
+    shoe_sizes: row.shoe_sizes ?? [],
     brands: row.brands,
     min_discount: row.min_discount,
     notify_price_drop: row.notify_price_drop,
@@ -240,6 +256,10 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
       owner_token_hash: input.owner_token_hash,
       genders: input.genders,
       sizes: input.sizes,
+      clothing_sizes: input.clothing_sizes ?? [],
+      outerwear_sizes: input.outerwear_sizes ?? [],
+      pants_sizes: input.pants_sizes ?? [],
+      shoe_sizes: input.shoe_sizes ?? [],
       brands: input.brands,
       min_discount: input.min_discount,
       notify_price_drop: input.notify_price_drop,
@@ -281,6 +301,18 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
     }
     if (input.genders !== undefined) updatePayload.genders = input.genders;
     if (input.sizes !== undefined) updatePayload.sizes = input.sizes;
+    if (input.clothing_sizes !== undefined) {
+      updatePayload.clothing_sizes = input.clothing_sizes;
+    }
+    if (input.outerwear_sizes !== undefined) {
+      updatePayload.outerwear_sizes = input.outerwear_sizes;
+    }
+    if (input.pants_sizes !== undefined) {
+      updatePayload.pants_sizes = input.pants_sizes;
+    }
+    if (input.shoe_sizes !== undefined) {
+      updatePayload.shoe_sizes = input.shoe_sizes;
+    }
     if (input.brands !== undefined) updatePayload.brands = input.brands;
     if (input.min_discount !== undefined) {
       updatePayload.min_discount = input.min_discount;
@@ -432,6 +464,10 @@ export async function syncLinkedPushSubscriptionsForUser(
   preferences: {
     genders: AdultGender[];
     sizes: string[];
+    clothing_sizes?: string[];
+    outerwear_sizes?: string[];
+    pants_sizes?: string[];
+    shoe_sizes?: string[];
     brands: BrandSlug[];
   }
 ): Promise<boolean> {
@@ -447,13 +483,27 @@ export async function syncLinkedPushSubscriptionsForUser(
 
   try {
     const client = getSupabaseServiceClient();
+    const updatePayload: Record<string, unknown> = {
+      genders: preferences.genders,
+      sizes: preferences.sizes,
+      brands: preferences.brands,
+    };
+    if (preferences.clothing_sizes !== undefined) {
+      updatePayload.clothing_sizes = preferences.clothing_sizes;
+    }
+    if (preferences.outerwear_sizes !== undefined) {
+      updatePayload.outerwear_sizes = preferences.outerwear_sizes;
+    }
+    if (preferences.pants_sizes !== undefined) {
+      updatePayload.pants_sizes = preferences.pants_sizes;
+    }
+    if (preferences.shoe_sizes !== undefined) {
+      updatePayload.shoe_sizes = preferences.shoe_sizes;
+    }
+
     const { data, error } = await client
       .from("push_subscriptions")
-      .update({
-        genders: preferences.genders,
-        sizes: preferences.sizes,
-        brands: preferences.brands,
-      })
+      .update(updatePayload)
       .eq("user_id", userId)
       .eq("is_active", true)
       .select("id");

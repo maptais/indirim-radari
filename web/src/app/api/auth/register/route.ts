@@ -142,6 +142,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         display_name: parsed.data.display_name || "",
         gender: "unisex",
         clothing_sizes: [],
+        outerwear_sizes: [],
+        pants_sizes: [],
         shoe_sizes: [],
         favorite_brands: [],
         onboarding_completed: false,

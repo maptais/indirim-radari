@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { VALID_BRAND_SET, type BrandSlug } from "../brands";
+import { normalizeSizeToken, type ProductSizeBucket } from "../sizes";
 import {
   PROFILE_GENDERS,
   type ProfileGender,
@@ -11,10 +12,6 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const PROFILE_GENDER_SET: ReadonlySet<string> = new Set(PROFILE_GENDERS);
-
-function normalizeSizeToken(raw: string): string {
-  return raw.trim().replace(/\s+/g, " ").toUpperCase();
-}
 
 export function isValidAccountUuid(value: string): boolean {
   return UUID_RE.test(value.trim());
@@ -113,7 +110,7 @@ const displayNameSchema = z
   .optional()
   .default("");
 
-const sizeArraySchema = (maxItems: number) =>
+const sizeArraySchema = (maxItems: number, bucket: ProductSizeBucket) =>
   z
     .array(
       z
@@ -121,7 +118,8 @@ const sizeArraySchema = (maxItems: number) =>
         .trim()
         .min(1, "Beden değeri boş olamaz.")
         .max(16, "Beden etiketi en fazla 16 karakter olabilir.")
-        .transform(normalizeSizeToken)
+        .transform((value) => normalizeSizeToken(value, bucket))
+        .refine((value) => value.length > 0, "Geçersiz beden etiketi.")
     )
     .max(maxItems)
     .transform((items) => Array.from(new Set(items)));
@@ -144,8 +142,10 @@ export const profileUpdateSchema = z
   .object({
     display_name: displayNameSchema,
     gender: z.enum(PROFILE_GENDERS),
-    clothing_sizes: sizeArraySchema(20).optional().default([]),
-    shoe_sizes: sizeArraySchema(25).optional().default([]),
+    clothing_sizes: sizeArraySchema(20, "tops").optional().default([]),
+    outerwear_sizes: sizeArraySchema(20, "outerwear").optional().default([]),
+    pants_sizes: sizeArraySchema(25, "pants").optional().default([]),
+    shoe_sizes: sizeArraySchema(25, "shoes").optional().default([]),
     favorite_brands: favoriteBrandsSchema.optional().default([]),
     onboarding_completed: z.boolean().optional(),
     sync_push_preferences: z.boolean().optional().default(true),
@@ -203,13 +203,17 @@ export function sanitizeUserProfileRow(
     ? (row.gender as ProfileGender)
     : "unisex";
 
-  const cleanSizes = (list: string[] | null | undefined, max: number) => {
+  const cleanSizes = (
+    list: string[] | null | undefined,
+    max: number,
+    bucket: ProductSizeBucket
+  ) => {
     if (!Array.isArray(list)) return [];
     const seen = new Set<string>();
     const out: string[] = [];
     for (const item of list) {
       if (typeof item !== "string") continue;
-      const normalized = normalizeSizeToken(item);
+      const normalized = normalizeSizeToken(item, bucket);
       if (normalized && normalized.length <= 16 && !seen.has(normalized)) {
         seen.add(normalized);
         out.push(normalized);
@@ -239,8 +243,10 @@ export function sanitizeUserProfileRow(
         ? row.display_name.trim().slice(0, 80)
         : "",
     gender,
-    clothingSizes: cleanSizes(row.clothing_sizes, 20),
-    shoeSizes: cleanSizes(row.shoe_sizes, 25),
+    clothingSizes: cleanSizes(row.clothing_sizes, 20, "tops"),
+    outerwearSizes: cleanSizes(row.outerwear_sizes, 20, "outerwear"),
+    pantsSizes: cleanSizes(row.pants_sizes, 25, "pants"),
+    shoeSizes: cleanSizes(row.shoe_sizes, 25, "shoes"),
     favoriteBrands,
     onboardingCompleted: row.onboarding_completed === true,
     updatedAt: typeof row.updated_at === "string" ? row.updated_at : "",

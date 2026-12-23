@@ -24,6 +24,7 @@ EXPECTED_MIGRATIONS = [
     "20261215000200_create_indexes.sql",
     "20261215000300_create_public_views_and_rls.sql",
     "20261222000100_create_user_accounts_and_saved_products.sql",
+    "20261224000100_add_category_specific_sizes.sql",
 ]
 
 ACCOUNT_TABLES = [
@@ -148,15 +149,17 @@ def main() -> int:
     m2 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[1]).read_text(encoding="utf-8")
     m3 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[2]).read_text(encoding="utf-8")
     m4 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[3]).read_text(encoding="utf-8")
+    m5 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[4]).read_text(encoding="utf-8")
     v2 = (VERIFY_DIR / "faz2_verification.sql").read_text(encoding="utf-8")
     v11 = (VERIFY_DIR / "faz11_migration_rehearsal.sql").read_text(encoding="utf-8")
 
-    # 1. Sözdizimi dengesi (tüm 6 SQL dosyası)
+    # 1. Sözdizimi dengesi (tüm 7 SQL dosyası)
     for name, content in [
         (EXPECTED_MIGRATIONS[0], m1),
         (EXPECTED_MIGRATIONS[1], m2),
         (EXPECTED_MIGRATIONS[2], m3),
         (EXPECTED_MIGRATIONS[3], m4),
+        (EXPECTED_MIGRATIONS[4], m5),
         ("faz2_verification.sql", v2),
         ("faz11_migration_rehearsal.sql", v11),
     ]:
@@ -198,6 +201,7 @@ def main() -> int:
         (EXPECTED_MIGRATIONS[1], m2),
         (EXPECTED_MIGRATIONS[2], m3),
         (EXPECTED_MIGRATIONS[3], m4),
+        (EXPECTED_MIGRATIONS[4], m5),
     ]:
         if re.search(r"\bDROP\s+TABLE\b|\bTRUNCATE\b", content, re.IGNORECASE):
             raise AssertionError(f"{name}: Yükseltme sırasında yıkıcı DROP TABLE/TRUNCATE tespit edildi.")
@@ -289,6 +293,14 @@ def main() -> int:
         raise AssertionError(
             f"chk_user_profiles_favorite_brands uyuşmuyor: fark={found_fav_brands ^ expected_brands}"
         )
+
+    # 7. Migrasyon 5: Kategori bazli eklemeli beden sutunlari (RLS bozulmaz)
+    assert "ADD COLUMN IF NOT EXISTS outerwear_sizes text[] NOT NULL DEFAULT '{}'::text[]" in m5
+    assert "ADD COLUMN IF NOT EXISTS pants_sizes text[] NOT NULL DEFAULT '{}'::text[]" in m5
+    assert "ADD COLUMN IF NOT EXISTS clothing_sizes text[] NOT NULL DEFAULT '{}'::text[]" in m5
+    assert "ADD COLUMN IF NOT EXISTS shoe_sizes text[] NOT NULL DEFAULT '{}'::text[]" in m5
+    if re.search(r"\bGRANT\b|\bDISABLE\s+ROW\s+LEVEL\s+SECURITY\b|\bDROP\s+POLICY\b", m5, re.IGNORECASE):
+        raise AssertionError("GÜVENLİK HATASI: M5 mevcut RLS/GRANT kurallarını değiştirmemelidir!")
 
     summary = {
         "status": "OK",

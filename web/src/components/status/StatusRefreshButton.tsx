@@ -25,8 +25,8 @@ export function StatusRefreshButton({
 
   const variantClasses =
     variant === "primary"
-      ? "border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-on-solid)] hover:bg-[var(--accent-strong)]"
-      : "border border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]";
+      ? "border border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)] hover:opacity-90"
+      : "border border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]";
 
   return (
     <button
@@ -34,13 +34,13 @@ export function StatusRefreshButton({
       onClick={handleRefresh}
       disabled={isPending}
       aria-busy={isPending}
-      className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${variantClasses}`}
+      className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[2px] px-4 text-[12px] font-semibold tracking-[0.06em] transition-colors duration-[120ms] ease-out disabled:cursor-wait disabled:opacity-60 ${variantClasses}`}
     >
       <svg
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2"
+        strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"

@@ -6,11 +6,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "@/components/account/AccountProvider";
 import { fetchSavedProductsList } from "@/lib/account/client";
 import {
-  getCombinedProfileSizes,
+  getProfileCategorizedSizes,
   mapProfileGenderToAdultGenders,
   type UserProfile,
 } from "@/lib/account/types";
 import { hasActiveFilters, normalizeSearchQuery } from "@/lib/catalog/sanitize";
+import {
+  hasAnyCategorizedSizes,
+  resolveTargetSizesForBucket,
+} from "@/lib/sizes";
 import {
   areFeedFiltersEqual,
   buildCatalogApiUrl,
@@ -26,6 +30,7 @@ import {
   type ProfileFilterOverrides,
 } from "@/lib/catalog/types";
 import { CatalogFiltersBar } from "./CatalogFiltersBar";
+import { useFeedSearch } from "./FeedSearchContext";
 import { ProductCard } from "./ProductCard";
 
 type FeedViewMode = "all" | "saved";
@@ -44,25 +49,73 @@ function buildProfileOverrides(
   }
 
   const genders = mapProfileGenderToAdultGenders(profile.gender);
+  const prefs = getProfileCategorizedSizes(profile);
   const category = filters.categoryType ?? "all";
-  const sizes =
-    category === "tops" || category === "bottoms"
-      ? profile.clothingSizes
-      : category === "shoes"
-        ? profile.shoeSizes
-        : getCombinedProfileSizes(profile);
+  const subCategory = filters.subCategory ?? "all";
 
+  const overrides: ProfileFilterOverrides = {};
   const hasGenderRestriction = genders.length > 0 && genders.length < 3;
-  const hasSizeRestriction = sizes.length > 0;
+  if (hasGenderRestriction) {
+    overrides.genders = genders;
+  }
+
+  let hasSizeRestriction = false;
+
+  if (category === "shoes") {
+    if (prefs.shoeSizes.length > 0) {
+      overrides.shoeSizes = prefs.shoeSizes;
+      hasSizeRestriction = true;
+    }
+  } else if (category === "bottoms") {
+    const pantsTarget = resolveTargetSizesForBucket(prefs, "pants");
+    if (pantsTarget.length > 0) {
+      overrides.pantsSizes = pantsTarget;
+      hasSizeRestriction = true;
+    }
+  } else if (category === "tops") {
+    if (subCategory === "coats" || subCategory === "jackets") {
+      const outerTarget = resolveTargetSizesForBucket(prefs, "outerwear");
+      if (outerTarget.length > 0) {
+        overrides.outerwearSizes = outerTarget;
+        hasSizeRestriction = true;
+      }
+    } else if (subCategory !== "all") {
+      if (prefs.clothingSizes.length > 0) {
+        overrides.clothingSizes = prefs.clothingSizes;
+        hasSizeRestriction = true;
+      }
+    } else {
+      const outerTarget = resolveTargetSizesForBucket(prefs, "outerwear");
+      if (prefs.clothingSizes.length > 0) {
+        overrides.clothingSizes = prefs.clothingSizes;
+        hasSizeRestriction = true;
+      }
+      if (outerTarget.length > 0) {
+        overrides.outerwearSizes = outerTarget;
+        hasSizeRestriction = true;
+      }
+    }
+  } else if (hasAnyCategorizedSizes(prefs)) {
+    if (prefs.clothingSizes.length > 0) {
+      overrides.clothingSizes = prefs.clothingSizes;
+    }
+    if (prefs.outerwearSizes.length > 0) {
+      overrides.outerwearSizes = prefs.outerwearSizes;
+    }
+    if (prefs.pantsSizes.length > 0) {
+      overrides.pantsSizes = prefs.pantsSizes;
+    }
+    if (prefs.shoeSizes.length > 0) {
+      overrides.shoeSizes = prefs.shoeSizes;
+    }
+    hasSizeRestriction = true;
+  }
 
   if (!hasGenderRestriction && !hasSizeRestriction) {
     return null;
   }
 
-  return {
-    genders: hasGenderRestriction ? genders : undefined,
-    sizes: hasSizeRestriction ? sizes : undefined,
-  };
+  return overrides;
 }
 
 export function CatalogFeedClient({
@@ -72,6 +125,8 @@ export function CatalogFeedClient({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { searchQuery: searchInput, setSearchQuery: setSearchInput } =
+    useFeedSearch();
   const {
     session,
     isLoading: isAccountLoading,
@@ -85,7 +140,6 @@ export function CatalogFeedClient({
   const [filters, setFilters] = useState<FeedFilters>({
     ...DEFAULT_FEED_FILTERS,
   });
-  const [searchInput, setSearchInput] = useState<string>("");
   const [useProfileFilter, setUseProfileFilter] = useState<boolean>(true);
   const [page, setPage] = useState<number>(initialResult.page);
   const [result, setResult] = useState<CatalogPageResult>(initialResult);
@@ -232,7 +286,9 @@ export function CatalogFeedClient({
         !areFeedFiltersEqual(stored.filters, DEFAULT_FEED_FILTERS)
       ) {
         setFilters(stored.filters);
-        setSearchInput(stored.filters.q);
+        if (stored.filters.q) {
+          setSearchInput(stored.filters.q);
+        }
         setPage(1);
         void fetchCatalog(stored.filters, 1, null);
       }
@@ -244,7 +300,7 @@ export function CatalogFeedClient({
         abortRef.current.abort();
       }
     };
-  }, [fetchCatalog]);
+  }, [fetchCatalog, setSearchInput]);
 
   // Giriş yapmış kullanıcı profili yüklendiğinde profil filtresini otomatik uygula
   useEffect(() => {
@@ -409,7 +465,13 @@ export function CatalogFeedClient({
       clean
     );
     void fetchCatalog(clean, 1, nextOverrides);
-  }, [session.authenticated, session.profile, useProfileFilter, fetchCatalog]);
+  }, [
+    session.authenticated,
+    session.profile,
+    useProfileFilter,
+    fetchCatalog,
+    setSearchInput,
+  ]);
 
   const handlePageChange = useCallback(
     (nextPage: number) => {
@@ -481,104 +543,13 @@ export function CatalogFeedClient({
     hasActiveFilters(filters) || Boolean(activeProfileOverrides);
 
   return (
-    <div className="space-y-5">
-      {/* Başlık, görünüm sekmeleri ve özet istatistik kartları */}
-      <section aria-labelledby="feed-heading" className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1
-              id="feed-heading"
-              className="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl"
-            >
-              İndirim Akışı
-            </h1>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
-              Tüm yetişkin kataloğu (Kadın, Erkek, Unisex) üzerinde doğrulanmış
-              gerçek indirim ve kritik stok takibi.
-            </p>
-          </div>
+    <div className="space-y-4">
+      <h1 className="sr-only">İndirim Radarı — Güncel Moda İndirimleri</h1>
 
-          {/* Sade Akış / Kaydedilenler sekmesi */}
-          <div
-            role="tablist"
-            aria-label="Görünüm seçimi"
-            className="inline-grid grid-cols-2 gap-1 self-start rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 sm:self-auto"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "all"}
-              onClick={() => handleSwitchView("all")}
-              className={[
-                "inline-flex min-h-[40px] items-center justify-center rounded-lg px-3.5 text-xs font-semibold transition-colors sm:text-sm",
-                viewMode === "all"
-                  ? "bg-[var(--accent)] text-[var(--accent-on-solid)]"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
-              ].join(" ")}
-            >
-              Tüm Akış
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "saved"}
-              onClick={() => handleSwitchView("saved")}
-              className={[
-                "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors sm:text-sm",
-                viewMode === "saved"
-                  ? "bg-[var(--accent)] text-[var(--accent-on-solid)]"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]",
-              ].join(" ")}
-            >
-              <span>Kaydedilenler</span>
-              {session.authenticated ? (
-                <span
-                  className={[
-                    "rounded-full px-1.5 py-0.5 text-[11px] leading-none",
-                    viewMode === "saved"
-                      ? "bg-[var(--accent-on-solid)]/15 text-[var(--accent-on-solid)]"
-                      : "bg-[var(--bg-subtle)] text-[var(--accent-text)]",
-                  ].join(" ")}
-                >
-                  {session.savedProductIds.length}
-                </span>
-              ) : null}
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 sm:p-4">
-            <p className="truncate text-[11px] font-medium text-[var(--text-muted)] sm:text-xs">
-              Aktif Ürün
-            </p>
-            <p className="mt-1 text-lg font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-              {formatNumber(result.overview.totalActive)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 sm:p-4">
-            <p className="truncate text-[11px] font-medium text-[var(--text-muted)] sm:text-xs">
-              Gerçek İndirim
-            </p>
-            <p className="mt-1 text-lg font-bold tracking-tight text-[var(--discount-text)] sm:text-2xl">
-              {formatNumber(result.overview.verifiedDiscountCount)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 sm:p-4">
-            <p className="truncate text-[11px] font-medium text-[var(--text-muted)] sm:text-xs">
-              Kritik Stok
-            </p>
-            <p className="mt-1 text-lg font-bold tracking-tight text-[var(--critical-text)] sm:text-2xl">
-              {formatNumber(result.overview.criticalStockCount)}
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {isOffline && (
+      {isOffline ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--critical-border)]/55 bg-[var(--critical-bg)] px-4 py-3 text-xs font-medium text-[var(--critical-text)]"
+          className="flex flex-wrap items-center justify-between gap-3 border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-3 text-[13px] text-[var(--text-primary)]"
         >
           <span>
             Çevrimdışı moddasınız. İnternet bağlantınız geri geldiğinde güncel
@@ -587,123 +558,146 @@ export function CatalogFeedClient({
           <button
             type="button"
             onClick={handleRetry}
-            className="min-h-[36px] rounded-lg border border-[var(--critical-border)]/50 px-3 py-1 font-semibold text-[var(--critical-text)] hover:bg-[var(--bg-subtle)]/30"
+            className="rounded-[2px] border border-[var(--border-strong)] px-3 py-1 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
           >
             Tekrar Dene
           </button>
         </div>
-      )}
+      ) : null}
 
-      {storageNotice && (
+      {storageNotice ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 text-xs text-[var(--text-secondary)]"
+          className="flex flex-wrap items-center justify-between gap-3 border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-[13px] text-[var(--text-secondary)]"
         >
           <span>{storageNotice}</span>
           <button
             type="button"
             onClick={() => setStorageNotice(null)}
-            className="min-h-[36px] rounded-lg px-2.5 py-1 font-semibold text-[var(--accent-text)] hover:bg-[var(--bg-subtle)]"
+            className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] underline underline-offset-4"
           >
             Kapat
           </button>
         </div>
-      )}
+      ) : null}
 
-      {bookmarkNotice && (
+      {bookmarkNotice ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--status-failed-border)]/60 bg-[var(--status-failed-bg)] px-4 py-3 text-xs text-[var(--status-failed-text)]"
+          className="flex flex-wrap items-center justify-between gap-3 border border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] px-4 py-3 text-[13px] text-[var(--status-failed-text)]"
         >
           <span>{bookmarkNotice}</span>
           <button
             type="button"
             onClick={() => setBookmarkNotice(null)}
-            className="min-h-[36px] rounded-lg px-2.5 py-1 font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]/30"
+            className="text-[12px] font-semibold uppercase tracking-[0.06em] underline underline-offset-4"
           >
             Kapat
           </button>
         </div>
-      )}
+      ) : null}
 
       {viewMode === "saved" ? (
         /* KAYDEDİLEN ÜRÜNLER GÖRÜNÜMÜ */
-        <section aria-label="Kaydedilen ürünler" className="space-y-4">
+        <section aria-label="Kaydedilen ürünler" className="space-y-8">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+            <div className="space-y-1">
+              <span className="font-mono text-[12px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                /kaydedilenler
+              </span>
+              <h2 className="font-editorial text-[26px] font-semibold leading-8 tracking-[-0.02em] text-[var(--text-primary)] md:text-[32px]">
+                Kaydedilenler
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleSwitchView("all")}
+              className="inline-flex h-9 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors duration-[120ms] hover:border-[var(--border-strong)]"
+            >
+              Tüm Akışa Dön
+            </button>
+          </div>
+
           {!session.authenticated ? (
-            <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-12 text-center">
-              <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            <div className="flex flex-col items-center justify-center gap-5 border border-[var(--border-subtle)] bg-[var(--bg-base)] px-6 py-16 text-center">
+              <div className="space-y-2">
+                <h3 className="font-editorial text-[18px] font-semibold text-[var(--text-primary)]">
                   Kaydedilen Ürünler İçin Giriş Yapın
-                </h2>
-                <p className="max-w-md text-sm text-[var(--text-secondary)]">
+                </h3>
+                <p className="max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
                   Beğendiğiniz ürünleri yer işareti ile kaydedip telefon ve
                   bilgisayarınızda senkronize takip etmek için hesabınıza giriş
                   yapın.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <div className="flex flex-wrap items-center justify-center gap-3">
                 <Link
                   href="/login?next=/?view=saved"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-opacity hover:opacity-90"
+                  className="inline-flex h-11 items-center justify-center rounded-[2px] bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90"
                 >
                   Giriş Yap
                 </Link>
                 <Link
                   href="/register"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  className="inline-flex h-11 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
                 >
                   Hesap Oluştur
                 </Link>
               </div>
             </div>
           ) : isLoadingSaved ? (
-            <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-12">
               {Array.from({ length: 4 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="h-96 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
-                />
+                <div key={idx} className="space-y-2.5">
+                  <div className="aspect-[3/4] w-full animate-pulse bg-[var(--bg-subtle)]" />
+                  <div className="h-3 w-16 animate-pulse bg-[var(--bg-subtle)]" />
+                  <div className="h-4 w-4/5 animate-pulse bg-[var(--bg-subtle)]" />
+                  <div className="h-4 w-20 animate-pulse bg-[var(--bg-subtle)]" />
+                </div>
               ))}
             </div>
           ) : savedError ? (
             <div
               role="alert"
-              className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--status-failed-border)]/50 bg-[var(--status-failed-bg)]/40 px-5 py-10 text-center"
+              className="flex flex-col items-center justify-center gap-4 border border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] px-6 py-12 text-center"
             >
-              <p className="text-sm text-[var(--text-primary)]">{savedError}</p>
+              <p className="text-[14px] text-[var(--status-failed-text)]">
+                {savedError}
+              </p>
               <button
                 type="button"
                 onClick={() => void loadSavedProducts()}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)]"
+                className="inline-flex h-10 items-center justify-center rounded-[2px] bg-[var(--accent)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)]"
               >
                 Tekrar Dene
               </button>
             </div>
           ) : savedItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-12 text-center">
-              <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            <div className="flex flex-col items-center justify-center gap-5 border border-[var(--border-subtle)] bg-[var(--bg-base)] px-6 py-16 text-center">
+              <div className="space-y-2">
+                <h3 className="font-editorial text-[18px] font-semibold text-[var(--text-primary)]">
                   Henüz kaydettiğiniz ürün yok
-                </h2>
-                <p className="max-w-md text-sm text-[var(--text-secondary)]">
-                  İndirim Akışındaki ürün kartlarının sağ altındaki yer işareti
-                  simgesine dokunarak ürünleri buraya ekleyebilirsiniz.
+                </h3>
+                <p className="max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
+                  İndirim Akışındaki ürün görsellerinin sağ üstündeki yer
+                  işareti simgesine dokunarak ürünleri buraya ekleyebilirsiniz.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => handleSwitchView("all")}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)]"
+                className="inline-flex h-11 items-center justify-center rounded-[2px] bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)]"
               >
                 İndirim Akışına Göz At
               </button>
             </div>
           ) : (
             <>
-              <p className="text-xs text-[var(--text-secondary)] sm:text-sm">
-                {formatNumber(savedItems.length)} kaydedilen aktif ürün
+              <p className="text-[12px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)] tabular-nums">
+                {formatNumber(savedItems.length)} kaydedilen ürün
               </p>
-              <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-12">
                 {savedItems.map((product) => (
                   <ProductCard
                     key={product.id}
@@ -720,7 +714,6 @@ export function CatalogFeedClient({
       ) : (
         /* TÜM AKIŞ GÖRÜNÜMÜ */
         <>
-          {/* Sadeleştirilmiş filtre çubuğu */}
           <CatalogFiltersBar
             filters={filters}
             searchInput={searchInput}
@@ -733,83 +726,92 @@ export function CatalogFeedClient({
             onToggleProfileFilter={handleToggleProfileFilter}
           />
 
-          {/* Sonuç özeti ve yükleme göstergesi */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)] sm:text-sm">
+          {/* İnce Sonuç Meta Satırı */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-[12px] text-[var(--text-muted)] tabular-nums">
             <p aria-live="polite">
               {isLoading
                 ? "Katalog güncelleniyor..."
                 : result.ok
-                  ? `${formatNumber(result.totalMatched)} ürün listeleniyor${
-                      result.totalPages > 0
+                  ? `${formatNumber(result.totalMatched)} ürün${
+                      result.totalPages > 1
                         ? ` · Sayfa ${result.page} / ${result.totalPages}`
                         : ""
                     }`
                   : "Katalog durumu doğrulanamadı"}
             </p>
-            {isLoading && (
-              <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--accent-text)]">
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]"
-                />
-                Yükleniyor
-              </span>
-            )}
+            <div className="flex items-center gap-3">
+              {result.ok ? (
+                <span className="hidden sm:inline">
+                  {formatNumber(result.overview.verifiedDiscountCount)} gerçek
+                  indirim · {formatNumber(result.overview.criticalStockCount)}{" "}
+                  son adet
+                </span>
+              ) : null}
+              {isLoading ? (
+                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--text-primary)]"
+                  />
+                  Yükleniyor
+                </span>
+              ) : null}
+            </div>
           </div>
 
           {/* Durum yönetimi: Hata / Boş Katalog / Filtre Eşleşmeme / Ürün Izgarası */}
           {!result.ok ? (
             <section
               role="alert"
-              className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--status-failed-border)]/50 bg-[var(--status-failed-bg)]/40 px-5 py-10 text-center"
+              className="flex flex-col items-center justify-center gap-5 border border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] px-6 py-14 text-center"
             >
               <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                <h2 className="font-editorial text-[18px] font-semibold text-[var(--text-primary)]">
                   {result.errorCode === "config_missing"
                     ? "Katalog bağlantısı hazır değil"
                     : "Katalog verileri yüklenemedi"}
                 </h2>
-                <p className="max-w-md text-sm text-[var(--text-secondary)]">
+                <p className="max-w-md text-[13px] leading-relaxed text-[var(--text-secondary)]">
                   {result.errorMessage ??
                     "Beklenmeyen bir bağlantı sorunu oluştu. Lütfen tekrar deneyin."}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <div className="flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={handleRetry}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-opacity hover:opacity-90"
+                  className="inline-flex h-10 items-center justify-center rounded-[2px] bg-[var(--accent)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90"
                 >
                   Tekrar Dene
                 </button>
                 <Link
                   href="/status"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-base)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                 >
-                  Sistem Durumuna Bak
+                  Sistem Durumu
                 </Link>
               </div>
             </section>
           ) : result.items.length === 0 ? (
-            <section className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-12 text-center">
+            <section className="flex flex-col items-center justify-center gap-5 py-16 text-center">
               <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                <h2 className="font-editorial text-[18px] font-semibold text-[var(--text-primary)]">
                   {filtersAreActive
-                    ? "Seçtiğiniz filtrelere uygun ürün bulunamadı"
+                    ? "Seçili filtrelere uygun indirimli ürün bulunamadı."
                     : "Katalogda henüz aktif ürün bulunmuyor"}
                 </h2>
-                <p className="max-w-md text-sm text-[var(--text-secondary)]">
+                <p className="max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
                   {filtersAreActive
-                    ? "Farklı bir marka, kategori veya arama terimi deneyebilir ya da filtreleri sıfırlayarak tüm yetişkin kataloğunu görebilirsiniz."
+                    ? "Farklı bir marka, kategori veya arama terimi deneyebilir ya da filtreleri sıfırlayarak tüm kataloğu görebilirsiniz."
                     : "Tarayıcı çalıştırıldığında 20 markadan doğrulanan ürünler otomatik olarak burada listelenecektir."}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <div className="flex flex-wrap items-center justify-center gap-3">
                 {hasActiveFilters(filters) ? (
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-opacity hover:opacity-90"
+                    className="inline-flex h-10 items-center justify-center rounded-none border border-[var(--border-subtle)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors duration-[120ms] hover:border-[var(--border-strong)]"
                   >
                     Filtreleri Temizle
                   </button>
@@ -817,7 +819,7 @@ export function CatalogFeedClient({
                   <button
                     type="button"
                     onClick={handleToggleProfileFilter}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-opacity hover:opacity-90"
+                    className="inline-flex h-10 items-center justify-center rounded-none bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)]"
                   >
                     Tüm Kataloğu Göster
                   </button>
@@ -825,26 +827,26 @@ export function CatalogFeedClient({
                   <button
                     type="button"
                     onClick={handleRetry}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-opacity hover:opacity-90"
+                    className="inline-flex h-10 items-center justify-center rounded-none bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)]"
                   >
                     Tekrar Dene
                   </button>
                 )}
                 <Link
                   href="/status"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  className="inline-flex h-10 items-center justify-center rounded-none border border-[var(--border-subtle)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 >
-                  Tarama Durumunu Gör
+                  Sistem Durumu
                 </Link>
               </div>
             </section>
           ) : (
             <>
               <section
-                aria-label="Ürün listesi"
+                aria-label="İndirimdeki Ürünler"
                 className={[
-                  "grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
-                  isLoading ? "opacity-60 transition-opacity" : "",
+                  "grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-12",
+                  isLoading ? "opacity-55 transition-opacity" : "",
                 ].join(" ")}
               >
                 {result.items.map((product) => (
@@ -858,35 +860,35 @@ export function CatalogFeedClient({
                 ))}
               </section>
 
-              {/* Sayfalama */}
-              {result.totalPages > 1 && (
+              {/* Minimalist Sayfalama Çubuğu */}
+              {result.totalPages > 1 ? (
                 <nav
                   aria-label="Sayfalama"
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 sm:px-4"
+                  className="mt-10 flex items-center justify-between gap-4 border-t border-[var(--border-subtle)] pt-6"
                 >
                   <button
                     type="button"
                     disabled={page <= 1 || isLoading}
                     onClick={() => handlePageChange(page - 1)}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex h-10 min-w-[96px] items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors duration-[120ms] hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Önceki
                   </button>
 
-                  <span className="text-xs font-medium text-[var(--text-secondary)] sm:text-sm">
-                    Sayfa {page} / {result.totalPages}
+                  <span className="font-mono text-[12px] text-[var(--text-muted)] tabular-nums">
+                    {page} / {result.totalPages}
                   </span>
 
                   <button
                     type="button"
                     disabled={page >= result.totalPages || isLoading}
                     onClick={() => handlePageChange(page + 1)}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex h-10 min-w-[96px] items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors duration-[120ms] hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Sonraki
                   </button>
                 </nav>
-              )}
+              ) : null}
             </>
           )}
         </>

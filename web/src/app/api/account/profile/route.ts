@@ -1,5 +1,6 @@
 import { connection, NextResponse } from "next/server";
 import {
+  getCombinedProfileSizes,
   mapProfileGenderToAdultGenders,
   USER_PROFILE_COLUMNS,
   type RawUserProfileRow,
@@ -141,6 +142,8 @@ export async function PUT(request: Request): Promise<NextResponse> {
     display_name: input.display_name,
     gender: input.gender,
     clothing_sizes: input.clothing_sizes,
+    outerwear_sizes: input.outerwear_sizes,
+    pants_sizes: input.pants_sizes,
     shoe_sizes: input.shoe_sizes,
     favorite_brands: input.favorite_brands,
   };
@@ -165,12 +168,14 @@ export async function PUT(request: Request): Promise<NextResponse> {
   let pushSynced = false;
 
   if (profile && input.sync_push_preferences !== false) {
-    const mergedSizes = Array.from(
-      new Set([...profile.clothingSizes, ...profile.shoeSizes])
-    ).slice(0, 50);
+    const mergedSizes = getCombinedProfileSizes(profile);
     pushSynced = await syncLinkedPushSubscriptionsForUser(authData.user.id, {
       genders: mapProfileGenderToAdultGenders(profile.gender),
       sizes: mergedSizes,
+      clothing_sizes: profile.clothingSizes,
+      outerwear_sizes: profile.outerwearSizes,
+      pants_sizes: profile.pantsSizes,
+      shoe_sizes: profile.shoeSizes,
       brands: profile.favoriteBrands,
     });
   }

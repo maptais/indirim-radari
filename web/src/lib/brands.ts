@@ -141,6 +141,28 @@ export const GENDER_LABELS: Readonly<Record<CatalogGenderFilter, string>> = {
   unisex: "Unisex",
 };
 
+import {
+  OUTERWEAR_EU_SIZES,
+  OUTERWEAR_LETTER_SIZES,
+  OUTERWEAR_SIZE_OPTIONS,
+  PANTS_LETTER_SIZES,
+  PANTS_SIZE_OPTIONS,
+  PANTS_WAIST_EU_SIZES,
+  SHOE_SIZE_OPTIONS,
+  TOP_CLOTHING_SIZES,
+} from "./sizes";
+
+export {
+  OUTERWEAR_EU_SIZES,
+  OUTERWEAR_LETTER_SIZES,
+  OUTERWEAR_SIZE_OPTIONS,
+  PANTS_LETTER_SIZES,
+  PANTS_SIZE_OPTIONS,
+  PANTS_WAIST_EU_SIZES,
+  SHOE_SIZE_OPTIONS,
+  TOP_CLOTHING_SIZES,
+};
+
 export const COMMON_CLOTHING_SIZES = [
   "XXS",
   "XS",
@@ -152,16 +174,4 @@ export const COMMON_CLOTHING_SIZES = [
   "3XL",
 ] as const;
 
-export const COMMON_SHOE_SIZES = [
-  "36",
-  "37",
-  "38",
-  "39",
-  "40",
-  "41",
-  "42",
-  "43",
-  "44",
-  "45",
-  "46",
-] as const;
+export const COMMON_SHOE_SIZES = SHOE_SIZE_OPTIONS;

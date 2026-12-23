@@ -720,6 +720,129 @@ class TestNotifierSupabaseSafetyInvariants(unittest.TestCase):
         code_text = "\n".join(code_lines)
         self.assertIsNone(re.search(r"\.select\(\s*['\"]\*['\"]\s*\)", code_text))
 
+    def test_category_aware_sizes_half_shoes_outerwear_and_pants_waist(self) -> None:
+        sub = PushSubscription(
+            id="sub-categorized",
+            endpoint="https://fcm.googleapis.com/fcm/send/categorized-token",
+            p256dh="p256dh_cat",
+            auth="auth_cat",
+            genders=("men",),
+            sizes=("M", "50", "34", "42", "42.5"),
+            clothing_sizes=("M",),
+            outerwear_sizes=("50",),
+            pants_sizes=("34", "42"),
+            shoe_sizes=("42,5",),
+            brands=(),
+            min_discount=15,
+        )
+
+        # 1. Buçuklu ayakkabı: 42,5 ve 42 1/2 -> 42.5 ile eşleşmeli
+        shoe_comma = ProductSnapshot(
+            id="p-shoe-comma",
+            brand="sneaksup",
+            title="Nike Dunk Sneaker",
+            gender="men",
+            category_type="shoes",
+            product_url="https://www.sneaksup.com/dunk",
+            current_price=Decimal("3000.00"),
+            in_stock_sizes=("42,5",),
+        )
+        shoe_frac = ProductSnapshot(
+            id="p-shoe-frac",
+            brand="barcin",
+            title="Adidas Samba Sneaker",
+            gender="men",
+            category_type="shoes",
+            product_url="https://www.barcin.com/samba",
+            current_price=Decimal("2800.00"),
+            in_stock_sizes=("42 1/2",),
+        )
+        # 2. 42 ayakkabı, 42 pantolon ile KARIŞMAMALI (shoe_sizes yalnızca 42.5)
+        shoe_42 = ProductSnapshot(
+            id="p-shoe-42",
+            brand="barcin",
+            title="New Balance Koşu Ayakkabısı",
+            gender="men",
+            category_type="shoes",
+            product_url="https://www.barcin.com/nb42",
+            current_price=Decimal("2900.00"),
+            in_stock_sizes=("42",),
+        )
+        # 3. Kaban EU 50 -> outerwear_sizes=("50",) ile eşleşmeli, Kaban M eşleşmemeli
+        coat_50 = ProductSnapshot(
+            id="p-coat-50",
+            brand="massimodutti",
+            title="Yün Kaşe Kaban",
+            gender="men",
+            category_type="clothing",
+            product_url="https://www.massimodutti.com/tr/kaban-50",
+            current_price=Decimal("5000.00"),
+            in_stock_sizes=("EU 50",),
+        )
+        coat_m = ProductSnapshot(
+            id="p-coat-m",
+            brand="massimodutti",
+            title="Yün Kaşe Kaban M",
+            gender="men",
+            category_type="clothing",
+            product_url="https://www.massimodutti.com/tr/kaban-m",
+            current_price=Decimal("5000.00"),
+            in_stock_sizes=("M",),
+        )
+        # 4. Pantolon 34/32 -> bel 34 ile eşleşmeli; 32/34 eşleşmemeli
+        jean_34_32 = ProductSnapshot(
+            id="p-jean-34-32",
+            brand="mavi",
+            title="Slim Fit Jean Pantolon",
+            gender="men",
+            category_type="clothing",
+            product_url="https://www.mavi.com/jean-34-32",
+            current_price=Decimal("1200.00"),
+            in_stock_sizes=("34/32",),
+        )
+        jean_32_34 = ProductSnapshot(
+            id="p-jean-32-34",
+            brand="mavi",
+            title="Slim Fit Jean Pantolon 32/34",
+            gender="men",
+            category_type="clothing",
+            product_url="https://www.mavi.com/jean-32-34",
+            current_price=Decimal("1200.00"),
+            in_stock_sizes=("32/34",),
+        )
+        pants_42 = ProductSnapshot(
+            id="p-pants-42",
+            brand="zara",
+            title="Kumaş Pantolon",
+            gender="men",
+            category_type="clothing",
+            product_url="https://www.zara.com/tr/pantolon-42",
+            current_price=Decimal("1400.00"),
+            in_stock_sizes=("42",),
+        )
+
+        def make_ev(prod: ProductSnapshot) -> VerifiedProductEvent:
+            return VerifiedProductEvent(
+                id=f"ev-{prod.id}",
+                product_id=prod.id,
+                event_type="price_drop",
+                brand=prod.brand,
+                gender=prod.gender,
+                old_price=prod.current_price + Decimal("500.00"),
+                new_price=prod.current_price,
+                discount_rate=Decimal("20.00"),
+                dedupe_key=f"dedupe:{prod.id}",
+            )
+
+        self.assertEqual(match_event_to_subscription(make_ev(shoe_comma), shoe_comma, sub), (True, ("42.5",)))
+        self.assertEqual(match_event_to_subscription(make_ev(shoe_frac), shoe_frac, sub), (True, ("42.5",)))
+        self.assertEqual(match_event_to_subscription(make_ev(shoe_42), shoe_42, sub), (False, ()))
+        self.assertEqual(match_event_to_subscription(make_ev(coat_50), coat_50, sub), (True, ("50",)))
+        self.assertEqual(match_event_to_subscription(make_ev(coat_m), coat_m, sub), (False, ()))
+        self.assertEqual(match_event_to_subscription(make_ev(jean_34_32), jean_34_32, sub), (True, ("34/32",)))
+        self.assertEqual(match_event_to_subscription(make_ev(jean_32_34), jean_32_34, sub), (False, ()))
+        self.assertEqual(match_event_to_subscription(make_ev(pants_42), pants_42, sub), (True, ("42",)))
+
 
 if __name__ == "__main__":
     unittest.main()

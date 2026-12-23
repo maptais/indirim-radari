@@ -1,4 +1,9 @@
 import type { AdultGender, BrandSlug } from "../brands";
+import {
+  mergeCategorizedSizes,
+  TOP_CLOTHING_SIZES,
+  type CategorizedSizePreferences,
+} from "../sizes";
 
 export const PROFILE_GENDERS = ["men", "women", "unisex"] as const;
 export type ProfileGender = (typeof PROFILE_GENDERS)[number];
@@ -17,19 +22,12 @@ export const PROFILE_GENDER_DESCRIPTIONS: Readonly<
   unisex: "Kadın, Erkek ve Unisex tüm yetişkin ürünleri gösterir.",
 };
 
-/** Onboarding giyim bedenleri (XS–XXL) */
-export const ONBOARDING_CLOTHING_SIZES = [
-  "XS",
-  "S",
-  "M",
-  "L",
-  "XL",
-  "XXL",
-] as const;
+/** Onboarding üst giyim bedenleri (XS–XXL) */
+export const ONBOARDING_CLOTHING_SIZES = TOP_CLOTHING_SIZES;
 
 /** `02-performans-ve-hiz.mdc` gereği asla `select('*')` kullanılmaz. */
 export const USER_PROFILE_COLUMNS =
-  "user_id,display_name,gender,clothing_sizes,shoe_sizes,favorite_brands,onboarding_completed,updated_at";
+  "user_id,display_name,gender,clothing_sizes,outerwear_sizes,pants_sizes,shoe_sizes,favorite_brands,onboarding_completed,updated_at";
 
 export const SAVED_PRODUCT_COLUMNS = "user_id,product_id,created_at";
 
@@ -38,6 +36,8 @@ export interface RawUserProfileRow {
   display_name: string | null;
   gender: string;
   clothing_sizes: string[] | null;
+  outerwear_sizes?: string[] | null;
+  pants_sizes?: string[] | null;
   shoe_sizes: string[] | null;
   favorite_brands: string[] | null;
   onboarding_completed: boolean;
@@ -49,6 +49,8 @@ export interface UserProfile {
   displayName: string;
   gender: ProfileGender;
   clothingSizes: string[];
+  outerwearSizes: string[];
+  pantsSizes: string[];
   shoeSizes: string[];
   favoriteBrands: BrandSlug[];
   onboardingCompleted: boolean;
@@ -82,6 +84,8 @@ export interface ProfileUpdatePayload {
   display_name?: string;
   gender: ProfileGender;
   clothing_sizes: string[];
+  outerwear_sizes?: string[];
+  pants_sizes?: string[];
   shoe_sizes: string[];
   favorite_brands: BrandSlug[];
   onboarding_completed?: boolean;
@@ -114,17 +118,19 @@ export function mapProfileGenderToPushChoice(
   return "all";
 }
 
+export function getProfileCategorizedSizes(
+  profile: UserProfile
+): CategorizedSizePreferences {
+  return {
+    clothingSizes: profile.clothingSizes,
+    outerwearSizes: profile.outerwearSizes,
+    pantsSizes: profile.pantsSizes,
+    shoeSizes: profile.shoeSizes,
+  };
+}
+
 export function getCombinedProfileSizes(profile: UserProfile): string[] {
-  const seen = new Set<string>();
-  const merged: string[] = [];
-  for (const s of [...profile.clothingSizes, ...profile.shoeSizes]) {
-    const clean = s.trim().toUpperCase();
-    if (clean && !seen.has(clean)) {
-      seen.add(clean);
-      merged.push(clean);
-    }
-  }
-  return merged;
+  return mergeCategorizedSizes(getProfileCategorizedSizes(profile), 50);
 }
 
 export function formatProfileSummaryLabel(profile: UserProfile): string {

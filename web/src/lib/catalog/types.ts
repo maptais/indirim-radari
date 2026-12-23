@@ -126,12 +126,20 @@ export const DEFAULT_FEED_FILTERS: Readonly<FeedFilters> = Object.freeze({
 export interface ProfileFilterOverrides {
   genders?: AdultGender[];
   sizes?: string[];
+  clothingSizes?: string[];
+  outerwearSizes?: string[];
+  pantsSizes?: string[];
+  shoeSizes?: string[];
   brands?: BrandSlug[];
 }
 
 export interface CatalogQuery extends FeedFilters {
   genders?: AdultGender[];
   sizes?: string[];
+  clothingSizes?: string[];
+  outerwearSizes?: string[];
+  pantsSizes?: string[];
+  shoeSizes?: string[];
   brands?: BrandSlug[];
   page: number;
   pageSize: number;

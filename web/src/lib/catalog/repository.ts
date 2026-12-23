@@ -1,6 +1,15 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
+  doesProductMatchBucketSizes,
+  expandSizeCandidatesForDbOverlap,
+  hasAnyCategorizedSizes,
+  resolveTargetSizesForBucket,
+  type CategorizedSizePreferences,
+  type ProductSizeBucket,
+} from "../sizes";
+import {
   buildPostgrestCategoryOrFilter,
+  classifyProductSizeBucket,
   getCategoryFilterRule,
   matchesCategoryRuleInMemory,
 } from "./categories";
@@ -30,6 +39,68 @@ export interface CatalogRepository {
   fetchOverview(): Promise<CatalogOverview>;
 }
 
+function getCategorizedPrefsFromQuery(
+  query: CatalogQuery
+): CategorizedSizePreferences {
+  return {
+    clothingSizes: query.clothingSizes ?? [],
+    outerwearSizes: query.outerwearSizes ?? [],
+    pantsSizes: query.pantsSizes ?? [],
+    shoeSizes: query.shoeSizes ?? [],
+  };
+}
+
+function getExplicitSingleBucket(
+  query: CatalogQuery
+): ProductSizeBucket | null {
+  if (query.categoryType === "shoes") return "shoes";
+  if (query.categoryType === "bottoms") return "pants";
+  if (query.categoryType === "tops") {
+    if (query.subCategory === "coats" || query.subCategory === "jackets") {
+      return "outerwear";
+    }
+    if (query.subCategory && query.subCategory !== "all") {
+      return "tops";
+    }
+  }
+  return null;
+}
+
+export function matchesCatalogSizeFilters(
+  row: Pick<RawProductRow, "title" | "category_type" | "in_stock_sizes">,
+  query: CatalogQuery
+): boolean {
+  const hasSingleSize = query.size !== "";
+  const categorizedPrefs = getCategorizedPrefsFromQuery(query);
+  const hasCategorized = !hasSingleSize && hasAnyCategorizedSizes(categorizedPrefs);
+  const hasLegacySizes =
+    !hasSingleSize && !hasCategorized && Boolean(query.sizes && query.sizes.length > 0);
+
+  if (!hasSingleSize && !hasCategorized && !hasLegacySizes) {
+    return true;
+  }
+
+  const bucket = classifyProductSizeBucket(row);
+
+  if (hasSingleSize) {
+    return doesProductMatchBucketSizes(row.in_stock_sizes, [query.size], bucket);
+  }
+
+  if (hasCategorized) {
+    const targetSizes = resolveTargetSizesForBucket(categorizedPrefs, bucket);
+    if (targetSizes.length === 0) {
+      return false;
+    }
+    return doesProductMatchBucketSizes(row.in_stock_sizes, targetSizes, bucket);
+  }
+
+  return doesProductMatchBucketSizes(
+    row.in_stock_sizes,
+    query.sizes ?? [],
+    bucket
+  );
+}
+
 /**
  * Supabase `anon` salt-okunur katalog deposu.
  * - Yalnızca halka açık `anon` anahtarı kullanılır (RLS: `is_active = true`).
@@ -49,7 +120,7 @@ export class SupabaseCatalogRepository implements CatalogRepository {
     });
   }
 
-  async fetchPage(query: CatalogQuery): Promise<CatalogPageSlice> {
+  private buildBaseQuery(query: CatalogQuery) {
     let builder = this.client
       .from("products")
       .select(PRODUCT_CARD_COLUMNS, { count: "exact" })
@@ -86,12 +157,6 @@ export class SupabaseCatalogRepository implements CatalogRepository {
       for (const excludeKw of categoryRule.excludeKeywords) {
         builder = builder.not("title", "ilike", `%${excludeKw}%`);
       }
-    }
-
-    if (query.size !== "") {
-      builder = builder.overlaps("in_stock_sizes", [query.size]);
-    } else if (query.sizes && query.sizes.length > 0) {
-      builder = builder.overlaps("in_stock_sizes", query.sizes);
     }
 
     if (query.onlyDiscounted) {
@@ -143,18 +208,136 @@ export class SupabaseCatalogRepository implements CatalogRepository {
         break;
     }
 
-    // Sayfalama filtreden ve kararlı sıralamadan SONRA uygulanır
-    const from = (query.page - 1) * query.pageSize;
-    const to = from + query.pageSize - 1;
-    const { data, count, error } = await builder.range(from, to);
+    return builder;
+  }
 
-    if (error) {
-      throw new Error(`CATALOG_QUERY_FAILED:${error.code ?? "UNKNOWN"}`);
+  async fetchPage(query: CatalogQuery): Promise<CatalogPageSlice> {
+    const explicitBucket = getExplicitSingleBucket(query);
+    const categorizedPrefs = getCategorizedPrefsFromQuery(query);
+    const useCategorized =
+      query.size === "" && hasAnyCategorizedSizes(categorizedPrefs);
+
+    // Tek kova aktifken veya tek beden / eski düz liste filtresi varken doğrudan tek SQL sorgusu
+    if (!useCategorized || explicitBucket !== null) {
+      let builder = this.buildBaseQuery(query);
+
+      if (query.size !== "") {
+        const candidates = expandSizeCandidatesForDbOverlap(
+          [query.size],
+          explicitBucket ?? undefined
+        );
+        builder = builder.overlaps("in_stock_sizes", candidates);
+      } else if (useCategorized && explicitBucket !== null) {
+        const targetSizes = resolveTargetSizesForBucket(
+          categorizedPrefs,
+          explicitBucket
+        );
+        if (targetSizes.length === 0) {
+          return { rows: [], totalMatched: 0 };
+        }
+        const candidates = expandSizeCandidatesForDbOverlap(
+          targetSizes,
+          explicitBucket
+        );
+        builder = builder.overlaps("in_stock_sizes", candidates);
+      } else if (query.sizes && query.sizes.length > 0) {
+        const candidates = expandSizeCandidatesForDbOverlap(
+          query.sizes,
+          explicitBucket ?? undefined
+        );
+        builder = builder.overlaps("in_stock_sizes", candidates);
+      }
+
+      const from = (query.page - 1) * query.pageSize;
+      const to = from + query.pageSize - 1;
+      const { data, count, error } = await builder.range(from, to);
+
+      if (error) {
+        throw new Error(`CATALOG_QUERY_FAILED:${error.code ?? "UNKNOWN"}`);
+      }
+
+      return {
+        rows: (data ?? []) as unknown as RawProductRow[],
+        totalMatched: count ?? 0,
+      };
+    }
+
+    // Kategoriye duyarlı çoklu beden sorgusu (Tümü veya Üst Giyim -> Hepsi):
+    // 1) Veritabanında category_type + GIN overlaps ile geniş çaplı daraltma yap
+    //    (ör. yalnızca pantolon bedeni varsa saf ayakkabı satırları hiç çekilmez).
+    // 2) Kalan giyim/dış giyim/pantolon/mixed ayrımını kesin kova kurallarıyla uygula.
+    const topsTarget = resolveTargetSizesForBucket(categorizedPrefs, "tops");
+    const outerTarget = resolveTargetSizesForBucket(
+      categorizedPrefs,
+      "outerwear"
+    );
+    const pantsTarget = resolveTargetSizesForBucket(categorizedPrefs, "pants");
+    const shoeTarget = resolveTargetSizesForBucket(categorizedPrefs, "shoes");
+
+    const clothingCandidates = Array.from(
+      new Set([
+        ...expandSizeCandidatesForDbOverlap(topsTarget, "tops"),
+        ...expandSizeCandidatesForDbOverlap(outerTarget, "outerwear"),
+        ...expandSizeCandidatesForDbOverlap(pantsTarget, "pants"),
+      ])
+    );
+    const shoeCandidates = expandSizeCandidatesForDbOverlap(
+      shoeTarget,
+      "shoes"
+    );
+
+    if (clothingCandidates.length === 0 && shoeCandidates.length === 0) {
+      return { rows: [], totalMatched: 0 };
+    }
+
+    const CHUNK_SIZE = 200;
+    const MAX_SCANNED_ROWS = 2000;
+    const targetFrom = (query.page - 1) * query.pageSize;
+    const matchedRows: RawProductRow[] = [];
+    let offset = 0;
+
+    while (offset < MAX_SCANNED_ROWS) {
+      let builder = this.buildBaseQuery(query);
+
+      if (shoeCandidates.length === 0) {
+        builder = builder
+          .in("category_type", ["clothing", "mixed"])
+          .overlaps("in_stock_sizes", clothingCandidates);
+      } else if (clothingCandidates.length === 0) {
+        builder = builder
+          .in("category_type", ["shoes", "mixed"])
+          .overlaps("in_stock_sizes", shoeCandidates);
+      } else {
+        builder = builder.overlaps(
+          "in_stock_sizes",
+          Array.from(new Set([...clothingCandidates, ...shoeCandidates]))
+        );
+      }
+
+      const { data, error } = await builder.range(
+        offset,
+        offset + CHUNK_SIZE - 1
+      );
+      if (error) {
+        throw new Error(`CATALOG_QUERY_FAILED:${error.code ?? "UNKNOWN"}`);
+      }
+
+      const batch = (data ?? []) as unknown as RawProductRow[];
+      for (const row of batch) {
+        if (matchesCatalogSizeFilters(row, query)) {
+          matchedRows.push(row);
+        }
+      }
+
+      if (batch.length < CHUNK_SIZE) {
+        break;
+      }
+      offset += CHUNK_SIZE;
     }
 
     return {
-      rows: (data ?? []) as unknown as RawProductRow[],
-      totalMatched: count ?? 0,
+      rows: matchedRows.slice(targetFrom, targetFrom + query.pageSize),
+      totalMatched: matchedRows.length,
     };
   }
 
@@ -283,16 +466,8 @@ export class InMemoryCatalogRepository implements CatalogRepository {
       ) {
         return false;
       }
-      if (query.size !== "") {
-        const sizes = Array.isArray(row.in_stock_sizes)
-          ? row.in_stock_sizes.map((s) => s.trim().toUpperCase())
-          : [];
-        if (!sizes.includes(query.size)) return false;
-      } else if (query.sizes && query.sizes.length > 0) {
-        const sizes = Array.isArray(row.in_stock_sizes)
-          ? row.in_stock_sizes.map((s) => s.trim().toUpperCase())
-          : [];
-        if (!query.sizes.some((target) => sizes.includes(target))) return false;
+      if (!matchesCatalogSizeFilters(row, query)) {
+        return false;
       }
       if (query.onlyDiscounted && !(Number(row.discount_rate) > 0)) {
         return false;

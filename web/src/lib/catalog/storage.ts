@@ -210,8 +210,29 @@ export function buildCatalogApiUrl(
 
   if (filters.size !== "") {
     params.set("size", filters.size);
-  } else if (profileOverrides?.sizes && profileOverrides.sizes.length > 0) {
-    params.set("sizes", profileOverrides.sizes.join(","));
+  } else if (profileOverrides) {
+    const hasCategorized =
+      (profileOverrides.clothingSizes?.length ?? 0) > 0 ||
+      (profileOverrides.outerwearSizes?.length ?? 0) > 0 ||
+      (profileOverrides.pantsSizes?.length ?? 0) > 0 ||
+      (profileOverrides.shoeSizes?.length ?? 0) > 0;
+
+    if (hasCategorized) {
+      if (profileOverrides.clothingSizes?.length) {
+        params.set("clothingSizes", profileOverrides.clothingSizes.join(","));
+      }
+      if (profileOverrides.outerwearSizes?.length) {
+        params.set("outerwearSizes", profileOverrides.outerwearSizes.join(","));
+      }
+      if (profileOverrides.pantsSizes?.length) {
+        params.set("pantsSizes", profileOverrides.pantsSizes.join(","));
+      }
+      if (profileOverrides.shoeSizes?.length) {
+        params.set("shoeSizes", profileOverrides.shoeSizes.join(","));
+      }
+    } else if (profileOverrides.sizes && profileOverrides.sizes.length > 0) {
+      params.set("sizes", profileOverrides.sizes.join(","));
+    }
   }
 
   if (filters.q !== "") params.set("q", filters.q);

@@ -1,68 +1,127 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
- * İndirim Radarı — Katmanlı Koyu Tema Tasarım Token'ları
- * WCAG 2.2 AA hedefleri:
- * - Normal metin >= 4.5:1 (#eef2f6, #b8c4d6, #93a3bc koyu yüzeylerde 5.6:1 - 16.5:1)
- * - Büyük metin & anlam taşıyan UI sınır/ikonları >= 3:1 (#5d6f8c, #38bdf8, #34d399, #fbbf24)
- * - Saf siyah (#000000) / saf beyaz (#ffffff) sert kontrastından bilinçli kaçınılır.
+ * İndirim Radarı — Editorial Deal Discovery Tasarım Token'ları
+ * Stitch Kaynakları:
+ * - Açık Tema (Varsayılan): i_ndirim_radar_ke_fet (#FFFFFF / #F5F5F5 / #111111 / #71717A / #E5E5E5)
+ * - Koyu Tema (html.dark): i_ndirim_ak_koyu_tema (#0B0B0C / #161618 / #F5F5F5 / #A1A1AA / #232326)
+ * - Tek İndirim Vurgusu: #DC2626 (yalnızca doğrulanmış -%XX etiketi için)
  */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  /* Katmanlı yüzeyler */
-  --bg-base: #0b0e14;
-  --bg-elevated: #121722;
-  --bg-surface: #161c29;
-  --bg-subtle: #1d2536;
-  --bg-hover: #242e42;
+  /* Açık tema yüzeyleri */
+  --bg-base: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F5F5F5;
+  --bg-hover: #EBEBEB;
 
-  /* Sınır çizgileri */
-  --border-subtle: #283347;
-  --border-strong: #64789a;
+  /* Açık tema sınır çizgileri */
+  --border-subtle: #E5E5E5;
+  --border-strong: #111111;
 
-  /* Metin hiyerarşisi */
-  --text-primary: #eef2f7;
-  --text-secondary: #b8c4d6;
-  --text-muted: #93a3bc;
+  /* Açık tema metin hiyerarşisi */
+  --text-primary: #111111;
+  --text-secondary: #52525B;
+  --text-muted: #71717A;
 
-  /* Marka / vurgu ve odak */
-  --accent: #38bdf8;
-  --accent-strong: #0ea5e9;
-  --accent-soft: #0c273a;
-  --accent-text: #7dd3fc;
-  --accent-on-solid: #06131c;
-  --focus-ring: #38bdf8;
+  /* Monokrom birincil vurgu ve odak */
+  --accent: #111111;
+  --accent-strong: #27272A;
+  --accent-soft: #F5F5F5;
+  --accent-text: #111111;
+  --accent-on-solid: #FFFFFF;
+  --focus-ring: #111111;
 
-  /* Doğrulanmış gerçek indirim */
-  --discount-bg: #083226;
-  --discount-border: #10b981;
-  --discount-text: #6ee7b7;
-  --discount-solid: #10b981;
-  --discount-on-solid: #041d15;
+  /* Doğrulanmış gerçek indirim (yalnızca indirim yüzdesi etiketi) */
+  --sale-red: #DC2626;
+  --on-sale-red: #FFFFFF;
+  --discount-bg: #DC2626;
+  --discount-border: #DC2626;
+  --discount-text: #FFFFFF;
+  --discount-solid: #DC2626;
+  --discount-on-solid: #FFFFFF;
 
-  /* Kritik stok uyarısı */
-  --critical-bg: #3b1c06;
-  --critical-border: #f59e0b;
-  --critical-text: #fcd34d;
+  /* Kritik stok / Son Adet */
+  --critical-bg: #F5F5F5;
+  --critical-border: #52525B;
+  --critical-text: #111111;
 
   /* Sistem durumu rozetleri (complete | partial | failed) */
-  --status-complete-bg: #083226;
-  --status-complete-text: #6ee7b7;
-  --status-partial-bg: #3b2606;
-  --status-partial-text: #fde047;
-  --status-failed-bg: #3f0e1c;
-  --status-failed-border: #f43f5e;
-  --status-failed-text: #fda4af;
+  --status-complete-bg: #F5F5F5;
+  --status-complete-text: #111111;
+  --status-partial-bg: #FEF3C7;
+  --status-partial-text: #78350F;
+  --status-failed-bg: #FEF2F2;
+  --status-failed-border: #DC2626;
+  --status-failed-text: #991B1B;
 
   /* Tipografi */
-  --font-sans-stack: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono-stack: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    "Liberation Mono", monospace;
+  --font-display-stack: "Instrument Sans", "Plus Jakarta Sans", ui-sans-serif,
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-sans-stack: "Plus Jakarta Sans", ui-sans-serif, system-ui,
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+  --font-mono-stack: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo,
+    Monaco, Consolas, "Liberation Mono", monospace;
 
-  /* Alt gezinme yüksekliği + iOS güvenli alan */
-  --bottom-nav-height: 4.5rem;
+  /* Mobil alt gezinme yüksekliği + iOS güvenli alan */
+  --bottom-nav-height: 4.25rem;
+}
+
+html.dark {
+  color-scheme: dark;
+
+  /* Koyu tema yüzeyleri (Stitch i_ndirim_ak_koyu_tema) */
+  --bg-base: #0B0B0C;
+  --bg-elevated: #0B0B0C;
+  --bg-surface: #0B0B0C;
+  --bg-subtle: #161618;
+  --bg-hover: #1E1E22;
+
+  /* Koyu tema sınır çizgileri */
+  --border-subtle: #232326;
+  --border-strong: #F5F5F5;
+
+  /* Koyu tema metin hiyerarşisi */
+  --text-primary: #F5F5F5;
+  --text-secondary: #D4D4D8;
+  --text-muted: #A1A1AA;
+
+  /* Monokrom birincil vurgu ve odak */
+  --accent: #F5F5F5;
+  --accent-strong: #E4E4E7;
+  --accent-soft: #161618;
+  --accent-text: #F5F5F5;
+  --accent-on-solid: #0B0B0C;
+  --focus-ring: #F5F5F5;
+
+  /* Doğrulanmış gerçek indirim */
+  --sale-red: #DC2626;
+  --on-sale-red: #FFFFFF;
+  --discount-bg: #DC2626;
+  --discount-border: #DC2626;
+  --discount-text: #FFFFFF;
+  --discount-solid: #DC2626;
+  --discount-on-solid: #FFFFFF;
+
+  /* Kritik stok / Son Adet */
+  --critical-bg: #27272A;
+  --critical-border: #A1A1AA;
+  --critical-text: #F5F5F5;
+
+  /* Sistem durumu rozetleri (complete | partial | failed) */
+  --status-complete-bg: #161618;
+  --status-complete-text: #F5F5F5;
+  --status-partial-bg: #2E2106;
+  --status-partial-text: #FDE047;
+  --status-failed-bg: #2A0F12;
+  --status-failed-border: #EF4444;
+  --status-failed-text: #FCA5A5;
 }
 
 @theme inline {
@@ -72,6 +131,8 @@
   --color-subtle: var(--bg-subtle);
   --color-border: var(--border-subtle);
   --color-accent: var(--accent);
+  --color-sale-red: var(--sale-red);
+  --font-display: var(--font-display-stack);
   --font-sans: var(--font-sans-stack);
   --font-mono: var(--font-mono-stack);
 }
@@ -89,9 +150,14 @@ body {
   font-family: var(--font-sans-stack);
   overflow-x: clip;
   min-height: 100dvh;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 
-/* Klavye erişilebilirliği: tüm etkileşimli öğelerde yüksek kontrastlı odak halkası */
+.font-editorial {
+  font-family: var(--font-display-stack);
+}
+
+/* Klavye erişilebilirliği: keskin yüksek kontrastlı odak halkası */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -106,7 +172,13 @@ body {
   padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1.5rem);
 }
 
-/* Yatay alt kategori çipleri için temiz kaydırma */
+@media (min-width: 1024px) {
+  .safe-main-padding {
+    padding-bottom: 3rem;
+  }
+}
+
+/* Yatay alt kategori bağlantıları için temiz kaydırma */
 .scrollbar-none {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -116,11 +188,11 @@ body {
   display: none;
 }
 
-/* Koyu tema kaydırma çubuğu */
+/* Minimalist kaydırma çubuğu */
 @media (pointer: fine) {
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
   }
 
   ::-webkit-scrollbar-track {
@@ -129,12 +201,10 @@ body {
 
   ::-webkit-scrollbar-thumb {
     background: var(--border-subtle);
-    border-radius: 9999px;
-    border: 2px solid var(--bg-base);
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--border-strong);
+    background: var(--text-muted);
   }
 }
 

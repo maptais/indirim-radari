@@ -3,6 +3,13 @@ import {
   type AdultGender,
   type BrandSlug,
 } from "../brands";
+import {
+  mergeCategorizedSizes,
+  normalizeSizeToken,
+  SHOE_SIZE_OPTIONS,
+  TOP_CLOTHING_SIZES,
+  type ProductSizeBucket,
+} from "../sizes";
 
 export const PUSH_MIN_DISCOUNT_MIN = 0;
 export const PUSH_MIN_DISCOUNT_MAX = 90;
@@ -13,6 +20,10 @@ export type PushGenderChoice = "all" | "women" | "men";
 export interface PushPreferencesFormState {
   genderFilter: PushGenderChoice;
   sizes: string[];
+  clothingSizes: string[];
+  outerwearSizes: string[];
+  pantsSizes: string[];
+  shoeSizes: string[];
   brands: BrandSlug[];
   minDiscount: number;
   notifyPriceDrop: boolean;
@@ -22,6 +33,10 @@ export interface PushPreferencesFormState {
 export const DEFAULT_PUSH_PREFERENCES: PushPreferencesFormState = {
   genderFilter: "all",
   sizes: [],
+  clothingSizes: [],
+  outerwearSizes: [],
+  pantsSizes: [],
+  shoeSizes: [],
   brands: [],
   minDiscount: 0,
   notifyPriceDrop: true,
@@ -32,6 +47,10 @@ export interface ClientSubscriptionSummary {
   id: string;
   genders: AdultGender[];
   sizes: string[];
+  clothing_sizes?: string[];
+  outerwear_sizes?: string[];
+  pants_sizes?: string[];
+  shoe_sizes?: string[];
   brands: BrandSlug[];
   min_discount: number;
   notify_price_drop: boolean;
@@ -53,6 +72,10 @@ export interface BrowserPushKeysPayload {
 export interface PushPreferencesApiPayload {
   genders: AdultGender[];
   sizes: string[];
+  clothing_sizes: string[];
+  outerwear_sizes: string[];
+  pants_sizes: string[];
+  shoe_sizes: string[];
   brands: BrandSlug[];
   min_discount: number;
   notify_price_drop: boolean;
@@ -186,6 +209,28 @@ export function deriveGenderChoiceFromGenders(
   return "all";
 }
 
+const TOP_LETTER_SET: ReadonlySet<string> = new Set(TOP_CLOTHING_SIZES);
+const SHOE_OPTION_SET: ReadonlySet<string> = new Set(SHOE_SIZE_OPTIONS);
+
+function cleanSizeBucketList(
+  rawList: readonly string[] | undefined,
+  maxItems: number,
+  bucket?: ProductSizeBucket
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  if (!Array.isArray(rawList)) return out;
+  for (const raw of rawList) {
+    if (typeof raw !== "string") continue;
+    const cleaned = normalizeSizeToken(raw, bucket);
+    if (!cleaned || cleaned.length > 32 || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
 export function normalizePushPreferencesForm(
   input: Partial<PushPreferencesFormState>
 ): PushPreferencesFormState {
@@ -205,18 +250,27 @@ export function normalizePushPreferencesForm(
       )
     : 0;
 
-  const sizes: string[] = [];
-  const seenSizes = new Set<string>();
-  if (Array.isArray(input.sizes)) {
-    for (const raw of input.sizes) {
-      if (typeof raw !== "string") continue;
-      const cleaned = raw.trim().replace(/\s+/g, " ").toUpperCase();
-      if (!cleaned || cleaned.length > 32 || seenSizes.has(cleaned)) continue;
-      seenSizes.add(cleaned);
-      sizes.push(cleaned);
-      if (sizes.length >= 50) break;
-    }
-  }
+  const clothingSizes = cleanSizeBucketList(input.clothingSizes, 20, "tops");
+  const outerwearSizes = cleanSizeBucketList(
+    input.outerwearSizes,
+    20,
+    "outerwear"
+  );
+  const pantsSizes = cleanSizeBucketList(input.pantsSizes, 25, "pants");
+  const shoeSizes = cleanSizeBucketList(input.shoeSizes, 25, "shoes");
+
+  const hasCategorized =
+    clothingSizes.length > 0 ||
+    outerwearSizes.length > 0 ||
+    pantsSizes.length > 0 ||
+    shoeSizes.length > 0;
+
+  const sizes = hasCategorized
+    ? mergeCategorizedSizes(
+        { clothingSizes, outerwearSizes, pantsSizes, shoeSizes },
+        50
+      )
+    : cleanSizeBucketList(input.sizes, 50);
 
   const brands: BrandSlug[] = [];
   const seenBrands = new Set<string>();
@@ -233,6 +287,10 @@ export function normalizePushPreferencesForm(
   return {
     genderFilter,
     sizes,
+    clothingSizes,
+    outerwearSizes,
+    pantsSizes,
+    shoeSizes,
     brands,
     minDiscount,
     notifyPriceDrop:
@@ -249,9 +307,43 @@ export function normalizePushPreferencesForm(
 export function subscriptionToFormState(
   subscription: ClientSubscriptionSummary
 ): PushPreferencesFormState {
+  const hasExplicitCategorized =
+    (subscription.clothing_sizes?.length ?? 0) > 0 ||
+    (subscription.outerwear_sizes?.length ?? 0) > 0 ||
+    (subscription.pants_sizes?.length ?? 0) > 0 ||
+    (subscription.shoe_sizes?.length ?? 0) > 0;
+
+  let clothingSizes = subscription.clothing_sizes ?? [];
+  let outerwearSizes = subscription.outerwear_sizes ?? [];
+  let pantsSizes = subscription.pants_sizes ?? [];
+  let shoeSizes = subscription.shoe_sizes ?? [];
+
+  // Eski aboneliklerde yalnız düz `sizes` sütunu doluysa formda güvenli başlangıç ayrımı yap
+  if (!hasExplicitCategorized && subscription.sizes.length > 0) {
+    const inferredClothing: string[] = [];
+    const inferredShoes: string[] = [];
+    for (const raw of subscription.sizes) {
+      const shoeNorm = normalizeSizeToken(raw, "shoes");
+      const clothNorm = normalizeSizeToken(raw, "tops");
+      if (SHOE_OPTION_SET.has(shoeNorm)) {
+        inferredShoes.push(shoeNorm);
+      } else if (TOP_LETTER_SET.has(clothNorm)) {
+        inferredClothing.push(clothNorm);
+      }
+    }
+    clothingSizes = inferredClothing;
+    outerwearSizes = [];
+    pantsSizes = [];
+    shoeSizes = inferredShoes;
+  }
+
   return normalizePushPreferencesForm({
     genderFilter: deriveGenderChoiceFromGenders(subscription.genders),
     sizes: subscription.sizes,
+    clothingSizes,
+    outerwearSizes,
+    pantsSizes,
+    shoeSizes,
     brands: subscription.brands,
     minDiscount: subscription.min_discount,
     notifyPriceDrop: subscription.notify_price_drop,
@@ -266,11 +358,25 @@ export function buildPreferencesApiPayload(
   return {
     genders: mapGenderChoiceToGenders(normalized.genderFilter),
     sizes: normalized.sizes,
+    clothing_sizes: normalized.clothingSizes,
+    outerwear_sizes: normalized.outerwearSizes,
+    pants_sizes: normalized.pantsSizes,
+    shoe_sizes: normalized.shoeSizes,
     brands: normalized.brands,
     min_discount: normalized.minDiscount,
     notify_price_drop: normalized.notifyPriceDrop,
     notify_critical_stock: normalized.notifyCriticalStock,
   };
+}
+
+function areSortedArraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sortedA = [...a].sort();
+  const sortedB = [...b].sort();
+  for (let i = 0; i < sortedA.length; i += 1) {
+    if (sortedA[i] !== sortedB[i]) return false;
+  }
+  return true;
 }
 
 export function arePushPreferencesEqual(
@@ -284,26 +390,19 @@ export function arePushPreferencesEqual(
     normA.genderFilter !== normB.genderFilter ||
     normA.minDiscount !== normB.minDiscount ||
     normA.notifyPriceDrop !== normB.notifyPriceDrop ||
-    normA.notifyCriticalStock !== normB.notifyCriticalStock ||
-    normA.sizes.length !== normB.sizes.length ||
-    normA.brands.length !== normB.brands.length
+    normA.notifyCriticalStock !== normB.notifyCriticalStock
   ) {
     return false;
   }
 
-  const sizesA = [...normA.sizes].sort();
-  const sizesB = [...normB.sizes].sort();
-  for (let i = 0; i < sizesA.length; i += 1) {
-    if (sizesA[i] !== sizesB[i]) return false;
-  }
-
-  const brandsA = [...normA.brands].sort();
-  const brandsB = [...normB.brands].sort();
-  for (let i = 0; i < brandsA.length; i += 1) {
-    if (brandsA[i] !== brandsB[i]) return false;
-  }
-
-  return true;
+  return (
+    areSortedArraysEqual(normA.sizes, normB.sizes) &&
+    areSortedArraysEqual(normA.clothingSizes, normB.clothingSizes) &&
+    areSortedArraysEqual(normA.outerwearSizes, normB.outerwearSizes) &&
+    areSortedArraysEqual(normA.pantsSizes, normB.pantsSizes) &&
+    areSortedArraysEqual(normA.shoeSizes, normB.shoeSizes) &&
+    areSortedArraysEqual(normA.brands, normB.brands)
+  );
 }
 
 /**

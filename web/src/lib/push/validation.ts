@@ -1,6 +1,10 @@
 import net from "node:net";
 import { z } from "zod";
 import {
+  normalizeSizeToken as normalizeSharedSizeToken,
+  type ProductSizeBucket,
+} from "../sizes";
+import {
   ADULT_GENDERS,
   GENDER_FILTER_OPTIONS,
   VALID_BRAND_SET,
@@ -308,11 +312,11 @@ function isValidBase64Key(raw: string, minBytes: number, maxBytes: number): bool
   }
 }
 
-export function normalizeSizeToken(raw: string): string {
-  return raw
-    .trim()
-    .replace(/\s+/g, " ")
-    .toUpperCase();
+export function normalizeSizeToken(
+  raw: string,
+  bucket?: ProductSizeBucket
+): string {
+  return normalizeSharedSizeToken(raw, bucket);
 }
 
 export function isValidUuid(value: string): boolean {
@@ -370,17 +374,28 @@ const brandListSchema = z
   .max(20)
   .transform((items): BrandSlug[] => Array.from(new Set(items)));
 
-const sizeListSchema = z
-  .array(
-    z
-      .string()
-      .trim()
-      .min(1, "Beden etiketi boş olamaz.")
-      .max(32, "Beden etiketi en fazla 32 karakter olabilir.")
-      .transform(normalizeSizeToken)
-  )
-  .max(50, "En fazla 50 beden seçilebilir.")
-  .transform((items) => Array.from(new Set(items)));
+const createSizeListSchema = (
+  maxItems: number,
+  bucket?: ProductSizeBucket
+) =>
+  z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, "Beden etiketi boş olamaz.")
+        .max(32, "Beden etiketi en fazla 32 karakter olabilir.")
+        .transform((val) => normalizeSizeToken(val, bucket))
+        .refine((val) => val.length > 0, "Geçersiz beden etiketi.")
+    )
+    .max(maxItems, `En fazla ${maxItems} beden seçilebilir.`)
+    .transform((items) => Array.from(new Set(items)));
+
+const sizeListSchema = createSizeListSchema(50);
+const clothingSizeListSchema = createSizeListSchema(20, "tops");
+const outerwearSizeListSchema = createSizeListSchema(20, "outerwear");
+const pantsSizeListSchema = createSizeListSchema(25, "pants");
+const shoeSizeListSchema = createSizeListSchema(25, "shoes");
 
 const minDiscountSchema = z
   .number()
@@ -416,11 +431,15 @@ function resolveGenders(
 function mergeSizes(
   sizes?: string[],
   clothingSizes?: string[],
+  outerwearSizes?: string[],
+  pantsSizes?: string[],
   shoeSizes?: string[]
 ): string[] | undefined {
   if (
     sizes === undefined &&
     clothingSizes === undefined &&
+    outerwearSizes === undefined &&
+    pantsSizes === undefined &&
     shoeSizes === undefined
   ) {
     return undefined;
@@ -428,6 +447,8 @@ function mergeSizes(
   const merged = [
     ...(sizes ?? []),
     ...(clothingSizes ?? []),
+    ...(outerwearSizes ?? []),
+    ...(pantsSizes ?? []),
     ...(shoeSizes ?? []),
   ];
   return Array.from(new Set(merged)).slice(0, 50);
@@ -460,8 +481,10 @@ const rawCreateSchema = z
     genders: gendersSchema.optional(),
     gender_filter: genderFilterSchema.optional(),
     sizes: sizeListSchema.optional(),
-    clothing_sizes: sizeListSchema.optional(),
-    shoe_sizes: sizeListSchema.optional(),
+    clothing_sizes: clothingSizeListSchema.optional(),
+    outerwear_sizes: outerwearSizeListSchema.optional(),
+    pants_sizes: pantsSizeListSchema.optional(),
+    shoe_sizes: shoeSizeListSchema.optional(),
     brands: brandListSchema.optional(),
     min_discount: minDiscountSchema.optional(),
     notify_price_drop: z.boolean().optional(),
@@ -475,6 +498,10 @@ export interface ValidatedCreateSubscriptionInput {
   auth: string;
   genders: AdultGender[];
   sizes: string[];
+  clothing_sizes: string[];
+  outerwear_sizes: string[];
+  pants_sizes: string[];
+  shoe_sizes: string[];
   brands: BrandSlug[];
   min_discount: number;
   notify_price_drop: boolean;
@@ -512,7 +539,18 @@ export function parseCreateSubscriptionPayload(
     "women",
     "unisex",
   ];
-  const sizes = mergeSizes(v.sizes, v.clothing_sizes, v.shoe_sizes) ?? [];
+  const clothingSizes = v.clothing_sizes ?? [];
+  const outerwearSizes = v.outerwear_sizes ?? [];
+  const pantsSizes = v.pants_sizes ?? [];
+  const shoeSizes = v.shoe_sizes ?? [];
+  const sizes =
+    mergeSizes(
+      v.sizes,
+      v.clothing_sizes,
+      v.outerwear_sizes,
+      v.pants_sizes,
+      v.shoe_sizes
+    ) ?? [];
 
   return {
     ok: true,
@@ -522,6 +560,10 @@ export function parseCreateSubscriptionPayload(
       auth,
       genders,
       sizes,
+      clothing_sizes: clothingSizes,
+      outerwear_sizes: outerwearSizes,
+      pants_sizes: pantsSizes,
+      shoe_sizes: shoeSizes,
       brands: v.brands ?? [],
       min_discount: v.min_discount ?? 0,
       notify_price_drop: v.notify_price_drop ?? true,
@@ -537,8 +579,10 @@ const rawPatchSchema = z
     genders: gendersSchema.optional(),
     gender_filter: genderFilterSchema.optional(),
     sizes: sizeListSchema.optional(),
-    clothing_sizes: sizeListSchema.optional(),
-    shoe_sizes: sizeListSchema.optional(),
+    clothing_sizes: clothingSizeListSchema.optional(),
+    outerwear_sizes: outerwearSizeListSchema.optional(),
+    pants_sizes: pantsSizeListSchema.optional(),
+    shoe_sizes: shoeSizeListSchema.optional(),
     brands: brandListSchema.optional(),
     min_discount: minDiscountSchema.optional(),
     notify_price_drop: z.boolean().optional(),
@@ -551,6 +595,10 @@ export interface ValidatedPatchSubscriptionInput {
   patch: {
     genders?: AdultGender[];
     sizes?: string[];
+    clothing_sizes?: string[];
+    outerwear_sizes?: string[];
+    pants_sizes?: string[];
+    shoe_sizes?: string[];
     brands?: BrandSlug[];
     min_discount?: number;
     notify_price_drop?: boolean;
@@ -574,11 +622,23 @@ export function parsePatchSubscriptionPayload(
 
   const v = parsed.data;
   const genders = resolveGenders(v.genders, v.gender_filter);
-  const sizes = mergeSizes(v.sizes, v.clothing_sizes, v.shoe_sizes);
+  const sizes = mergeSizes(
+    v.sizes,
+    v.clothing_sizes,
+    v.outerwear_sizes,
+    v.pants_sizes,
+    v.shoe_sizes
+  );
 
   const patch: ValidatedPatchSubscriptionInput["patch"] = {};
   if (genders !== undefined) patch.genders = genders;
   if (sizes !== undefined) patch.sizes = sizes;
+  if (v.clothing_sizes !== undefined) patch.clothing_sizes = v.clothing_sizes;
+  if (v.outerwear_sizes !== undefined) {
+    patch.outerwear_sizes = v.outerwear_sizes;
+  }
+  if (v.pants_sizes !== undefined) patch.pants_sizes = v.pants_sizes;
+  if (v.shoe_sizes !== undefined) patch.shoe_sizes = v.shoe_sizes;
   if (v.brands !== undefined) patch.brands = v.brands;
   if (v.min_discount !== undefined) patch.min_discount = v.min_discount;
   if (v.notify_price_drop !== undefined) {

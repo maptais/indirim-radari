@@ -1,0 +1,358 @@
+<!DOCTYPE html><html lang="tr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sistem Durumu — İndirim Radarı</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'sale-red': '#DC2626',
+        'on-sale-red': '#FFFFFF',
+        'light-primary': '#111111',
+        'light-on-primary': '#FFFFFF',
+        'light-secondary': '#71717A',
+        'light-on-secondary': '#FFFFFF',
+        'light-surface': '#FFFFFF',
+        'light-on-surface': '#111111',
+        'light-surface-studio': '#F5F5F5',
+        'light-on-surface-studio': '#111111',
+        'light-outline': '#E5E5E5',
+        'light-outline-strong': '#111111',
+        'light-muted': '#71717A',
+        'dark-primary': '#F5F5F5',
+        'dark-on-primary': '#0B0B0C',
+        'dark-secondary': '#A1A1AA',
+        'dark-on-secondary': '#0B0B0C',
+        'dark-surface': '#0B0B0C',
+        'dark-on-surface': '#F5F5F5',
+        'dark-surface-studio': '#161618',
+        'dark-on-surface-studio': '#F5F5F5',
+        'dark-outline': '#232326',
+        'dark-outline-strong': '#F5F5F5',
+        'dark-muted': '#A1A1AA',
+      },
+      borderRadius: {
+        'none': '0px',
+        'DEFAULT': '0px',
+        'xs': '2px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'xl': '32px',
+        '2xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Instrument Sans"', 'sans-serif'],
+        'headline': ['"Instrument Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'display-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '0.14em', fontWeight: '700' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '0.04em', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0em', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.06em', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.08em', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'image-hover': '300ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'image-hover': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'image-hover': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased transition-colors duration-state-change ease-state-change">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Sticky Top Header (Shell Parity with İndirim Radarı) -->
+    <header class="sticky top-0 z-30 bg-light-surface dark:bg-dark-surface border-b border-light-outline dark:border-dark-outline">
+      <div class="max-w-[1440px] mx-auto px-lg lg:px-xl h-16 flex items-center justify-between gap-lg">
+
+        <!-- Left: Brand Wordmark -->
+        <a href="../indirim-radari/IndirimRadari.html" class="shrink-0 font-headline text-headline-lg uppercase text-light-on-surface dark:text-dark-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary">
+          <span data-design-text-token="headline-lg">İNDİRİM RADARI</span>
+        </a>
+
+        <!-- Center: Minimal Underlined Search Input -->
+        <div class="hidden md:flex flex-1 max-w-md justify-center">
+          <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex items-center gap-sm w-full border-b border-light-outline dark:border-dark-outline focus-within:border-light-outline-strong dark:focus-within:border-dark-outline-strong pb-xs transition-colors duration-state-change ease-state-change">
+            <span class="sr-only font-label text-label-md" data-design-text-token="label-md">Ürün Ara</span>
+            <span class="material-symbols-outlined text-[18px] text-light-muted dark:text-dark-muted" aria-hidden="true">search</span>
+            <input id="search-input" type="search" placeholder="Ara: Zara, trençkot, sneaker..." class="w-full border-0 focus:ring-0 bg-transparent p-0 font-body text-body-sm text-light-on-surface dark:text-dark-on-surface placeholder:text-light-muted dark:placeholder:text-dark-muted">
+          </label>
+        </div>
+
+        <!-- Right: Sistem Durumu (Active), Kaydedilenler, Theme Switcher, Profile Initials -->
+        <nav aria-label="Kullanıcı araçları" class="flex items-center gap-md lg:gap-lg shrink-0">
+          <a href="#top" aria-current="page" class="hidden lg:inline-flex items-center gap-xs font-body text-body-sm text-light-on-surface dark:text-dark-on-surface underline underline-offset-4 transition-colors duration-state-change ease-state-change">
+            <span class="w-1.5 h-1.5 bg-light-primary dark:bg-dark-primary rounded-full" aria-hidden="true"></span>
+            <span data-design-text-token="body-sm">Sistem Durumu</span>
+          </a>
+
+          <a href="../indirim-radari/IndirimRadari.html" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center gap-xs px-xs py-xs bg-transparent text-light-on-surface dark:text-dark-on-surface hover:text-light-secondary dark:hover:text-dark-secondary rounded-none font-body text-body-sm transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">bookmark</span>
+            <span data-design-text-token="body-sm" class="tabular-nums">Kaydedilenler 2</span>
+          </a>
+
+          <button id="theme-toggle-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Tema Değiştir" class="inline-flex items-center justify-center w-9 h-9 bg-transparent text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-studio dark:hover:bg-dark-surface-studio rounded-xs transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary dark:focus-visible:outline-dark-primary">
+            <span id="theme-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+          </button>
+
+          <button type="button" aria-label="Kullanıcı Profili" class="inline-flex items-center justify-center w-8 h-8 bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary rounded-xs font-label text-label-sm tracking-wider">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">EA</span>
+          </button>
+        </nav>
+
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 w-full max-w-[1440px] mx-auto px-lg lg:px-xl pt-xl pb-2xl flex flex-col gap-2xl">
+
+      <!-- Editorial Page Title & Refresh Bar -->
+      <section aria-label="Durum özeti" class="flex flex-wrap items-end justify-between gap-lg border-b border-light-outline dark:border-dark-outline pb-lg">
+        <div class="flex flex-col gap-xs">
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm uppercase text-light-muted dark:text-dark-muted">/status · TR-WEST</span>
+          <h1 data-design-text-token="display-lg" class="font-display text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface">Sistem Durumu</h1>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">Mağaza tarama servisleri, fiyat doğrulama gecikmesi ve indeks sağlığı.</p>
+        </div>
+
+        <div class="flex items-center gap-md">
+          <span id="last-checked" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-muted dark:text-dark-muted tabular-nums">Son kontrol: 13:49</span>
+          <button id="refresh-status-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center gap-xs px-md py-xs bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface border border-light-outline dark:border-dark-outline hover:border-light-outline-strong dark:hover:border-dark-outline-strong rounded-xs font-label text-label-md transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
+            <span data-design-text-token="label-md">Yenile</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 4 Hairline KPI Metrics -->
+      <section aria-label="Temel sistem metrikleri">
+        <div class="grid grid-cols-2 lg:grid-cols-4 border-t border-l border-light-outline dark:border-dark-outline">
+
+          <div class="p-lg border-r border-b border-light-outline dark:border-dark-outline flex flex-col gap-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">Aktif Mağaza</span>
+            <span data-design-text-token="display-lg" class="font-display text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">5 / 5</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">Tüm kaynaklar çevrimiçi</span>
+          </div>
+
+          <div class="p-lg border-r border-b border-light-outline dark:border-dark-outline flex flex-col gap-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">Taranan Ürün</span>
+            <span data-design-text-token="display-lg" class="font-display text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">48.240</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">Son 24 saatte +1.320 düşüş</span>
+          </div>
+
+          <div class="p-lg border-r border-b border-light-outline dark:border-dark-outline flex flex-col gap-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">Ort. Yanıt Süresi</span>
+            <span data-design-text-token="display-lg" class="font-display text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">184 ms</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">İstanbul uç noktası</span>
+          </div>
+
+          <div class="p-lg border-r border-b border-light-outline dark:border-dark-outline flex flex-col gap-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">Fiyat Doğruluğu</span>
+            <span data-design-text-token="display-lg" class="font-display text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">%99,8</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">30 günlük geçmiş doğrulandı</span>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Clean Grouped Brand Health Rows -->
+      <section aria-label="Mağaza tarama durumu" class="flex flex-col gap-xl">
+
+        <!-- Group 1: Inditex Grubu -->
+        <div class="flex flex-col">
+          <div class="flex items-center justify-between pb-sm border-b border-light-outline-strong dark:border-dark-outline-strong">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md uppercase text-light-on-surface dark:text-dark-on-surface">Inditex Grubu</h2>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">3 / 3 Aktif</span>
+          </div>
+
+          <div class="divide-y divide-light-outline dark:divide-dark-outline border-b border-light-outline dark:border-dark-outline">
+
+            <!-- Row: ZARA -->
+            <div class="py-md grid grid-cols-2 md:grid-cols-12 items-center gap-md">
+              <div class="md:col-span-4 flex flex-col gap-xs">
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md uppercase text-light-on-surface dark:text-dark-on-surface">ZARA</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">zara.com/tr · Giyim, Ayakkabı</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">İndeks</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">18.420 ürün</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">Gecikme</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">162 ms · 1 dk önce</span>
+              </div>
+              <div class="md:col-span-2 flex items-center justify-end gap-xs">
+                <span class="w-1.5 h-1.5 bg-light-primary dark:bg-dark-primary rounded-full" aria-hidden="true"></span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">Çevrimiçi</span>
+              </div>
+            </div>
+
+            <!-- Row: PULL&BEAR -->
+            <div class="py-md grid grid-cols-2 md:grid-cols-12 items-center gap-md">
+              <div class="md:col-span-4 flex flex-col gap-xs">
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md uppercase text-light-on-surface dark:text-dark-on-surface">PULL&amp;BEAR</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">pullandbear.com/tr · Giyim, Sneaker</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">İndeks</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">9.650 ürün</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">Gecikme</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">178 ms · 2 dk önce</span>
+              </div>
+              <div class="md:col-span-2 flex items-center justify-end gap-xs">
+                <span class="w-1.5 h-1.5 bg-light-primary dark:bg-dark-primary rounded-full" aria-hidden="true"></span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">Çevrimiçi</span>
+              </div>
+            </div>
+
+            <!-- Row: BERSHKA -->
+            <div class="py-md grid grid-cols-2 md:grid-cols-12 items-center gap-md">
+              <div class="md:col-span-4 flex flex-col gap-xs">
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md uppercase text-light-on-surface dark:text-dark-on-surface">BERSHKA</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">bershka.com/tr · Dış Giyim, Alt Giyim</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">İndeks</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">8.910 ürün</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">Gecikme</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">195 ms · 2 dk önce</span>
+              </div>
+              <div class="md:col-span-2 flex items-center justify-end gap-xs">
+                <span class="w-1.5 h-1.5 bg-light-primary dark:bg-dark-primary rounded-full" aria-hidden="true"></span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">Çevrimiçi</span>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- Group 2: Yerel & Çoklu Marka -->
+        <div class="flex flex-col">
+          <div class="flex items-center justify-between pb-sm border-b border-light-outline-strong dark:border-dark-outline-strong">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md uppercase text-light-on-surface dark:text-dark-on-surface">Yerel &amp; Çoklu Marka</h2>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">2 / 2 Aktif</span>
+          </div>
+
+          <div class="divide-y divide-light-outline dark:divide-dark-outline border-b border-light-outline dark:border-dark-outline">
+
+            <!-- Row: MAVİ -->
+            <div class="py-md grid grid-cols-2 md:grid-cols-12 items-center gap-md">
+              <div class="md:col-span-4 flex flex-col gap-xs">
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md uppercase text-light-on-surface dark:text-dark-on-surface">MAVİ</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">mavi.com · Denim, Üst Giyim</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">İndeks</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">6.480 ürün</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">Gecikme</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">174 ms · 3 dk önce</span>
+              </div>
+              <div class="md:col-span-2 flex items-center justify-end gap-xs">
+                <span class="w-1.5 h-1.5 bg-light-primary dark:bg-dark-primary rounded-full" aria-hidden="true"></span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">Çevrimiçi</span>
+              </div>
+            </div>
+
+            <!-- Row: FASHFED -->
+            <div class="py-md grid grid-cols-2 md:grid-cols-12 items-center gap-md">
+              <div class="md:col-span-4 flex flex-col gap-xs">
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md uppercase text-light-on-surface dark:text-dark-on-surface">FASHFED</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-muted dark:text-dark-muted">fashfed.com · Bot, Sneaker, Dış Giyim</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">İndeks</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">4.780 ürün</span>
+              </div>
+              <div class="md:col-span-3 flex flex-col gap-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-light-muted dark:text-dark-muted">Gecikme</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">211 ms · 4 dk önce</span>
+              </div>
+              <div class="md:col-span-2 flex items-center justify-end gap-xs">
+                <span class="w-1.5 h-1.5 bg-light-primary dark:bg-dark-primary rounded-full" aria-hidden="true"></span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">Çevrimiçi</span>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const themeToggleBtn = document.getElementById('theme-toggle-btn');
+      const themeIcon = document.getElementById('theme-icon');
+      const refreshBtn = document.getElementById('refresh-status-btn');
+      const lastChecked = document.getElementById('last-checked');
+
+      themeToggleBtn.addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        themeIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+      });
+
+      refreshBtn.addEventListener('click', () => {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        lastChecked.textContent = 'Son kontrol: ' + hh + ':' + mm;
+      });
+    })();
+  </script>
+
+
+</body></html>

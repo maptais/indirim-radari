@@ -348,12 +348,14 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
       "20261215000200_create_indexes.sql",
       "20261215000300_create_public_views_and_rls.sql",
       "20261222000100_create_user_accounts_and_saved_products.sql",
+      "20261224000100_add_category_specific_sizes.sql",
     ]);
 
     const m1 = fs.readFileSync(path.join(migrationsDir, sqlFiles[0]), "utf8");
     const m2 = fs.readFileSync(path.join(migrationsDir, sqlFiles[1]), "utf8");
     const m3 = fs.readFileSync(path.join(migrationsDir, sqlFiles[2]), "utf8");
     const m4 = fs.readFileSync(path.join(migrationsDir, sqlFiles[3]), "utf8");
+    const m5 = fs.readFileSync(path.join(migrationsDir, sqlFiles[4]), "utf8");
 
     // Yükseltme güvenliği: yıkıcı DROP TABLE veya TRUNCATE yok
     for (const [label, sql] of [
@@ -361,6 +363,7 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
       ["M2", m2],
       ["M3", m3],
       ["M4", m4],
+      ["M5", m5],
     ] as const) {
       assert.ok(
         !/\bDROP\s+TABLE\b/i.test(sql),
@@ -371,6 +374,24 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
         `${label} yıkıcı TRUNCATE içermemeli`
       );
     }
+
+    // M5 kategori bazlı eklemeli beden sütunları kontrolü (mevcut RLS politikalarını bozmaz)
+    assert.ok(
+      m5.includes("ADD COLUMN IF NOT EXISTS outerwear_sizes text[] NOT NULL DEFAULT '{}'::text[]")
+    );
+    assert.ok(
+      m5.includes("ADD COLUMN IF NOT EXISTS pants_sizes text[] NOT NULL DEFAULT '{}'::text[]")
+    );
+    assert.ok(
+      m5.includes("ADD COLUMN IF NOT EXISTS clothing_sizes text[] NOT NULL DEFAULT '{}'::text[]")
+    );
+    assert.ok(
+      m5.includes("ADD COLUMN IF NOT EXISTS shoe_sizes text[] NOT NULL DEFAULT '{}'::text[]")
+    );
+    assert.ok(
+      !/\bDISABLE\s+ROW\s+LEVEL\s+SECURITY\b|\bDROP\s+POLICY\b/i.test(m5),
+      "M5 mevcut RLS politikalarını zayıflatmamalı"
+    );
 
     // M4 kişisel hesap ve kaydedilen ürünler sıkı RLS kontrolü
     for (const accountTable of ["user_profiles", "saved_products"]) {

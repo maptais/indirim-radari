@@ -8,6 +8,8 @@ import {
   type BrandSlug,
   type CatalogGenderFilter,
 } from "../brands";
+import { normalizeSizeToken, type ProductSizeBucket } from "../sizes";
+import { classifyProductSizeBucket } from "./categories";
 import {
   CATALOG_CATEGORY_FILTERS,
   CATALOG_SORT_OPTIONS,
@@ -71,9 +73,14 @@ export function sanitizeHttpsUrl(
   }
 }
 
-export function normalizeSizeInput(raw: unknown): string {
+export function normalizeSizeInput(
+  raw: unknown,
+  bucket?: ProductSizeBucket
+): string {
   if (typeof raw !== "string") return "";
-  const cleaned = raw.trim().replace(/\s+/g, " ").toUpperCase();
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_SIZE_LENGTH) return "";
+  const cleaned = normalizeSizeToken(trimmed, bucket);
   if (!cleaned || cleaned.length > MAX_SIZE_LENGTH) return "";
   return cleaned;
 }
@@ -214,13 +221,16 @@ function sanitizeGenderList(raw: unknown): AdultGender[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
-function sanitizeSizeListParam(raw: unknown): string[] | undefined {
+function sanitizeSizeListParam(
+  raw: unknown,
+  bucket?: ProductSizeBucket
+): string[] | undefined {
   const items = parseListParam(raw);
   if (items.length === 0) return undefined;
   const seen = new Set<string>();
   const out: string[] = [];
   for (const item of items) {
-    const clean = normalizeSizeInput(item);
+    const clean = normalizeSizeInput(item, bucket);
     if (clean && !seen.has(clean)) {
       seen.add(clean);
       out.push(clean);
@@ -265,6 +275,10 @@ export function normalizeCatalogQuery(
             input.get("subCategory") ?? input.get("subcategory") ?? undefined,
           size: input.get("size") ?? undefined,
           sizes: input.get("sizes") ?? undefined,
+          clothingSizes: input.get("clothingSizes") ?? undefined,
+          outerwearSizes: input.get("outerwearSizes") ?? undefined,
+          pantsSizes: input.get("pantsSizes") ?? undefined,
+          shoeSizes: input.get("shoeSizes") ?? undefined,
           q: input.get("q") ?? undefined,
           onlyDiscounted: input.get("onlyDiscounted") ?? undefined,
           onlyCritical: input.get("onlyCritical") ?? undefined,
@@ -277,6 +291,13 @@ export function normalizeCatalogQuery(
   const filters = sanitizeFeedFilters(rawObj);
   const genders = sanitizeGenderList(rawObj.genders);
   const sizes = sanitizeSizeListParam(rawObj.sizes);
+  const clothingSizes = sanitizeSizeListParam(rawObj.clothingSizes, "tops");
+  const outerwearSizes = sanitizeSizeListParam(
+    rawObj.outerwearSizes,
+    "outerwear"
+  );
+  const pantsSizes = sanitizeSizeListParam(rawObj.pantsSizes, "pants");
+  const shoeSizes = sanitizeSizeListParam(rawObj.shoeSizes, "shoes");
   const brands = sanitizeBrandListParam(rawObj.brands);
   const page = parsePositiveInt(rawObj.page, 1, 10_000);
   const pageSize = parsePositiveInt(
@@ -292,6 +313,10 @@ export function normalizeCatalogQuery(
   };
   if (genders) normalized.genders = genders;
   if (sizes) normalized.sizes = sizes;
+  if (clothingSizes) normalized.clothingSizes = clothingSizes;
+  if (outerwearSizes) normalized.outerwearSizes = outerwearSizes;
+  if (pantsSizes) normalized.pantsSizes = pantsSizes;
+  if (shoeSizes) normalized.shoeSizes = shoeSizes;
   if (brands) normalized.brands = brands;
 
   return normalized;
@@ -330,12 +355,15 @@ function toFiniteNumber(value: number | string | null | undefined): number | nul
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function sanitizeSizeArray(values: string[] | null | undefined): string[] {
+function sanitizeSizeArray(
+  values: string[] | null | undefined,
+  bucket?: ProductSizeBucket
+): string[] {
   if (!Array.isArray(values)) return [];
   const seen = new Set<string>();
   const result: string[] = [];
   for (const item of values) {
-    const normalized = normalizeSizeInput(item);
+    const normalized = normalizeSizeInput(item, bucket);
     if (normalized && !seen.has(normalized)) {
       seen.add(normalized);
       result.push(normalized);
@@ -382,8 +410,12 @@ export function sanitizeCatalogProduct(
     prevVerifiedPrice !== null &&
     prevVerifiedPrice > currentPrice;
 
-  const inStockSizes = sanitizeSizeArray(row.in_stock_sizes);
-  const criticalSizes = sanitizeSizeArray(row.critical_sizes);
+  const productBucket = classifyProductSizeBucket({
+    title: typeof row.title === "string" ? row.title : "",
+    category_type: row.category_type,
+  });
+  const inStockSizes = sanitizeSizeArray(row.in_stock_sizes, productBucket);
+  const criticalSizes = sanitizeSizeArray(row.critical_sizes, productBucket);
   const hasCriticalStock =
     row.has_critical_stock === true && criticalSizes.length > 0;
 

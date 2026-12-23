@@ -372,7 +372,10 @@ describe("Faz 10 — Ayarlar (/settings) Web Push İstemci Mantığı ve no-stor
 
     const normalized = normalizePushPreferencesForm({
       genderFilter: "women",
-      sizes: [" m ", "M", "42", "", "xs"],
+      clothingSizes: [" m ", "M", "xs"],
+      outerwearSizes: ["L", "EU 48"],
+      pantsSizes: ["34", "42"],
+      shoeSizes: ["42,5", "42 1/2"],
       brands: ["zara", "sahte_marka" as never, "zara", "sneaksup"],
       minDiscount: 150,
       notifyPriceDrop: true,
@@ -380,7 +383,11 @@ describe("Faz 10 — Ayarlar (/settings) Web Push İstemci Mantığı ve no-stor
     });
     assert.deepEqual(normalized, {
       genderFilter: "women",
-      sizes: ["M", "42", "XS"],
+      sizes: ["M", "XS", "L", "48", "34", "42", "42.5"],
+      clothingSizes: ["M", "XS"],
+      outerwearSizes: ["L", "48"],
+      pantsSizes: ["34", "42"],
+      shoeSizes: ["42.5"],
       brands: ["zara", "sneaksup"],
       minDiscount: 90,
       notifyPriceDrop: true,
@@ -390,7 +397,11 @@ describe("Faz 10 — Ayarlar (/settings) Web Push İstemci Mantığı ve no-stor
     const apiPayload = buildPreferencesApiPayload(normalized);
     assert.deepEqual(apiPayload, {
       genders: ["women", "unisex"],
-      sizes: ["M", "42", "XS"],
+      sizes: ["M", "XS", "L", "48", "34", "42", "42.5"],
+      clothing_sizes: ["M", "XS"],
+      outerwear_sizes: ["L", "48"],
+      pants_sizes: ["34", "42"],
+      shoe_sizes: ["42.5"],
       brands: ["zara", "sneaksup"],
       min_discount: 90,
       notify_price_drop: true,
@@ -400,7 +411,11 @@ describe("Faz 10 — Ayarlar (/settings) Web Push İstemci Mantığı ve no-stor
     const sub: ClientSubscriptionSummary = {
       id: "00000000-0000-4000-8000-000000000111",
       genders: ["women", "unisex"],
-      sizes: ["XS", "42", "M"],
+      sizes: ["XS", "42", "M", "L", "48", "34", "42.5"],
+      clothing_sizes: ["XS", "M"],
+      outerwear_sizes: ["48", "L"],
+      pants_sizes: ["42", "34"],
+      shoe_sizes: ["42.5"],
       brands: ["sneaksup", "zara"],
       min_discount: 90,
       notify_price_drop: true,

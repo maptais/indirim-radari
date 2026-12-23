@@ -1,105 +1,127 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { useAccount } from "./AccountProvider";
 
-function getCompactProfileLabel(
+function getProfileInitials(
   displayName: string | undefined,
   email: string | null | undefined
 ): string {
   const cleanName = displayName?.trim();
   if (cleanName) {
-    return cleanName.split(/\s+/)[0].slice(0, 14);
+    const parts = cleanName.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0].charAt(0)}${parts[1].charAt(0)}`.toLocaleUpperCase(
+        "tr-TR"
+      );
+    }
+    return cleanName.slice(0, 2).toLocaleUpperCase("tr-TR");
   }
   if (email) {
-    const local = email.split("@")[0] ?? "Hesabım";
-    return local.slice(0, 14);
+    const local = email.split("@")[0]?.trim() ?? "";
+    if (local.length >= 2) {
+      return local.slice(0, 2).toLocaleUpperCase("tr-TR");
+    }
+    if (local.length === 1) {
+      return local.toLocaleUpperCase("tr-TR");
+    }
   }
-  return "Hesabım";
+  return "İR";
 }
 
 export function HeaderAccountActions() {
+  const pathname = usePathname() || "/";
   const { session, isLoading } = useAccount();
 
-  if (isLoading) {
-    return (
-      <div
-        aria-hidden="true"
-        className="h-9 w-24 animate-pulse rounded-xl bg-[var(--bg-subtle)]"
-      />
-    );
-  }
-
-  if (!session.authenticated) {
-    return (
-      <div className="flex items-center gap-2">
-        <Link
-          href="/login"
-          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)] sm:text-sm"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="h-4 w-4"
-          >
-            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-            <circle cx="12" cy="7" r="4" />
-          </svg>
-          <span>Giriş Yap</span>
-        </Link>
-      </div>
-    );
-  }
-
-  const label = getCompactProfileLabel(
+  const isStatusActive =
+    pathname === "/status" || pathname.startsWith("/status/");
+  const isSettingsActive =
+    pathname === "/settings" || pathname.startsWith("/settings/");
+  const savedCount = session.savedProductIds.length;
+  const initials = getProfileInitials(
     session.profile?.displayName,
     session.user?.email
   );
-  const savedCount = session.savedProductIds.length;
 
   return (
-    <div className="flex items-center gap-1.5 sm:gap-2">
+    <nav
+      aria-label="Kullanıcı araçları"
+      className="flex shrink-0 items-center gap-1.5 sm:gap-4 lg:gap-6"
+    >
+      <Link
+        href="/status"
+        aria-current={isStatusActive ? "page" : undefined}
+        className={[
+          "hidden items-center gap-1.5 text-[13px] leading-[18px] transition-colors duration-[120ms] ease-out lg:inline-flex",
+          isStatusActive
+            ? "text-[var(--text-primary)] underline underline-offset-4"
+            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+        ].join(" ")}
+      >
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 rounded-full bg-[var(--text-primary)]"
+        />
+        <span>Sistem Durumu</span>
+      </Link>
+
       <Link
         href="/?view=saved"
-        aria-label={`Kaydedilen ürünler (${savedCount})`}
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)] sm:px-3"
+        aria-label={
+          session.authenticated
+            ? `Kaydedilenler (${savedCount})`
+            : "Kaydedilenler"
+        }
+        className="inline-flex h-9 items-center gap-1.5 px-1 text-[13px] leading-[18px] text-[var(--text-primary)] transition-colors duration-[120ms] ease-out hover:text-[var(--text-muted)]"
       >
         <svg
           aria-hidden="true"
           viewBox="0 0 24 24"
-          fill={savedCount > 0 ? "currentColor" : "none"}
+          fill={session.authenticated && savedCount > 0 ? "currentColor" : "none"}
           stroke="currentColor"
-          strokeWidth="2"
+          strokeWidth="1.75"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="h-4 w-4 text-[var(--accent-text)]"
+          className="h-[18px] w-[18px] shrink-0"
         >
           <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
         </svg>
-        <span className="hidden sm:inline">Kaydedilenler</span>
-        <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--accent-text)]">
-          {savedCount}
-        </span>
+        <span className="hidden tabular-nums sm:inline">Kaydedilenler</span>
+        {session.authenticated ? (
+          <span className="text-[12px] font-medium tabular-nums text-[var(--text-muted)] sm:text-[13px] sm:font-normal sm:text-[var(--text-primary)]">
+            {savedCount}
+          </span>
+        ) : null}
       </Link>
 
-      <Link
-        href="/settings#hesap"
-        aria-label="Hesap ve profil tercihleri"
-        className="inline-flex min-h-[44px] max-w-[140px] items-center gap-1.5 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 text-xs font-semibold text-[var(--accent-text)] transition-colors hover:border-[var(--accent)]"
-      >
+      <ThemeToggle />
+
+      {isLoading ? (
         <span
           aria-hidden="true"
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-bold text-[var(--accent-on-solid)]"
+          className="inline-block h-8 w-8 shrink-0 animate-pulse rounded-[2px] bg-[var(--bg-subtle)]"
+        />
+      ) : session.authenticated ? (
+        <Link
+          href="/settings#hesap"
+          aria-label="Kullanıcı Profili ve Ayarlar"
+          aria-current={isSettingsActive ? "page" : undefined}
+          title={session.profile?.displayName || session.user?.email || "Hesabım"}
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[2px] bg-[var(--accent)] text-[12px] font-medium tracking-[0.08em] text-[var(--accent-on-solid)] transition-opacity duration-[120ms] hover:opacity-85"
         >
-          {label.charAt(0).toUpperCase()}
-        </span>
-        <span className="truncate">{label}</span>
-      </Link>
-    </div>
+          {initials}
+        </Link>
+      ) : (
+        <Link
+          href="/login"
+          className="inline-flex h-8 shrink-0 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2.5 text-[12px] font-semibold tracking-[0.04em] text-[var(--text-primary)] transition-colors duration-[120ms] ease-out hover:border-[var(--border-strong)] sm:px-3"
+        >
+          <span className="sm:hidden">Giriş</span>
+          <span className="hidden sm:inline">Giriş Yap</span>
+        </Link>
+      )}
+    </nav>
   );
 }

@@ -3,21 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { CategorizedSizeSelector } from "@/components/settings/CategorizedSizeSelector";
 import { updateUserProfile } from "@/lib/account/client";
 import {
-  ONBOARDING_CLOTHING_SIZES,
   PROFILE_GENDER_DESCRIPTIONS,
   PROFILE_GENDER_LABELS,
   PROFILE_GENDERS,
   type ProfileGender,
   type UserProfile,
 } from "@/lib/account/types";
-import {
-  BRAND_BY_SLUG,
-  BRAND_GROUPS,
-  COMMON_SHOE_SIZES,
-  type BrandSlug,
-} from "@/lib/brands";
+import { BRAND_BY_SLUG, BRAND_GROUPS, type BrandSlug } from "@/lib/brands";
 import { useAccount } from "./AccountProvider";
 
 export function OnboardingClient() {
@@ -25,24 +20,24 @@ export function OnboardingClient() {
 
   if (!isLoading && !session.authenticated) {
     return (
-      <section className="mx-auto max-w-lg space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center">
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">
+      <section className="mx-auto max-w-lg space-y-5 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-8 text-center">
+        <h1 className="font-editorial text-[22px] font-semibold text-[var(--text-primary)]">
           Profil Kurulumu İçin Giriş Gerekli
         </h1>
-        <p className="text-sm text-[var(--text-secondary)]">
+        <p className="text-[13px] text-[var(--text-muted)]">
           Beden ve marka tercihlerinizi kaydetmek için önce hesabınıza giriş
           yapın.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <Link
             href="/login?next=/onboarding"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)]"
+            className="inline-flex h-11 items-center justify-center rounded-[2px] bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)]"
           >
             Giriş Yap
           </Link>
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)]"
+            className="inline-flex h-11 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
           >
             İndirim Akışına Dön
           </Link>
@@ -85,6 +80,12 @@ function OnboardingForm({
   const [clothingSizes, setClothingSizes] = useState<string[]>(
     initialProfile?.clothingSizes ?? []
   );
+  const [outerwearSizes, setOuterwearSizes] = useState<string[]>(
+    initialProfile?.outerwearSizes ?? []
+  );
+  const [pantsSizes, setPantsSizes] = useState<string[]>(
+    initialProfile?.pantsSizes ?? []
+  );
   const [shoeSizes, setShoeSizes] = useState<string[]>(
     initialProfile?.shoeSizes ?? []
   );
@@ -124,6 +125,8 @@ function OnboardingForm({
         display_name: useDefaults ? "" : displayName.trim(),
         gender: useDefaults ? "unisex" : gender,
         clothing_sizes: useDefaults ? [] : clothingSizes,
+        outerwear_sizes: useDefaults ? [] : outerwearSizes,
+        pants_sizes: useDefaults ? [] : pantsSizes,
         shoe_sizes: useDefaults ? [] : shoeSizes,
         favorite_brands: useDefaults ? [] : favoriteBrands,
         onboarding_completed: true,
@@ -152,52 +155,51 @@ function OnboardingForm({
   return (
     <section
       aria-labelledby="onboarding-heading"
-      className="mx-auto w-full max-w-2xl space-y-6 pb-4"
+      className="mx-auto w-full max-w-2xl space-y-8 pb-6"
     >
-      <div className="space-y-2">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-text)]">
-          Tek Seferlik Hızlı Kurulum
-        </div>
+      <div className="space-y-2 border-b border-[var(--border-subtle)] pb-6">
+        <span className="font-mono text-[12px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
+          /onboarding · Hızlı Kurulum
+        </span>
         <h1
           id="onboarding-heading"
-          className="text-2xl font-bold tracking-tight text-[var(--text-primary)]"
+          className="font-editorial text-[26px] font-semibold leading-8 tracking-[-0.02em] text-[var(--text-primary)] md:text-[34px] md:leading-10"
         >
           Radarı Sana Göre Ayarlayalım
         </h1>
-        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+        <p className="text-[13px] leading-relaxed text-[var(--text-muted)]">
           Seçtiğin cinsiyet ve bedenler İndirim Akışında otomatik uygulanır ve
-          bildirim tercihlerinle uyumlu çalışır. Tüm yetişkin kataloğu her zaman
-          erişilebilir kalır; bu tercihleri dilediğinde Ayarlar sayfasından
-          güncelleyebilirsin.
+          bildirim tercihlerinle uyumlu çalışır. Bu tercihleri dilediğinde
+          Ayarlar sayfasından güncelleyebilirsin.
         </p>
       </div>
 
       {errorMessage ? (
         <div
           role="alert"
-          className="rounded-2xl border border-[var(--status-failed-border)]/60 bg-[var(--status-failed-bg)] p-4 text-sm text-[var(--status-failed-text)]"
+          className="border border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] p-4 text-[13px] text-[var(--status-failed-text)]"
         >
           {errorMessage}
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-8">
         {/* Adım 1: Cinsiyet Tercihi */}
-        <fieldset className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
-          <legend className="px-1 text-base font-semibold text-[var(--text-primary)]">
+        <fieldset className="space-y-4 border-b border-[var(--border-subtle)] pb-8">
+          <legend className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]">
             1. Cinsiyet Tercihi
           </legend>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {PROFILE_GENDERS.map((option) => {
               const selected = gender === option;
               return (
                 <label
                   key={option}
                   className={[
-                    "flex min-h-[56px] cursor-pointer flex-col justify-between gap-1 rounded-xl border p-3.5 transition-colors",
+                    "flex cursor-pointer flex-col justify-between gap-1.5 rounded-[2px] border p-4 transition-colors duration-[120ms]",
                     selected
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]",
+                      ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
                   ].join(" ")}
                 >
                   <span className="flex items-center gap-2.5">
@@ -207,13 +209,17 @@ function OnboardingForm({
                       value={option}
                       checked={selected}
                       onChange={() => setGender(option)}
-                      className="h-4 w-4 accent-[var(--accent)]"
+                      className="sr-only"
                     />
-                    <span className="text-sm font-semibold text-[var(--text-primary)]">
+                    <span className="text-[14px] font-semibold">
                       {PROFILE_GENDER_LABELS[option]}
                     </span>
                   </span>
-                  <span className="pl-6 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <span
+                    className={`text-[12px] leading-relaxed ${
+                      selected ? "opacity-80" : "text-[var(--text-muted)]"
+                    }`}
+                  >
                     {PROFILE_GENDER_DESCRIPTIONS[option]}
                   </span>
                 </label>
@@ -223,85 +229,45 @@ function OnboardingForm({
         </fieldset>
 
         {/* Adım 2: Giyim ve Ayakkabı Bedenleri */}
-        <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        <section className="space-y-5 border-b border-[var(--border-subtle)] pb-8">
           <div>
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            <h2 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]">
               2. Bedenlerin (Çoklu Seçim)
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+            <p className="mt-1 text-[13px] text-[var(--text-muted)]">
               Boş bırakırsan tüm bedenler gösterilir. Birden fazla giyim ve
               ayakkabı numarası seçebilirsin.
             </p>
           </div>
 
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-              Giyim Bedenleri (XS – XXL)
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {ONBOARDING_CLOTHING_SIZES.map((size) => {
-                const active = clothingSizes.includes(size);
-                return (
-                  <button
-                    key={size}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() =>
-                      toggleItem(clothingSizes, size, setClothingSizes)
-                    }
-                    className={[
-                      "inline-flex min-h-[44px] min-w-[52px] items-center justify-center rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors",
-                      active
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]",
-                    ].join(" ")}
-                  >
-                    {size}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-              Ayakkabı Numaraları (EU)
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {COMMON_SHOE_SIZES.map((size) => {
-                const active = shoeSizes.includes(size);
-                return (
-                  <button
-                    key={size}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => toggleItem(shoeSizes, size, setShoeSizes)}
-                    className={[
-                      "inline-flex min-h-[44px] min-w-[48px] items-center justify-center rounded-xl border px-3 py-2 text-xs font-semibold transition-colors",
-                      active
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]",
-                    ].join(" ")}
-                  >
-                    {size}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <CategorizedSizeSelector
+            clothingSizes={clothingSizes}
+            outerwearSizes={outerwearSizes}
+            pantsSizes={pantsSizes}
+            shoeSizes={shoeSizes}
+            onToggleClothingSize={(size) =>
+              toggleItem(clothingSizes, size, setClothingSizes)
+            }
+            onToggleOuterwearSize={(size) =>
+              toggleItem(outerwearSizes, size, setOuterwearSizes)
+            }
+            onTogglePantsSize={(size) =>
+              toggleItem(pantsSizes, size, setPantsSizes)
+            }
+            onToggleShoeSize={(size) =>
+              toggleItem(shoeSizes, size, setShoeSizes)
+            }
+          />
         </section>
 
         {/* Adım 3: İsteğe Bağlı Favori Markalar */}
-        <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        <section className="space-y-5 border-b border-[var(--border-subtle)] pb-8">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                3. Favori Markalar{" "}
-                <span className="text-xs font-normal text-[var(--text-muted)]">
-                  (İsteğe Bağlı)
-                </span>
+              <h2 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]">
+                3. Favori Markalar (İsteğe Bağlı)
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+              <p className="mt-1 text-[13px] text-[var(--text-muted)]">
                 {favoriteBrands.length === 0
                   ? "Seçim yapmazsan 20 markanın tamamı gösterilir."
                   : `${favoriteBrands.length} favori marka seçildi.`}
@@ -311,20 +277,20 @@ function OnboardingForm({
               <button
                 type="button"
                 onClick={() => setFavoriteBrands([])}
-                className="inline-flex min-h-[44px] items-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                className="text-[12px] font-medium text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--text-primary)]"
               >
                 Temizle
               </button>
             ) : null}
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-4">
             {BRAND_GROUPS.map((group) => (
               <div
                 key={group.id}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"
+                className="space-y-2.5 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4"
               >
-                <p className="mb-2 text-xs font-semibold text-[var(--text-secondary)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                   {group.label}
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -337,10 +303,10 @@ function OnboardingForm({
                         aria-pressed={active}
                         onClick={() => toggleBrand(slug)}
                         className={[
-                          "inline-flex min-h-[44px] items-center justify-center rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
+                          "inline-flex h-9 items-center justify-center rounded-[2px] border px-3 text-[12px] font-medium transition-colors duration-[120ms]",
                           active
-                            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]",
+                            ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--accent-on-solid)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
                         ].join(" ")}
                       >
                         {BRAND_BY_SLUG[slug].name}
@@ -353,16 +319,13 @@ function OnboardingForm({
           </div>
         </section>
 
-        {/* Görünen Ad (İsteğe Bağlı) */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        {/* Görünen Ad */}
+        <div className="space-y-2">
           <label
             htmlFor="onboarding-display-name"
-            className="block text-sm font-semibold text-[var(--text-primary)]"
+            className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]"
           >
-            Profil Adı{" "}
-            <span className="text-xs font-normal text-[var(--text-muted)]">
-              (İsteğe Bağlı)
-            </span>
+            Profil Adı (İsteğe Bağlı)
           </label>
           <input
             id="onboarding-display-name"
@@ -371,17 +334,17 @@ function OnboardingForm({
             onChange={(event) => setDisplayName(event.target.value)}
             placeholder="Üst çubukta görünecek adın"
             maxLength={80}
-            className="mt-2 min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+            className="h-11 w-full rounded-none border-0 border-b border-[var(--border-subtle)] bg-transparent px-0 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none focus:ring-0"
           />
         </div>
 
         {/* Kaydet / Atla aksiyonları */}
-        <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
           <button
             type="button"
             disabled={isSaving}
             onClick={() => void submitProfile(true)}
-            className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            className="inline-flex h-11 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50"
           >
             Şimdilik Atla
           </button>
@@ -389,7 +352,7 @@ function OnboardingForm({
           <button
             type="submit"
             disabled={isSaving}
-            className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[var(--accent)] px-6 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] transition-colors hover:bg-[var(--accent-strong)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-12 items-center justify-center rounded-[2px] bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSaving ? "Kaydediliyor…" : "Kurulumu Tamamla ve Başla"}
           </button>

@@ -4,58 +4,40 @@ export function CatalogFeedSkeleton() {
       role="status"
       aria-live="polite"
       aria-label="İndirim akışı yükleniyor"
-      className="space-y-5"
+      className="space-y-6"
     >
       <span className="sr-only">İndirim akışı yükleniyor...</span>
 
-      {/* Özet istatistik çubuğu iskeleti */}
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-        {[0, 1, 2].map((index) => (
-          <div
-            key={index}
-            className="h-20 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5"
-          >
-            <div className="h-3 w-20 rounded bg-[var(--bg-subtle)]" />
-            <div className="mt-3 h-6 w-14 rounded bg-[var(--bg-subtle)]" />
+      {/* İki satırlı filtre çubuğu iskeleti */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+          <div className="flex items-center gap-6">
+            <div className="h-4 w-12 animate-pulse bg-[var(--bg-subtle)]" />
+            <div className="h-4 w-16 animate-pulse bg-[var(--bg-subtle)]" />
+            <div className="h-4 w-16 animate-pulse bg-[var(--bg-subtle)]" />
+            <div className="h-4 w-16 animate-pulse bg-[var(--bg-subtle)]" />
           </div>
-        ))}
-      </div>
-
-      {/* Filtre paneli iskeleti */}
-      <div className="animate-pulse space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-        <div className="h-11 w-full rounded-xl bg-[var(--bg-subtle)]" />
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="h-11 rounded-xl bg-[var(--bg-subtle)]" />
-          <div className="h-11 rounded-xl bg-[var(--bg-subtle)]" />
-          <div className="h-11 rounded-xl bg-[var(--bg-subtle)]" />
-          <div className="h-11 rounded-xl bg-[var(--bg-subtle)]" />
+          <div className="flex items-center gap-3">
+            <div className="h-8 w-28 animate-pulse bg-[var(--bg-subtle)]" />
+            <div className="hidden h-6 w-28 animate-pulse bg-[var(--bg-subtle)] sm:block" />
+          </div>
+        </div>
+        <div className="flex items-center justify-between">
+          <div className="h-4 w-40 animate-pulse bg-[var(--bg-subtle)]" />
+          <div className="h-4 w-24 animate-pulse bg-[var(--bg-subtle)]" />
         </div>
       </div>
 
-      {/* Ürün kartı ızgarası iskeleti */}
-      <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {/* 3:4 Editorial 2/4 Sütunlu Ürün Izgarası İskeleti */}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-12">
         {Array.from({ length: 8 }).map((_, index) => (
-          <div
-            key={index}
-            className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
-          >
+          <div key={index} className="flex flex-col gap-2">
             <div className="aspect-[3/4] w-full animate-pulse bg-[var(--bg-subtle)]" />
-            <div className="space-y-3 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="h-3.5 w-20 animate-pulse rounded bg-[var(--bg-subtle)]" />
-                <div className="h-3.5 w-12 animate-pulse rounded bg-[var(--bg-subtle)]" />
-              </div>
-              <div className="space-y-2">
-                <div className="h-4 w-full animate-pulse rounded bg-[var(--bg-subtle)]" />
-                <div className="h-4 w-2/3 animate-pulse rounded bg-[var(--bg-subtle)]" />
-              </div>
-              <div className="h-6 w-28 animate-pulse rounded bg-[var(--bg-subtle)]" />
-              <div className="flex gap-1.5">
-                <div className="h-6 w-10 animate-pulse rounded-md bg-[var(--bg-subtle)]" />
-                <div className="h-6 w-10 animate-pulse rounded-md bg-[var(--bg-subtle)]" />
-                <div className="h-6 w-10 animate-pulse rounded-md bg-[var(--bg-subtle)]" />
-              </div>
-              <div className="h-11 w-full animate-pulse rounded-xl bg-[var(--bg-subtle)]" />
+            <div className="space-y-1.5 pt-1">
+              <div className="h-3 w-16 animate-pulse bg-[var(--bg-subtle)]" />
+              <div className="h-4 w-5/6 animate-pulse bg-[var(--bg-subtle)]" />
+              <div className="h-4 w-24 animate-pulse bg-[var(--bg-subtle)]" />
+              <div className="h-3 w-20 animate-pulse bg-[var(--bg-subtle)]" />
             </div>
           </div>
         ))}

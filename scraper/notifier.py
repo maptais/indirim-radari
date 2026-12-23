@@ -32,7 +32,13 @@ import requests
 from scraper.config import BrandRegistry, load_brand_registry
 from scraper.http_client import SSRFBlockedError, resolve_and_validate_host
 from scraper.models import ADULT_GENDERS, VALID_EVENT_TYPES
-from scraper.normalization import normalize_https_url, normalize_size_label
+from scraper.normalization import (
+    fold_turkish_text,
+    normalize_clothing_size,
+    normalize_https_url,
+    normalize_shoe_size,
+    normalize_size_label,
+)
 
 logger = logging.getLogger("indirim_radari.notifier")
 
@@ -46,8 +52,9 @@ PRODUCT_SNAPSHOT_COLUMNS = (
     "current_price,in_stock_sizes,critical_sizes,is_active"
 )
 ACTIVE_SUBSCRIPTION_COLUMNS = (
-    "id,endpoint,p256dh,auth,genders,sizes,brands,min_discount,"
-    "notify_price_drop,notify_critical_stock,is_active"
+    "id,endpoint,p256dh,auth,genders,sizes,clothing_sizes,outerwear_sizes,"
+    "pants_sizes,shoe_sizes,brands,min_discount,notify_price_drop,"
+    "notify_critical_stock,is_active"
 )
 DELIVERY_KEY_COLUMNS = "event_id,subscription_id,status"
 
@@ -291,6 +298,10 @@ class PushSubscription:
     auth: str
     genders: tuple[str, ...] = ADULT_GENDERS
     sizes: tuple[str, ...] = ()
+    clothing_sizes: tuple[str, ...] = ()
+    outerwear_sizes: tuple[str, ...] = ()
+    pants_sizes: tuple[str, ...] = ()
+    shoe_sizes: tuple[str, ...] = ()
     brands: tuple[str, ...] = ()
     min_discount: int = 0
     notify_price_drop: bool = True
@@ -392,6 +403,10 @@ def parse_subscription_row(row: Mapping[str, Any]) -> PushSubscription:
         else ADULT_GENDERS
     )
     raw_sizes = row.get("sizes") or ()
+    raw_clothing_sizes = row.get("clothing_sizes") or ()
+    raw_outerwear_sizes = row.get("outerwear_sizes") or ()
+    raw_pants_sizes = row.get("pants_sizes") or ()
+    raw_shoe_sizes = row.get("shoe_sizes") or ()
     raw_brands = row.get("brands") or ()
     raw_min_disc = row.get("min_discount", 0)
     try:
@@ -405,6 +420,18 @@ def parse_subscription_row(row: Mapping[str, Any]) -> PushSubscription:
         auth=str(row.get("auth") or "").strip(),
         genders=genders,
         sizes=tuple(str(s).strip() for s in raw_sizes if isinstance(s, str) and s.strip()),
+        clothing_sizes=tuple(
+            str(s).strip() for s in raw_clothing_sizes if isinstance(s, str) and s.strip()
+        ),
+        outerwear_sizes=tuple(
+            str(s).strip() for s in raw_outerwear_sizes if isinstance(s, str) and s.strip()
+        ),
+        pants_sizes=tuple(
+            str(s).strip() for s in raw_pants_sizes if isinstance(s, str) and s.strip()
+        ),
+        shoe_sizes=tuple(
+            str(s).strip() for s in raw_shoe_sizes if isinstance(s, str) and s.strip()
+        ),
         brands=tuple(
             str(b).strip().lower() for b in raw_brands if isinstance(b, str) and b.strip()
         ),
@@ -437,18 +464,220 @@ def expand_subscription_genders(genders: Sequence[str]) -> frozenset[str]:
     return frozenset(allowed)
 
 
-def _normalize_size_set(sizes: Sequence[str], *, category_type: str) -> dict[str, str]:
-    """Beden etiketlerini `normalize_size_label` ile standartlaştırıp `{norm: gösterim}` döner."""
+_SHOE_BUCKET_KEYWORDS: tuple[str, ...] = (
+    "ayakkabi",
+    "sneaker",
+    "cizme",
+    "sandalet",
+    "terlik",
+    "loafer",
+    "mokasen",
+    "stiletto",
+    "topuklu",
+    "babet",
+    "espadril",
+    "krampon",
+    "boots",
+    "footwear",
+    "shoe",
+)
+_CLOTHING_EXCLUSION_BUCKET_KEYWORDS: tuple[str, ...] = (
+    "pantolon",
+    "ceket",
+    "mont",
+    "kaban",
+    "parka",
+    "trenckot",
+    "gomlek",
+    "tisort",
+    "t-shirt",
+    "tshirt",
+    "sweatshirt",
+    "hoodie",
+    "kazak",
+    "hirka",
+    "sort",
+    "shorts",
+    " etek",
+    "skirt",
+    "elbise",
+    "dress",
+    "yelek",
+    "esofman",
+    "jean",
+    "bluz",
+    "canta",
+    "bere",
+    "sapka",
+)
+_OUTERWEAR_BUCKET_KEYWORDS: tuple[str, ...] = (
+    "mont",
+    "kaban",
+    "parka",
+    "trenckot",
+    "trench",
+    "palto",
+    "pardosu",
+    "yagmurluk",
+    "anorak",
+    "puffer",
+    "sisme",
+    "coat",
+    "ceket",
+    "blazer",
+    "yelek",
+    "bomber",
+    "jacket",
+    "vest",
+    "gilet",
+    "harrington",
+    "biker",
+    "varsity",
+    "shacket",
+)
+_PANTS_BUCKET_KEYWORDS: tuple[str, ...] = (
+    "jean",
+    "kot pantolon",
+    "denim pantolon",
+    "jegging",
+    "pantolon",
+    "trouser",
+    "pants",
+    "chino",
+    "palazzo",
+    "culotte",
+    "tayt",
+    "legging",
+    "kapri",
+    "capri",
+    "salvar",
+    "esofman",
+    "jogger",
+    "sweatpant",
+    "track pant",
+    "sort",
+    "shorts",
+    "bermuda",
+    "boardshort",
+    "etek",
+    "skirt",
+    "skort",
+)
+_PANTS_WAIST_SLASH_RE = re.compile(r"^(\d{2})/(\d{2})$")
+_PANTS_WAIST_ONLY_RE = re.compile(r"^W(\d{2})$")
+_VALID_DENIM_LENGTHS: frozenset[int] = frozenset({26, 28, 29, 30, 31, 32, 33, 34, 36, 38})
+
+
+def classify_product_size_bucket(product: ProductSnapshot) -> str:
+    """Ürünü kategoriye duyarlı beden eşleştirmesi için 4 kovadan birine ayırır."""
+    folded_title = fold_turkish_text(product.title or "")
+    cat = (product.category_type or "clothing").strip().lower()
+
+    has_clothing_excl = any(kw in folded_title for kw in _CLOTHING_EXCLUSION_BUCKET_KEYWORDS)
+    has_shoe_kw = any(kw in folded_title for kw in _SHOE_BUCKET_KEYWORDS) or (
+        cat == "mixed" and ("bot" in folded_title and "botanik" not in folded_title and "robot" not in folded_title)
+    )
+
+    if cat == "shoes" and not has_clothing_excl:
+        return "shoes"
+    if has_shoe_kw and not has_clothing_excl:
+        return "shoes"
+
+    has_pants_kw = any(kw in folded_title for kw in _PANTS_BUCKET_KEYWORDS)
+    has_outerwear_kw = any(kw in folded_title for kw in _OUTERWEAR_BUCKET_KEYWORDS)
+
+    if has_outerwear_kw and not has_pants_kw:
+        return "outerwear"
+    if has_pants_kw and not has_outerwear_kw:
+        return "pants"
+    if cat == "shoes":
+        return "shoes"
+    return "tops"
+
+
+def _normalize_size_for_bucket(raw: str, *, bucket: str, category_type: str) -> str:
+    if bucket == "shoes":
+        return normalize_shoe_size(raw)
+    if bucket in ("tops", "outerwear", "pants"):
+        return normalize_clothing_size(raw)
+    return normalize_size_label(raw, category_type=category_type)
+
+
+def _extract_pants_waist(normalized_size: str) -> str | None:
+    slash = _PANTS_WAIST_SLASH_RE.match(normalized_size)
+    if slash:
+        waist, length = int(slash.group(1)), int(slash.group(2))
+        if 22 <= waist <= 50 and length in _VALID_DENIM_LENGTHS:
+            return str(waist)
+    waist_only = _PANTS_WAIST_ONLY_RE.match(normalized_size)
+    if waist_only:
+        waist = int(waist_only.group(1))
+        if 22 <= waist <= 50:
+            return str(waist)
+    return None
+
+
+def _normalize_size_set(
+    sizes: Sequence[str],
+    *,
+    category_type: str,
+    bucket: str = "tops",
+) -> dict[str, str]:
+    """Beden etiketlerini standartlaştırıp `{anahtar: gösterim}` döner."""
     normalized: dict[str, str] = {}
     for raw in sizes:
         if not isinstance(raw, str) or not raw.strip():
             continue
         try:
-            norm = normalize_size_label(raw, category_type=category_type)
+            norm = _normalize_size_for_bucket(
+                raw, bucket=bucket, category_type=category_type
+            )
         except ValueError:
             norm = raw.strip().upper()
         normalized.setdefault(norm, norm)
+        if bucket == "pants":
+            waist = _extract_pants_waist(norm)
+            if waist and waist not in normalized:
+                normalized[waist] = norm
     return normalized
+
+
+def _resolve_subscription_sizes_for_bucket(
+    subscription: PushSubscription,
+    bucket: str,
+) -> tuple[bool, tuple[str, ...]]:
+    """Aboneliğin ilgili kategori kovasındaki hedef bedenlerini döner.
+
+    Dönüş: `(uses_size_filter, target_sizes)`
+    - Kategori bazlı sütunlardan biri doluysa kesin kova eşleşmesi uygulanır
+      (`42` pantolon ile `42` ayakkabı asla karışmaz).
+    - Tüm kategori bazlı sütunlar boşsa eski `subscription.sizes` sütunu kullanılır.
+    """
+    has_categorized = bool(
+        subscription.clothing_sizes
+        or subscription.outerwear_sizes
+        or subscription.pants_sizes
+        or subscription.shoe_sizes
+    )
+    if not has_categorized:
+        return bool(subscription.sizes), subscription.sizes
+
+    if bucket == "shoes":
+        return True, subscription.shoe_sizes
+    if bucket == "tops":
+        return True, subscription.clothing_sizes
+    if bucket == "outerwear":
+        if subscription.outerwear_sizes:
+            return True, subscription.outerwear_sizes
+        if not subscription.pants_sizes and subscription.clothing_sizes:
+            return True, subscription.clothing_sizes
+        return True, ()
+    # pants
+    if subscription.pants_sizes:
+        return True, subscription.pants_sizes
+    if not subscription.outerwear_sizes and subscription.clothing_sizes:
+        return True, subscription.clothing_sizes
+    return True, ()
 
 
 def match_event_to_subscription(
@@ -490,36 +719,47 @@ def match_event_to_subscription(
         if event.brand not in allowed_brands:
             return False, ()
 
-    # 4. Minimum indirim ve beden eşleşmesi
+    # 4. Minimum indirim ve kategoriye duyarlı beden eşleşmesi
     category_type = product.category_type or "clothing"
-    user_sizes = _normalize_size_set(subscription.sizes, category_type=category_type)
+    bucket = classify_product_size_bucket(product)
+    uses_size_filter, raw_target_sizes = _resolve_subscription_sizes_for_bucket(
+        subscription, bucket
+    )
+    if uses_size_filter and not raw_target_sizes:
+        return False, ()
+
+    user_sizes = _normalize_size_set(
+        raw_target_sizes, category_type=category_type, bucket=bucket
+    )
 
     if event.event_type == "price_drop":
         if event.discount_rate < Decimal(subscription.min_discount):
             return False, ()
 
         available_sizes = _normalize_size_set(
-            product.in_stock_sizes, category_type=category_type
+            product.in_stock_sizes, category_type=category_type, bucket=bucket
         )
-        if user_sizes:
-            matched = tuple(sorted(set(user_sizes).intersection(available_sizes)))
-            if not matched:
+        if uses_size_filter:
+            matched_keys = set(user_sizes).intersection(available_sizes)
+            if not matched_keys:
                 return False, ()
+            matched = tuple(sorted({available_sizes[k] for k in matched_keys}))
             return True, matched
-        return True, tuple(sorted(available_sizes))
+        return True, tuple(sorted(set(available_sizes.values())))
 
     # critical_stock
     critical_sizes = _normalize_size_set(
-        event.affected_sizes, category_type=category_type
+        event.affected_sizes, category_type=category_type, bucket=bucket
     )
     if not critical_sizes:
         return False, ()
-    if user_sizes:
-        matched = tuple(sorted(set(user_sizes).intersection(critical_sizes)))
-        if not matched:
+    if uses_size_filter:
+        matched_keys = set(user_sizes).intersection(critical_sizes)
+        if not matched_keys:
             return False, ()
+        matched = tuple(sorted({critical_sizes[k] for k in matched_keys}))
         return True, matched
-    return True, tuple(sorted(critical_sizes))
+    return True, tuple(sorted(set(critical_sizes.values())))
 
 
 def _format_price_tr(value: Decimal | None, currency: str) -> str:
