@@ -17,7 +17,12 @@ export const PUBLIC_SCRAPE_STATUS_COLUMNS =
 
 export const STATUS_PRODUCT_COUNT_COLUMN = "id";
 
-export type ScrapeRunStatus = "complete" | "partial" | "failed" | "no_data";
+export type ScrapeRunStatus =
+  | "complete"
+  | "partial"
+  | "failed"
+  | "no_data"
+  | "disabled";
 
 export interface RawPublicScrapeStatusRow {
   run_id: string | null;
@@ -41,6 +46,7 @@ export interface BrandScrapeStatus {
   name: string;
   group: BrandGroupId;
   categoryType: BrandCategoryType;
+  enabled: boolean;
   hasData: boolean;
   runId: string | null;
   status: ScrapeRunStatus;
@@ -59,6 +65,8 @@ export interface BrandScrapeStatus {
 
 export interface GroupScrapeStatusSummary {
   totalBrands: number;
+  enabledBrands: number;
+  disabledCount: number;
   completeCount: number;
   partialCount: number;
   failedCount: number;
@@ -84,6 +92,8 @@ export interface StatusCatalogSummary {
 export interface StatusOverviewSummary {
   totalGroups: number;
   totalBrands: number;
+  enabledBrands: number;
+  disabledCount: number;
   completeCount: number;
   partialCount: number;
   failedCount: number;

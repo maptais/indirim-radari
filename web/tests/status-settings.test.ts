@@ -161,10 +161,12 @@ describe("Faz 10 — Sistem Durumu (/status) Veri Katmanı ve Güvenlik", () => 
 
     assert.equal(result.summary.totalGroups, 5);
     assert.equal(result.summary.totalBrands, 20);
+    assert.equal(result.summary.enabledBrands, 17);
+    assert.equal(result.summary.disabledCount, 3);
     assert.equal(result.summary.completeCount, 1);
     assert.equal(result.summary.partialCount, 1);
     assert.equal(result.summary.failedCount, 1);
-    assert.equal(result.summary.noDataCount, 17);
+    assert.equal(result.summary.noDataCount, 14);
     assert.equal(result.summary.budgetExhaustedCount, 1);
 
     // Eksik taramalı marka (ör. bershka) güvenli varsayılanla gelir
@@ -255,10 +257,91 @@ describe("Faz 10 — Sistem Durumu (/status) Veri Katmanı ve Güvenlik", () => 
     assert.equal(missingConfig.errorCode, "config_missing");
     assert.equal(missingConfig.groups.length, 5);
 
-    // Boş veri gruplama doğrulaması
+    // Boş veri gruplama doğrulaması (17 aktif + 3 pasif marka)
     const emptyBuilt = buildBrandGroupStatuses([]);
     assert.equal(emptyBuilt.summary.totalBrands, BRAND_CATALOG.length);
-    assert.equal(emptyBuilt.summary.noDataCount, 20);
+    assert.equal(emptyBuilt.summary.enabledBrands, 17);
+    assert.equal(emptyBuilt.summary.disabledCount, 3);
+    assert.equal(emptyBuilt.summary.noDataCount, 17);
+  });
+
+  it("config/brands.json enabled=false markaları (mango, mango_outlet, adidas_outlet) Başarısız saymaz ve Devre Dışı olarak ayırır", () => {
+    const brandsJson = JSON.parse(
+      fs.readFileSync(
+        path.resolve(process.cwd(), "..", "config", "brands.json"),
+        "utf8"
+      )
+    ) as { brands: Array<{ slug: string; enabled: boolean }> };
+
+    const jsonEnabledMap = new Map(
+      brandsJson.brands.map((b) => [b.slug, b.enabled])
+    );
+    for (const meta of BRAND_CATALOG) {
+      assert.equal(
+        meta.enabled,
+        jsonEnabledMap.get(meta.slug),
+        `brands.ts enabled bayrağı config/brands.json ile eşleşmeli: ${meta.slug}`
+      );
+    }
+
+    // Devre dışı markalarda geçmiş failed kayıtları olsa bile kırmızı failedCount artmamalı
+    const rows: RawPublicScrapeStatusRow[] = [
+      {
+        run_id: "00000000-0000-4000-8000-000000000010",
+        group_name: "mango/trendyol",
+        brand: "mango",
+        status: "failed",
+        started_at: "2026-12-25T12:45:00.000Z",
+        finished_at: "2026-12-25T12:45:02.000Z",
+        duration_ms: 2_000,
+        scraped_count: 0,
+        upserted_count: 0,
+        deactivated_count: 0,
+        events_created_count: 0,
+        budget_exhausted: false,
+        error_code: "ANTI_BOT_CHALLENGE",
+        active_product_count: 0,
+      },
+      {
+        run_id: "00000000-0000-4000-8000-000000000011",
+        group_name: "independent_shoes",
+        brand: "adidas_outlet",
+        status: "failed",
+        started_at: "2026-12-25T12:45:00.000Z",
+        finished_at: "2026-12-25T12:45:02.000Z",
+        duration_ms: 2_000,
+        scraped_count: 0,
+        upserted_count: 0,
+        deactivated_count: 0,
+        events_created_count: 0,
+        budget_exhausted: false,
+        error_code: "HTTP_403",
+        active_product_count: 0,
+      },
+    ];
+
+    const built = buildBrandGroupStatuses(rows);
+    assert.equal(built.summary.enabledBrands, 17);
+    assert.equal(built.summary.disabledCount, 3);
+    assert.equal(built.summary.failedCount, 0);
+
+    const mangoGroup = built.groups.find((g) => g.id === "mango/trendyol");
+    assert.ok(mangoGroup);
+    assert.equal(mangoGroup.summary.enabledBrands, 2);
+    assert.equal(mangoGroup.summary.disabledCount, 2);
+    assert.equal(mangoGroup.summary.failedCount, 0);
+
+    const mango = mangoGroup.brands.find((b) => b.slug === "mango");
+    assert.ok(mango);
+    assert.equal(mango.enabled, false);
+    assert.equal(mango.status, "disabled");
+    assert.equal(mango.errorCode, null);
+
+    const shoesGroup = built.groups.find((g) => g.id === "independent_shoes");
+    assert.ok(shoesGroup);
+    assert.equal(shoesGroup.summary.enabledBrands, 5);
+    assert.equal(shoesGroup.summary.disabledCount, 1);
+    assert.equal(shoesGroup.summary.failedCount, 0);
   });
 });
 

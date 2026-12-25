@@ -24,11 +24,13 @@ from scraper.adapters.independent_shoes import (
     _parse_puma_listing_html,
     _parse_sneaksup_listing_html,
 )
-from scraper.adapters.inditex import INDITEX_BRAND_SPECS, ZaraScraper
+from scraper.adapters.inditex import INDITEX_BRAND_SPECS, MassimoDuttiScraper, ZaraScraper, extract_adult_categories
 from scraper.adapters.trendyol import (
+    TrendyolManScraper,
     extract_trendyol_detail_variants,
     extract_trendyol_ssr_products,
 )
+from scraper.storage import DryRunStorage
 from scraper.base import sanitize_error_code
 from scraper.config import load_brand_registry
 from scraper.http_client import (
@@ -268,7 +270,7 @@ class TestLiveFormatParsers(unittest.TestCase):
         finally:
             df.close()
 
-        # H&M plpList + redPrice/whitePrice
+        # H&M plpList + redPrice/whitePrice + "NO SIZE" idempotent normalization
         hm_cfg = reg.get_brand("hm")
         hm = HMScraper(hm_cfg, http_client=SafeHttpClient(hm_cfg.allowed_domains, transport=dummy, http2=False))
         try:
@@ -281,6 +283,9 @@ class TestLiveFormatParsers(unittest.TestCase):
                 }
             )
             self.assertEqual((cur, lst), (Decimal("509.00"), Decimal("849.99")))
+            no_sz = hm._extract_sizes({"sizes": [{"name": "NO SIZE", "inStock": True}]})
+            self.assertEqual(len(no_sz), 1)
+            self.assertEqual(no_sz[0].size, "ONE SIZE")
         finally:
             hm.close()
 
@@ -360,6 +365,184 @@ class TestLiveFormatParsers(unittest.TestCase):
         self.assertEqual(len(puma_det["variants"]), 2)
         self.assertTrue(puma_det["variants"][0]["inStock"])
         self.assertFalse(puma_det["variants"][1]["inStock"])
+
+    def test_instreet_rsc_fallback_sneaksup_pageindex_and_jackjones_jsonld_fallback(self) -> None:
+        # In Street RSC products fallback + page= pagination
+        ins_rsc_html = (
+            r'<html><body><script>self.__next_f.push([1,"{\"products\":['
+            r'{\"brandName\":\"Nike\",\"productId\":\"1\",\"sku\":\"101118394\",\"price\":4000,'
+            r'\"discountRate\":20,\"imageUrl\":\"https://floimages.mncdn.com/p1.jpg\",'
+            r'\"name\":\"Air Max Erkek\",\"relativeUrl\":\"/urun/nike-air-max-101118394\"}'
+            r']}"])</script></body></html>'
+        )
+        rsc_items, rsc_next = _parse_instreet_listing_html(
+            ins_rsc_html,
+            current_url="https://www.instreet.com.tr/ayakkabi?cinsiyet=erkek&sayfa=1",
+            page_num=1,
+        )
+        self.assertEqual(len(rsc_items), 1)
+        self.assertEqual(rsc_items[0]["sku"], "101118394")
+        self.assertEqual(rsc_items[0]["originalPrice"], 5000.0)
+        self.assertIsNone(rsc_next)
+
+        # SneaksUp pageIndex=2 pagination when hasNextPage is True
+        snk_html = (
+            '<script id="__NEXT_DATA__">'
+            '{"props":{"pageProps":{"productList":{"products":{"hasNextPage":true,"totalPages":5,'
+            '"data":[{"variantId":66843,"productName":"Air Force 1","brandName":"Nike",'
+            '"slug":"nike-af1-p-66843","price":{"oldPrice":7499,"newPrice":6374.15,"currencyCode":"TRY"},'
+            '"pictures":[{"url":"https://img-phantomsneaksup.sm.mncdn.com/af1.jpg"}],'
+            '"variants":[{"specValueName":"42","quantity":2}]}]}}}}}</script>'
+        )
+        snk_items, snk_next = _parse_sneaksup_listing_html(
+            snk_html,
+            current_url="https://www.sneaksup.com/erkek-ayakkabi",
+            page_num=1,
+        )
+        self.assertEqual(len(snk_items), 1)
+        self.assertEqual(snk_next, "https://www.sneaksup.com/erkek-ayakkabi?pageIndex=2")
+
+        # Jack & Jones JSON-LD ItemList fallback (non-tile DOM)
+        jj_ld_html = (
+            '<script type="application/ld+json">'
+            '{"@type":"ItemList","itemListElement":[{"@type":"ListItem","item":{"@type":"Product",'
+            '"sku":"12266535","name":"Erkek Denim Ceket","url":"https://www.jackjones.com.tr/tr-tr/product/12266535/ceket",'
+            '"image":"https://images.jackjones.com.tr/12266535.png",'
+            '"offers":{"price":1899,"priceCurrency":"TRY"}}}]}</script>'
+        )
+        jj_items = _parse_jackjones_listing_html(jj_ld_html, section_gender="men")
+        self.assertEqual(len(jj_items), 1)
+        self.assertEqual(jj_items[0]["salePrice"], Decimal("1899.00"))
+
+    def test_inditex_skips_editorial_and_merges_inline_products_with_product_ids(self) -> None:
+        cats_payload = {
+            "categories": [
+                {
+                    "id": 1,
+                    "name": "ERKEK",
+                    "sectionName": "MAN",
+                    "subcategories": [
+                        {"id": 10, "name": "-", "sectionName": "MAN"},
+                        {"id": 11, "name": "THE SELECTION", "sectionName": "MAN"},
+                        {"id": 12, "name": "EDİTORYAL", "sectionName": "MAN"},
+                        {"id": 13, "name": "Ceket | Mont", "sectionName": "MAN"},
+                    ],
+                }
+            ]
+        }
+        targets = extract_adult_categories(cats_payload, max_per_gender=8)
+        self.assertEqual([t.category_id for t in targets], ["13"])
+
+        # ITXREST inline 1 product + extra productIds fetched via productsArray
+        reg = load_brand_registry()
+        md_cfg = reg.get_brand("massimodutti")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            path = request.url.path
+            if path.endswith("/category"):
+                return httpx.Response(200, json=cats_payload)
+            if "/category/13/product" in path:
+                return httpx.Response(
+                    200,
+                    json={
+                        "products": [
+                            {
+                                "id": "1001",
+                                "name": "Keten Ceket",
+                                "sectionName": "MAN",
+                                "price": 250000,
+                                "sizes": [{"name": "M", "availability": "in_stock"}],
+                            }
+                        ],
+                        "productIds": ["1001", "1002"],
+                    },
+                )
+            if path.endswith("/productsArray"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "products": [
+                            {
+                                "id": "1002",
+                                "name": "Yün Kaban",
+                                "sectionName": "MAN",
+                                "price": 450000,
+                                "sizes": [{"name": "L", "availability": "in_stock"}],
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(404)
+
+        http = SafeHttpClient(md_cfg.allowed_domains, transport=httpx.MockTransport(handler), http2=False)
+        sc = MassimoDuttiScraper(md_cfg, http_client=http)
+        try:
+            res = sc.run(DryRunStorage(), section="all")
+        finally:
+            sc.close()
+            http.close()
+
+        self.assertEqual(res.run.status, "complete")
+        self.assertEqual(res.run.scraped_count, 2)
+
+    def test_trendyol_429_backoff_and_graceful_detail_fallback(self) -> None:
+        reg = load_brand_registry()
+        tm_cfg = reg.get_brand("trendyolman")
+        sleeps: list[float] = []
+        listing_calls = {"n": 0}
+        detail_calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            path = request.url.path
+            if "erkek-x-g2" in path:
+                listing_calls["n"] += 1
+                if listing_calls["n"] == 1:
+                    return httpx.Response(429, headers={"Retry-After": "1"}, text="rate limited")
+                return httpx.Response(
+                    200,
+                    json={
+                        "result": {
+                            "products": [
+                                {
+                                    "id": "9901",
+                                    "name": "Erkek Gömlek",
+                                    "price": {"discountedPrice": 599.0, "originalPrice": 899.0},
+                                    "imageUrl": "https://cdn.dsmcdn.com/9901.jpg",
+                                    "allVariants": [{"attributeValue": "M", "inStock": True, "quantity": 5}],
+                                }
+                            ]
+                        }
+                    },
+                )
+            if "urun-p-9901" in path:
+                detail_calls["n"] += 1
+                return httpx.Response(429, headers={"Retry-After": "1"}, text="detail 429")
+            return httpx.Response(200, json={"result": {"products": []}})
+
+        http = SafeHttpClient(
+            tm_cfg.allowed_domains,
+            transport=httpx.MockTransport(handler),
+            http2=False,
+            max_retries=0,
+            sleep=sleeps.append,
+        )
+        sc = TrendyolManScraper(
+            tm_cfg,
+            http_client=http,
+            max_429_retries=2,
+            sleep=sleeps.append,
+        )
+        try:
+            res = sc.run(DryRunStorage(), section="all")
+        finally:
+            sc.close()
+            http.close()
+
+        # Liste 429'dan retry ile kurtulur; detay 429 ise tüm taramayı çökertmeden liste verisini korur.
+        self.assertEqual(res.run.status, "complete")
+        self.assertEqual(res.run.scraped_count, 1)
+        self.assertGreaterEqual(listing_calls["n"], 2)
+        self.assertGreaterEqual(len(sleeps), 2)
 
 
 if __name__ == "__main__":

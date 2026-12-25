@@ -67,6 +67,7 @@ function getStatusIndicator(status: ScrapeRunStatus): {
   label: string;
   dotClass: string;
   textClass: string;
+  badgeClass?: string;
 } {
   switch (status) {
     case "complete":
@@ -87,6 +88,14 @@ function getStatusIndicator(status: ScrapeRunStatus): {
         dotClass: "bg-[var(--sale-red)]",
         textClass: "text-[var(--status-failed-text)]",
       };
+    case "disabled":
+      return {
+        label: "Devre Dışı / Pasif",
+        dotClass: "bg-[var(--text-muted)]",
+        textClass: "text-[var(--text-muted)]",
+        badgeClass:
+          "inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.04em]",
+      };
     case "no_data":
     default:
       return {
@@ -99,9 +108,14 @@ function getStatusIndicator(status: ScrapeRunStatus): {
 
 function BrandStatusRow({ brand }: { brand: BrandScrapeStatus }) {
   const indicator = getStatusIndicator(brand.status);
+  const isDisabled = brand.status === "disabled" || !brand.enabled;
 
   return (
-    <div className="grid grid-cols-2 items-center gap-x-4 gap-y-3 py-4 md:grid-cols-12">
+    <div
+      className={`grid grid-cols-2 items-center gap-x-4 gap-y-3 py-4 md:grid-cols-12 ${
+        isDisabled ? "opacity-65" : ""
+      }`}
+    >
       {/* Marka & Kategori */}
       <div className="col-span-2 flex min-w-0 flex-col gap-0.5 md:col-span-4">
         <span className="font-editorial truncate text-[15px] font-semibold uppercase leading-[22px] tracking-[0.04em] text-[var(--text-primary)] sm:text-[16px]">
@@ -110,12 +124,17 @@ function BrandStatusRow({ brand }: { brand: BrandScrapeStatus }) {
         <span className="truncate text-[13px] leading-[18px] text-[var(--text-muted)]">
           {brand.slug} · {getCategoryLabel(brand.categoryType)}
         </span>
-        {brand.budgetExhausted ? (
+        {isDisabled ? (
+          <span className="mt-1 text-[11px] text-[var(--text-muted)]">
+            Tarama kapsamı dışında bırakıldı (pasif)
+          </span>
+        ) : null}
+        {!isDisabled && brand.budgetExhausted ? (
           <span className="mt-1 text-[11px] font-medium text-[var(--text-secondary)]">
             210 sn bütçe doldu — kısmi veri korundu
           </span>
         ) : null}
-        {brand.errorCode ? (
+        {!isDisabled && brand.errorCode ? (
           <span className="mt-1 font-mono text-[11px] text-[var(--status-failed-text)]">
             {brand.errorCode}
             {brand.errorLabel ? ` · ${brand.errorLabel}` : ""}
@@ -139,23 +158,41 @@ function BrandStatusRow({ brand }: { brand: BrandScrapeStatus }) {
           Son Tarama
         </span>
         <span className="truncate font-mono text-[12px] leading-[16px] tracking-[0.02em] text-[var(--text-primary)] tabular-nums">
-          {formatDurationMs(brand.durationMs)} ·{" "}
-          {formatTimestamp(brand.finishedAt)}
+          {isDisabled
+            ? "Pasif marka"
+            : `${formatDurationMs(brand.durationMs)} · ${formatTimestamp(
+                brand.finishedAt
+              )}`}
         </span>
       </div>
 
       {/* Durum */}
       <div className="col-span-2 flex items-center justify-start gap-2 md:col-span-2 md:justify-end">
-        <span
-          aria-hidden="true"
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${indicator.dotClass}`}
-        />
-        <span
-          title={`Durum: ${brand.status}`}
-          className={`text-[13px] leading-[18px] ${indicator.textClass}`}
-        >
-          {indicator.label}
-        </span>
+        {indicator.badgeClass ? (
+          <span
+            title={`Durum: ${brand.status}`}
+            className={`${indicator.badgeClass} ${indicator.textClass}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${indicator.dotClass}`}
+            />
+            {indicator.label}
+          </span>
+        ) : (
+          <>
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${indicator.dotClass}`}
+            />
+            <span
+              title={`Durum: ${brand.status}`}
+              className={`text-[13px] leading-[18px] ${indicator.textClass}`}
+            >
+              {indicator.label}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );
@@ -174,7 +211,8 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
       >
         <div className="flex flex-col gap-1">
           <span className="font-mono text-[12px] font-medium uppercase leading-4 tracking-[0.02em] text-[var(--text-muted)]">
-            /status · {summary.totalGroups} GRUP · {summary.totalBrands} MARKA
+            /status · {summary.totalGroups} GRUP · {summary.enabledBrands} AKTİF MARKA
+            {summary.disabledCount > 0 ? ` · ${summary.disabledCount} PASİF` : ""}
           </span>
           <h1
             id="status-heading"
@@ -235,11 +273,14 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
               Aktif Mağaza
             </span>
             <span className="font-editorial text-[26px] font-semibold leading-[32px] tracking-[-0.02em] text-[var(--text-primary)] tabular-nums md:text-[36px] md:leading-[42px]">
-              {activeBrandsCount} / {summary.totalBrands}
+              {activeBrandsCount} / {summary.enabledBrands}
             </span>
             <span className="text-[12px] leading-[18px] text-[var(--text-muted)] sm:text-[13px]">
               {summary.completeCount} tam · {summary.partialCount} kısmi ·{" "}
               {summary.failedCount} hata
+              {summary.disabledCount > 0
+                ? ` · ${summary.disabledCount} pasif`
+                : ""}
             </span>
           </div>
 
@@ -300,7 +341,10 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
                   {group.label}
                 </h2>
                 <span className="text-[12px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[var(--text-muted)] tabular-nums">
-                  {groupActiveCount} / {group.summary.totalBrands} Aktif
+                  {groupActiveCount} / {group.summary.enabledBrands} Aktif
+                  {group.summary.disabledCount > 0
+                    ? ` · ${group.summary.disabledCount} Pasif`
+                    : ""}
                 </span>
               </div>
 

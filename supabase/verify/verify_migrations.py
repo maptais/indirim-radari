@@ -25,6 +25,7 @@ EXPECTED_MIGRATIONS = [
     "20261215000300_create_public_views_and_rls.sql",
     "20261222000100_create_user_accounts_and_saved_products.sql",
     "20261224000100_add_category_specific_sizes.sql",
+    "20261225000100_fix_public_scrape_status_ordering.sql",
 ]
 
 ACCOUNT_TABLES = [
@@ -150,16 +151,18 @@ def main() -> int:
     m3 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[2]).read_text(encoding="utf-8")
     m4 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[3]).read_text(encoding="utf-8")
     m5 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[4]).read_text(encoding="utf-8")
+    m6 = (MIGRATIONS_DIR / EXPECTED_MIGRATIONS[5]).read_text(encoding="utf-8")
     v2 = (VERIFY_DIR / "faz2_verification.sql").read_text(encoding="utf-8")
     v11 = (VERIFY_DIR / "faz11_migration_rehearsal.sql").read_text(encoding="utf-8")
 
-    # 1. Sözdizimi dengesi (tüm 7 SQL dosyası)
+    # 1. Sözdizimi dengesi (tüm 8 SQL dosyası)
     for name, content in [
         (EXPECTED_MIGRATIONS[0], m1),
         (EXPECTED_MIGRATIONS[1], m2),
         (EXPECTED_MIGRATIONS[2], m3),
         (EXPECTED_MIGRATIONS[3], m4),
         (EXPECTED_MIGRATIONS[4], m5),
+        (EXPECTED_MIGRATIONS[5], m6),
         ("faz2_verification.sql", v2),
         ("faz11_migration_rehearsal.sql", v11),
     ]:
@@ -202,6 +205,7 @@ def main() -> int:
         (EXPECTED_MIGRATIONS[2], m3),
         (EXPECTED_MIGRATIONS[3], m4),
         (EXPECTED_MIGRATIONS[4], m5),
+        (EXPECTED_MIGRATIONS[5], m6),
     ]:
         if re.search(r"\bDROP\s+TABLE\b|\bTRUNCATE\b", content, re.IGNORECASE):
             raise AssertionError(f"{name}: Yükseltme sırasında yıkıcı DROP TABLE/TRUNCATE tespit edildi.")
@@ -301,6 +305,16 @@ def main() -> int:
     assert "ADD COLUMN IF NOT EXISTS shoe_sizes text[] NOT NULL DEFAULT '{}'::text[]" in m5
     if re.search(r"\bGRANT\b|\bDISABLE\s+ROW\s+LEVEL\s+SECURITY\b|\bDROP\s+POLICY\b", m5, re.IGNORECASE):
         raise AssertionError("GÜVENLİK HATASI: M5 mevcut RLS/GRANT kurallarını değiştirmemelidir!")
+
+    # 8. Migrasyon 6: public_scrape_status sıralama düzeltmesi (created_at DESC + error_detail hariç)
+    assert "CREATE OR REPLACE FUNCTION private.get_public_scrape_status()" in m6
+    assert "sr.created_at DESC" in m6
+    assert "sr.started_at DESC" in m6
+    fn_body_m6 = m6.split("AS $$", 1)[1].split("$$;", 1)[0]
+    assert "error_detail" not in fn_body_m6
+    assert "*" not in fn_body_m6 or "COUNT(*)" in fn_body_m6
+    if re.search(r"\bDISABLE\s+ROW\s+LEVEL\s+SECURITY\b|\bDROP\s+POLICY\b", m6, re.IGNORECASE):
+        raise AssertionError("GÜVENLİK HATASI: M6 mevcut RLS politikalarını değiştirmemelidir!")
 
     summary = {
         "status": "OK",

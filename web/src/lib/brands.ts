@@ -56,6 +56,7 @@ export interface BrandMeta {
   readonly name: string;
   readonly group: BrandGroupId;
   readonly categoryType: BrandCategoryType;
+  readonly enabled: boolean;
 }
 
 export const BRAND_GROUPS: readonly BrandGroupMeta[] = [
@@ -94,27 +95,31 @@ export const BRAND_GROUPS: readonly BrandGroupMeta[] = [
 ] as const;
 
 export const BRAND_CATALOG: readonly BrandMeta[] = [
-  { slug: "zara", name: "Zara", group: "inditex", categoryType: "clothing" },
-  { slug: "pullandbear", name: "Pull&Bear", group: "inditex", categoryType: "clothing" },
-  { slug: "bershka", name: "Bershka", group: "inditex", categoryType: "clothing" },
-  { slug: "lefties", name: "Lefties", group: "inditex", categoryType: "clothing" },
-  { slug: "massimodutti", name: "Massimo Dutti", group: "inditex", categoryType: "clothing" },
-  { slug: "fashfed", name: "Eren/FashFed", group: "eren", categoryType: "mixed" },
-  { slug: "mango", name: "Mango", group: "mango/trendyol", categoryType: "clothing" },
-  { slug: "mango_outlet", name: "Mango Outlet", group: "mango/trendyol", categoryType: "clothing" },
-  { slug: "trendyolmilla", name: "TrendyolMilla", group: "mango/trendyol", categoryType: "clothing" },
-  { slug: "trendyolman", name: "TrendyolMan", group: "mango/trendyol", categoryType: "clothing" },
-  { slug: "defacto", name: "DeFacto", group: "independent_clothing", categoryType: "clothing" },
-  { slug: "hm", name: "H&M", group: "independent_clothing", categoryType: "clothing" },
-  { slug: "mavi", name: "Mavi", group: "independent_clothing", categoryType: "clothing" },
-  { slug: "jackjones", name: "Jack & Jones", group: "independent_clothing", categoryType: "clothing" },
-  { slug: "barcin", name: "Barçın", group: "independent_shoes", categoryType: "shoes" },
-  { slug: "sportive", name: "Sportive", group: "independent_shoes", categoryType: "shoes" },
-  { slug: "instreet", name: "In Street", group: "independent_shoes", categoryType: "shoes" },
-  { slug: "sneaksup", name: "SneaksUp", group: "independent_shoes", categoryType: "shoes" },
-  { slug: "adidas_outlet", name: "Adidas Outlet", group: "independent_shoes", categoryType: "shoes" },
-  { slug: "puma_outlet", name: "Puma Outlet", group: "independent_shoes", categoryType: "shoes" },
+  { slug: "zara", name: "Zara", group: "inditex", categoryType: "clothing", enabled: true },
+  { slug: "pullandbear", name: "Pull&Bear", group: "inditex", categoryType: "clothing", enabled: true },
+  { slug: "bershka", name: "Bershka", group: "inditex", categoryType: "clothing", enabled: true },
+  { slug: "lefties", name: "Lefties", group: "inditex", categoryType: "clothing", enabled: true },
+  { slug: "massimodutti", name: "Massimo Dutti", group: "inditex", categoryType: "clothing", enabled: true },
+  { slug: "fashfed", name: "Eren/FashFed", group: "eren", categoryType: "mixed", enabled: true },
+  { slug: "mango", name: "Mango", group: "mango/trendyol", categoryType: "clothing", enabled: false },
+  { slug: "mango_outlet", name: "Mango Outlet", group: "mango/trendyol", categoryType: "clothing", enabled: false },
+  { slug: "trendyolmilla", name: "TrendyolMilla", group: "mango/trendyol", categoryType: "clothing", enabled: true },
+  { slug: "trendyolman", name: "TrendyolMan", group: "mango/trendyol", categoryType: "clothing", enabled: true },
+  { slug: "defacto", name: "DeFacto", group: "independent_clothing", categoryType: "clothing", enabled: true },
+  { slug: "hm", name: "H&M", group: "independent_clothing", categoryType: "clothing", enabled: true },
+  { slug: "mavi", name: "Mavi", group: "independent_clothing", categoryType: "clothing", enabled: true },
+  { slug: "jackjones", name: "Jack & Jones", group: "independent_clothing", categoryType: "clothing", enabled: true },
+  { slug: "barcin", name: "Barçın", group: "independent_shoes", categoryType: "shoes", enabled: true },
+  { slug: "sportive", name: "Sportive", group: "independent_shoes", categoryType: "shoes", enabled: true },
+  { slug: "instreet", name: "In Street", group: "independent_shoes", categoryType: "shoes", enabled: true },
+  { slug: "sneaksup", name: "SneaksUp", group: "independent_shoes", categoryType: "shoes", enabled: true },
+  { slug: "adidas_outlet", name: "Adidas Outlet", group: "independent_shoes", categoryType: "shoes", enabled: false },
+  { slug: "puma_outlet", name: "Puma Outlet", group: "independent_shoes", categoryType: "shoes", enabled: true },
 ] as const;
+
+export const ENABLED_BRAND_CATALOG: readonly BrandMeta[] = BRAND_CATALOG.filter(
+  (brand) => brand.enabled
+);
 
 export const VALID_BRAND_SET: ReadonlySet<string> = new Set(VALID_BRAND_SLUGS);
 

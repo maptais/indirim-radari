@@ -28,6 +28,11 @@ const SAFE_ERROR_CODE_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const SAFE_ERROR_CODE_LABELS: Readonly<Record<string, string>> = {
   TIMEOUT: "İstek zaman aşımına uğradı",
   BUDGET_EXHAUSTED: "210 sn tarama bütçesi doldu",
+  SOFT_BUDGET_EXHAUSTED: "210 sn tarama bütçesi doldu",
+  SCRAPE_TRUNCATED: "Sayfa/kategori sınırına ulaşıldı — kısmi veri korundu",
+  EMPTY_SCRAPE_RESULT: "Tarama geçerli ürün döndürmedi",
+  ANTI_BOT_CHALLENGE: "Kaynak site anti-bot doğrulaması döndürdü",
+  JSON_DECODE_ERROR: "Kaynak veri biçimi beklenenden farklı",
   HTTP_403: "Kaynak site geçici erişim kısıtı döndürdü (HTTP 403)",
   HTTP_404: "Kaynak uç nokta bulunamadı (HTTP 404)",
   HTTP_429: "Kaynak site oran sınırı uyguladı (HTTP 429)",
@@ -72,7 +77,9 @@ function normalizeIsoTimestamp(value: unknown): string | null {
   return new Date(parsed).toISOString();
 }
 
-function normalizeStatus(value: unknown): Exclude<ScrapeRunStatus, "no_data"> {
+function normalizeStatus(
+  value: unknown
+): Exclude<ScrapeRunStatus, "no_data" | "disabled"> {
   if (value === "complete" || value === "partial" || value === "failed") {
     return value;
   }
@@ -155,6 +162,8 @@ export function buildBrandGroupStatuses(
     }
   }
 
+  let enabledBrands = 0;
+  let disabledCount = 0;
   let completeCount = 0;
   let partialCount = 0;
   let failedCount = 0;
@@ -163,6 +172,8 @@ export function buildBrandGroupStatuses(
   let latestFinishedAt: string | null = null;
 
   const groups: GroupScrapeStatus[] = BRAND_GROUPS.map((group) => {
+    let groupEnabledBrands = 0;
+    let groupDisabled = 0;
     let groupComplete = 0;
     let groupPartial = 0;
     let groupFailed = 0;
@@ -175,6 +186,40 @@ export function buildBrandGroupStatuses(
       const meta = BRAND_BY_SLUG[slug];
       const row = rowByBrand.get(slug);
 
+      if (!meta.enabled) {
+        groupDisabled += 1;
+        disabledCount += 1;
+        const activeProductCount = row ? toNonNegativeInt(row.active_product_count) : 0;
+        groupActiveProducts += activeProductCount;
+        return {
+          slug: meta.slug,
+          name: meta.name,
+          group: meta.group,
+          categoryType: meta.categoryType,
+          enabled: false,
+          hasData: Boolean(row),
+          runId:
+            row && typeof row.run_id === "string" && row.run_id.trim()
+              ? row.run_id.trim()
+              : null,
+          status: "disabled",
+          startedAt: row ? normalizeIsoTimestamp(row.started_at) : null,
+          finishedAt: row ? normalizeIsoTimestamp(row.finished_at) : null,
+          durationMs: row ? toOptionalDurationMs(row.duration_ms) : null,
+          scrapedCount: row ? toNonNegativeInt(row.scraped_count) : 0,
+          upsertedCount: row ? toNonNegativeInt(row.upserted_count) : 0,
+          deactivatedCount: row ? toNonNegativeInt(row.deactivated_count) : 0,
+          eventsCreatedCount: row ? toNonNegativeInt(row.events_created_count) : 0,
+          budgetExhausted: false,
+          errorCode: null,
+          errorLabel: null,
+          activeProductCount,
+        };
+      }
+
+      groupEnabledBrands += 1;
+      enabledBrands += 1;
+
       if (!row) {
         groupNoData += 1;
         noDataCount += 1;
@@ -183,6 +228,7 @@ export function buildBrandGroupStatuses(
           name: meta.name,
           group: meta.group,
           categoryType: meta.categoryType,
+          enabled: true,
           hasData: false,
           runId: null,
           status: "no_data",
@@ -232,6 +278,7 @@ export function buildBrandGroupStatuses(
         name: meta.name,
         group: meta.group,
         categoryType: meta.categoryType,
+        enabled: true,
         hasData: true,
         runId: typeof row.run_id === "string" && row.run_id.trim() ? row.run_id.trim() : null,
         status,
@@ -255,6 +302,8 @@ export function buildBrandGroupStatuses(
       brands,
       summary: {
         totalBrands: brands.length,
+        enabledBrands: groupEnabledBrands,
+        disabledCount: groupDisabled,
         completeCount: groupComplete,
         partialCount: groupPartial,
         failedCount: groupFailed,
@@ -271,6 +320,8 @@ export function buildBrandGroupStatuses(
     summary: {
       totalGroups: BRAND_GROUPS.length,
       totalBrands: BRAND_CATALOG.length,
+      enabledBrands,
+      disabledCount,
       completeCount,
       partialCount,
       failedCount,

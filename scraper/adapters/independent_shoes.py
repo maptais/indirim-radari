@@ -171,10 +171,89 @@ def _set_query_param(url: str, key: str, value: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query_items), ""))
 
 
-def _parse_instreet_listing_html(html: str, *, current_url: str, page_num: int) -> tuple[list[dict[str, Any]], str | None]:
-    """In Street Next.js HTML içindeki Schema.org `ItemList` JSON-LD ürünlerini çıkarır."""
+_INSTREET_PRICE_RE = re.compile(r"\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?\s*(?:TL|₺|TRY)", re.IGNORECASE)
+
+
+def _extract_instreet_rsc_products(html: str) -> list[dict[str, Any]]:
+    """In Street Next.js RSC akışı içindeki gömülü `products` dizisini çıkarır."""
+    if not html:
+        return []
+    dec = json.JSONDecoder()
+    items: list[dict[str, Any]] = []
+    seen_skus: set[str] = set()
+
+    for needle, unescape in (('\\"products\\":[', True), ('"products":[', False)):
+        pos = 0
+        while True:
+            idx = html.find(needle, pos)
+            if idx == -1:
+                break
+            pos = idx + len(needle)
+            chunk = html[idx + len(needle) - 1 : idx + 250000]
+            if unescape:
+                chunk = chunk.replace('\\"', '"').replace("\\\\", "\\")
+            try:
+                arr, _ = dec.raw_decode(chunk)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(arr, list) or not arr:
+                continue
+            for prod in arr:
+                if not isinstance(prod, Mapping):
+                    continue
+                sku = str(prod.get("sku") or prod.get("productId") or "").strip()
+                name = str(prod.get("name") or "").strip()
+                if not sku or not name or sku in seen_skus:
+                    continue
+                brand_name = str(prod.get("brandName") or "").strip()
+                full_name = (
+                    f"{brand_name} {name}".strip()
+                    if brand_name and brand_name.lower() not in name.lower()
+                    else name
+                )
+                rel_url = str(prod.get("relativeUrl") or prod.get("url") or "").strip()
+                if rel_url and not rel_url.startswith(("http://", "https://", "/")):
+                    rel_url = f"/{rel_url}"
+                img = prod.get("imageUrl") or prod.get("imageUrlVertical")
+                price = prod.get("price") or prod.get("specialPrice")
+                old_price = prod.get("oldPrice") or prod.get("firstPrice")
+                if old_price is None and price is not None:
+                    disc_rate = prod.get("discountRate")
+                    try:
+                        rate_num = float(disc_rate) if disc_rate is not None else 0.0
+                        price_num = float(price)
+                        if 0 < rate_num < 95 and price_num > 0:
+                            old_price = round(price_num / (1.0 - rate_num / 100.0), 2)
+                    except (TypeError, ValueError):
+                        pass
+                seen_skus.add(sku)
+                items.append(
+                    {
+                        "sku": sku,
+                        "name": full_name,
+                        "url": rel_url or f"/urun/{sku}",
+                        "detailUrl": rel_url or f"/urun/{sku}",
+                        "imageUrl": img if isinstance(img, str) else None,
+                        "salePrice": price,
+                        "originalPrice": old_price,
+                        "brand": brand_name,
+                        "currency": "TRY",
+                    }
+                )
+            if items:
+                return items
+    return items
+
+
+def _parse_instreet_listing_html(
+    html: str, *, current_url: str, page_num: int
+) -> tuple[list[dict[str, Any]], str | None]:
+    """In Street HTML'inden sırasıyla JSON-LD `ItemList`, RSC `products` veya ürün kartlarını çıkarır."""
     soup = BeautifulSoup(html, "html.parser")
     items: list[dict[str, Any]] = []
+    seen_skus: set[str] = set()
+
+    # 1. Schema.org ItemList JSON-LD
     for sc in soup.find_all("script", type="application/ld+json"):
         raw = sc.string or sc.get_text() or ""
         if "ItemList" not in raw:
@@ -198,7 +277,7 @@ def _parse_instreet_listing_html(html: str, *, current_url: str, page_num: int) 
                 m_sku = re.search(r"-(\d+)(?:\?|$)", url)
                 if m_sku:
                     sku = m_sku.group(1)
-            if not sku or not name:
+            if not sku or not name or sku in seen_skus:
                 continue
             offers = prod.get("offers") if isinstance(prod.get("offers"), Mapping) else {}
             brand_obj = prod.get("brand")
@@ -206,6 +285,7 @@ def _parse_instreet_listing_html(html: str, *, current_url: str, page_num: int) 
             img = prod.get("image")
             if isinstance(img, list) and img:
                 img = img[0]
+            seen_skus.add(sku)
             items.append(
                 {
                     "sku": sku,
@@ -218,7 +298,57 @@ def _parse_instreet_listing_html(html: str, *, current_url: str, page_num: int) 
                     "currency": offers.get("priceCurrency") or "TRY",
                 }
             )
-    next_url = _set_query_param(current_url, "sayfa", str(page_num + 1)) if len(items) >= 16 else None
+
+    # 2. Yedek: Next.js RSC gömülü `products` dizisi (bulut/edge yanıtlarda JSON-LD yoksa)
+    if not items:
+        items = _extract_instreet_rsc_products(html)
+
+    # 3. Yedek: DOM ürün bağlantıları (`a[href*='/urun/']`)
+    if not items:
+        for anchor in soup.select("a[href*='/urun/']"):
+            href = str(anchor.get("href") or "").strip()
+            m_sku = re.search(r"-(\d+)(?:\?|#|$)", href)
+            if not m_sku:
+                continue
+            sku = m_sku.group(1)
+            if sku in seen_skus:
+                continue
+            card = anchor.parent if anchor.parent is not None else anchor
+            text_blob = card.get_text(" ", strip=True)
+            prices = [
+                p for m in _INSTREET_PRICE_RE.findall(text_blob) if (p := parse_price(m)) is not None
+            ]
+            if not prices:
+                continue
+            img_el = card.select_one("img[src], img[data-src]")
+            img_url = (
+                str(img_el.get("data-src") or img_el.get("src") or "").strip()
+                if img_el is not None
+                else None
+            )
+            title = (
+                str(anchor.get("title") or "").strip()
+                or (str(img_el.get("alt") or "").strip() if img_el is not None else "")
+                or anchor.get_text(" ", strip=True)
+            )
+            if not title:
+                continue
+            seen_skus.add(sku)
+            items.append(
+                {
+                    "sku": sku,
+                    "name": title,
+                    "url": href,
+                    "detailUrl": href,
+                    "imageUrl": img_url if (img_url and img_url.startswith("https://")) else None,
+                    "salePrice": min(prices),
+                    "originalPrice": max(prices) if len(prices) >= 2 else None,
+                    "brand": "",
+                    "currency": "TRY",
+                }
+            )
+
+    next_url = _set_query_param(current_url, "page", str(page_num + 1)) if len(items) >= 16 else None
     return items, next_url
 
 
@@ -257,8 +387,13 @@ def _parse_instreet_detail_html(html: str) -> dict[str, Any]:
     return out
 
 
-def _parse_sneaksup_listing_html(html: str) -> tuple[list[dict[str, Any]], str | None]:
-    """SneaksUp Next.js `__NEXT_DATA__` içinden ürün, fiyat, görsel ve beden stoklarını çıkarır."""
+def _parse_sneaksup_listing_html(
+    html: str,
+    *,
+    current_url: str | None = None,
+    page_num: int = 1,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """SneaksUp Next.js `__NEXT_DATA__` içinden ürün, fiyat, görsel, beden ve sonraki sayfayı çıkarır."""
     soup = BeautifulSoup(html, "html.parser")
     nd = soup.find("script", id="__NEXT_DATA__")
     if nd is None:
@@ -343,7 +478,17 @@ def _parse_sneaksup_listing_html(html: str) -> tuple[list[dict[str, Any]], str |
                 "currency": price_obj.get("currencyCode") or "TRY",
             }
         )
-    return items, None
+
+    next_url: str | None = None
+    has_next = prod_list.get("hasNextPage")
+    total_pages = prod_list.get("totalPages")
+    if current_url and items and (
+        has_next is True
+        or (isinstance(total_pages, int) and page_num < total_pages)
+    ):
+        next_url = _set_query_param(current_url, "pageIndex", str(page_num + 1))
+
+    return items, next_url
 
 
 def _parse_puma_listing_html(html: str, *, section_gender: str) -> tuple[list[dict[str, Any]], str | None]:
@@ -515,7 +660,7 @@ class IndependentShoesBaseScraper(BaseScraper):
         brand_config: BrandConfig,
         *,
         spec: ShoeBrandSpec | None = None,
-        max_pages_per_gender: int = 2,
+        max_pages_per_gender: int = 6,
         live_detail_cap: int = 12,
         **kwargs: Any,
     ) -> None:
@@ -808,11 +953,12 @@ class IndependentShoesBaseScraper(BaseScraper):
             visited_urls.add(page_url)
 
             self.budget.ensure_budget()
+            is_live = self.http._transport is None
             response = self.http.request(
                 "GET",
                 page_url,
                 json_mode=(self.spec.listing_mode == "json"),
-                allow_playwright_fallback=(self.spec.slug == "adidas_outlet"),
+                allow_playwright_fallback=(self.spec.slug in ("adidas_outlet", "instreet")),
             )
             if response.status_code == 404:
                 last_404_exc = httpx.HTTPStatusError(
@@ -834,8 +980,26 @@ class IndependentShoesBaseScraper(BaseScraper):
                 raw_items, next_url = _parse_instreet_listing_html(
                     body_text, current_url=page_url, page_num=page_num
                 )
+                # Bulut/yurt dışı IP'den CAPTCHA olmayan boş veya farklı DOM dönerse Playwright yedeğine düş.
+                if (
+                    is_live
+                    and not raw_items
+                    and self.http.enable_playwright_fallback
+                    and self.http.last_fetch_method != "playwright"
+                ):
+                    pw_resp = self.http.fetch_with_playwright(
+                        page_url,
+                        wait_until="domcontentloaded",
+                        wait_selector="a[href*='/urun/'], script[type='application/ld+json']",
+                    )
+                    if pw_resp.status_code == 200:
+                        raw_items, next_url = _parse_instreet_listing_html(
+                            pw_resp.text or "", current_url=page_url, page_num=page_num
+                        )
             elif self.spec.listing_mode == "sneaksup_next":
-                raw_items, next_url = _parse_sneaksup_listing_html(body_text)
+                raw_items, next_url = _parse_sneaksup_listing_html(
+                    body_text, current_url=page_url, page_num=page_num
+                )
             elif self.spec.listing_mode == "puma_html":
                 raw_items, next_url = _parse_puma_listing_html(body_text, section_gender=gender)
             else:

@@ -67,7 +67,14 @@ _CLOTHING_STATUS_MAP: dict[str, str] = {
     "unknown": "unknown",
 }
 
-_TL_PRICE_RE = re.compile(r"\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?\s*(?:TL|₺)")
+_TL_PRICE_RE = re.compile(r"\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?\s*(?:TL|₺|TRY)", re.IGNORECASE)
+
+_CLOTHING_DEFAULT_MAX_PAGES: dict[str, int] = {
+    "defacto": 8,
+    "hm": 6,
+    "mavi": 8,
+    "jackjones": 4,
+}
 
 
 @dataclass(frozen=True)
@@ -154,6 +161,11 @@ INDEPENDENT_CLOTHING_SPECS: dict[str, ClothingBrandSpec] = {
             ("women", "/tr-tr/kadin-giyim"),
         ),
         detail_path_template="/tr-tr/product/{external_id}",
+        # Ana sayfa warmup bulut/yurt dışı IP'de geo-redirect çerezi bırakabileceği için doğrudan /tr-tr/ açılır.
+        warmup_base=False,
+        extra_headers=(
+            ("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"),
+        ),
     ),
 }
 
@@ -268,27 +280,32 @@ def _parse_jackjones_listing_html(
     *,
     section_gender: str,
 ) -> list[dict[str, Any]]:
-    """Jack & Jones TR kategori HTML'inden `<article class="product-tile-core">` ürünlerini çıkarır."""
+    """Jack & Jones TR kategori HTML'inden ürün kartlarını (veya JSON-LD yedeklerini) çıkarır."""
     soup = BeautifulSoup(html, "html.parser")
     items: list[dict[str, Any]] = []
-    for tile in soup.select("article.product-tile-core"):
-        raw_id = str(tile.get("id") or "").strip()
+    seen_ids: set[str] = set()
+
+    tiles = soup.select(
+        "article.product-tile-core, article[class*='product-tile'], [data-testid*='product-tile']"
+    )
+    for tile in tiles:
+        raw_id = str(tile.get("id") or tile.get("data-product-id") or "").strip()
         if raw_id.startswith("p-"):
             raw_id = raw_id[2:]
-        link_el = tile.select_one("a[href*='/tr-tr/product/']")
+        link_el = tile.select_one("a[href*='/tr-tr/product/'], a[href*='/product/']")
         if link_el is None:
             continue
         href = str(link_el.get("href") or "").strip()
         if not raw_id:
-            m_id = re.search(r"/product/([^/]+)/", href)
+            m_id = re.search(r"/product/([^/?#]+)", href)
             if m_id:
                 raw_id = m_id.group(1)
-        if not raw_id:
+        if not raw_id or raw_id in seen_ids:
             continue
 
         title = ""
         title_el = tile.select_one(
-            ".product-tile-info__name, [class*='product-name'], [class*='title']"
+            ".product-tile-info__name, [class*='product-name'], [class*='title'], h2, h3"
         )
         if title_el is not None:
             title = title_el.get_text(" ", strip=True)
@@ -306,15 +323,28 @@ def _parse_jackjones_listing_html(
             if not candidate_src:
                 continue
             first_url = candidate_src.split(",")[0].strip().split(" ")[0].strip()
+            if first_url.startswith("//"):
+                first_url = f"https:{first_url}"
             if first_url.startswith("https://"):
                 img_url = first_url
                 break
 
         price_block = tile.select_one("[class*='product-price'], [class*='price']")
-        price_text = price_block.get_text(" ", strip=True) if price_block is not None else tile.get_text(" ", strip=True)
+        price_text = (
+            price_block.get_text(" ", strip=True)
+            if price_block is not None
+            else tile.get_text(" ", strip=True)
+        )
         found_prices = [
             p for m in _TL_PRICE_RE.findall(price_text) if (p := parse_price(m)) is not None
         ]
+        if not found_prices:
+            # data-price veya itemprop="price" (yalnızca TRY/TL bağlamında)
+            for p_attr in tile.select("[data-price], [itemprop='price']"):
+                val = p_attr.get("data-price") or p_attr.get("content") or p_attr.get_text(strip=True)
+                p = parse_price(val)
+                if p is not None:
+                    found_prices.append(p)
         current_price: Decimal | None = None
         list_price: Decimal | None = None
         if len(found_prices) >= 2:
@@ -326,6 +356,7 @@ def _parse_jackjones_listing_html(
         if current_price is None:
             continue
 
+        seen_ids.add(raw_id)
         items.append(
             {
                 "id": raw_id,
@@ -339,6 +370,62 @@ def _parse_jackjones_listing_html(
                 "currency": "TRY",
             }
         )
+
+    if items:
+        return items
+
+    # Yedek ayrıştırıcı: bulut IP'den farklı DOM dönüp JSON-LD ItemList varsa onu oku.
+    for sc in soup.find_all("script", type="application/ld+json"):
+        raw = sc.string or sc.get_text() or ""
+        if "ItemList" not in raw and "Product" not in raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        nodes = (
+            data.get("@graph", [data])
+            if isinstance(data, Mapping)
+            else (data if isinstance(data, list) else [])
+        )
+        for node in nodes:
+            if not isinstance(node, Mapping) or node.get("@type") != "ItemList":
+                continue
+            for elem in node.get("itemListElement") or ():
+                if not isinstance(elem, Mapping):
+                    continue
+                prod = elem.get("item") if isinstance(elem.get("item"), Mapping) else elem
+                if not isinstance(prod, Mapping):
+                    continue
+                href = str(prod.get("url") or "").strip()
+                sku = str(prod.get("sku") or prod.get("productID") or "").strip()
+                if not sku and href:
+                    m_id = re.search(r"/product/([^/?#]+)", href)
+                    if m_id:
+                        sku = m_id.group(1)
+                title = str(prod.get("name") or "").strip()
+                offers = prod.get("offers") if isinstance(prod.get("offers"), Mapping) else {}
+                currency = str(offers.get("priceCurrency") or "TRY").strip().upper()
+                price_val = parse_price(offers.get("price"))
+                if not sku or not title or price_val is None or currency != "TRY" or sku in seen_ids:
+                    continue
+                img = prod.get("image")
+                if isinstance(img, list) and img:
+                    img = img[0]
+                seen_ids.add(sku)
+                items.append(
+                    {
+                        "id": sku,
+                        "title": title,
+                        "url": href,
+                        "detailUrl": href,
+                        "imageUrl": img if isinstance(img, str) else None,
+                        "salePrice": price_val,
+                        "originalPrice": None,
+                        "gender": section_gender,
+                        "currency": "TRY",
+                    }
+                )
     return items
 
 
@@ -400,7 +487,7 @@ class IndependentClothingBaseScraper(BaseScraper):
         brand_config: BrandConfig,
         *,
         spec: ClothingBrandSpec | None = None,
-        max_pages_per_gender: int = 2,
+        max_pages_per_gender: int | None = None,
         live_detail_cap: int = 15,
         **kwargs: Any,
     ) -> None:
@@ -409,7 +496,10 @@ class IndependentClothingBaseScraper(BaseScraper):
         if resolved_spec is None:
             raise ValueError(f"Bağımsız giyim yapılandırması bulunamadı: {brand_config.slug!r}")
         self.spec: ClothingBrandSpec = resolved_spec
-        self.max_pages_per_gender: int = max(1, int(max_pages_per_gender))
+        default_pages = _CLOTHING_DEFAULT_MAX_PAGES.get(brand_config.slug, 6)
+        self.max_pages_per_gender: int = max(
+            1, int(max_pages_per_gender if max_pages_per_gender is not None else default_pages)
+        )
         self._live_detail_cap: int = max(0, int(live_detail_cap))
         self._live_detail_fetched: int = 0
         parsed_base = urlsplit(brand_config.base_url)
@@ -820,12 +910,16 @@ class IndependentClothingBaseScraper(BaseScraper):
             visited_urls.add(page_url)
 
             self.budget.ensure_budget()
+            is_live = self.http._transport is None
             response = self.http.request(
                 "GET",
                 page_url,
                 headers=req_headers,
                 json_mode=(self.spec.slug != "jackjones"),
+                allow_playwright_fallback=(self.spec.slug == "jackjones"),
             )
+            if is_live and page_num > 1 and response.status_code == 404:
+                continue
             response.raise_for_status()
 
             content_type = response.headers.get("content-type", "").lower()
@@ -835,7 +929,28 @@ class IndependentClothingBaseScraper(BaseScraper):
                 raw_items, next_url = self._extract_listing_items(payload, current_url=page_url)
             elif self.spec.slug == "jackjones":
                 raw_items = _parse_jackjones_listing_html(body_text, section_gender=gender)
-                next_url = None
+                # Bulut/yurt dışı IP'den CAPTCHA olmayan boş veya farklı DOM dönerse Playwright yedeğine düş.
+                if (
+                    is_live
+                    and not raw_items
+                    and self.http.enable_playwright_fallback
+                    and self.http.last_fetch_method != "playwright"
+                ):
+                    pw_resp = self.http.fetch_with_playwright(
+                        page_url,
+                        headers=req_headers,
+                        wait_until="domcontentloaded",
+                        wait_selector="article.product-tile-core, article[class*='product-tile'], a[href*='/product/']",
+                    )
+                    if pw_resp.status_code == 200:
+                        raw_items = _parse_jackjones_listing_html(
+                            pw_resp.text or "", section_gender=gender
+                        )
+                next_url = (
+                    _replace_query_param(page_url, "page", str(page_num + 1))
+                    if len(raw_items) >= 24
+                    else None
+                )
             else:
                 # Beklenmeyen HTML yanıtı -> güvenli teşhis hatası (status + content-type + gövde)
                 parse_json_response(response)
@@ -1026,15 +1141,18 @@ class HMScraper(IndependentClothingBaseScraper):
                         if sz_fallback is not None:
                             parsed_sizes.append(sz_fallback)
                         continue
-                    parsed_sizes.append(
-                        normalize_size_stock(
-                            str(label),
-                            status=status_val,
-                            qty=qty_val,
-                            critical_threshold=self.critical_stock_threshold,
-                            category_type=self.brand_config.category_type,
+                    try:
+                        parsed_sizes.append(
+                            normalize_size_stock(
+                                str(label),
+                                status=status_val,
+                                qty=qty_val,
+                                critical_threshold=self.critical_stock_threshold,
+                                category_type=self.brand_config.category_type,
+                            )
                         )
-                    )
+                    except ValueError:
+                        continue
                 if parsed_sizes:
                     candidate.sizes = parsed_sizes
                 current_price, list_price = self._extract_prices(payload)

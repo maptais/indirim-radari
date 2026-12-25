@@ -349,6 +349,7 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
       "20261215000300_create_public_views_and_rls.sql",
       "20261222000100_create_user_accounts_and_saved_products.sql",
       "20261224000100_add_category_specific_sizes.sql",
+      "20261225000100_fix_public_scrape_status_ordering.sql",
     ]);
 
     const m1 = fs.readFileSync(path.join(migrationsDir, sqlFiles[0]), "utf8");
@@ -356,6 +357,7 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
     const m3 = fs.readFileSync(path.join(migrationsDir, sqlFiles[2]), "utf8");
     const m4 = fs.readFileSync(path.join(migrationsDir, sqlFiles[3]), "utf8");
     const m5 = fs.readFileSync(path.join(migrationsDir, sqlFiles[4]), "utf8");
+    const m6 = fs.readFileSync(path.join(migrationsDir, sqlFiles[5]), "utf8");
 
     // Yükseltme güvenliği: yıkıcı DROP TABLE veya TRUNCATE yok
     for (const [label, sql] of [
@@ -364,6 +366,7 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
       ["M3", m3],
       ["M4", m4],
       ["M5", m5],
+      ["M6", m6],
     ] as const) {
       assert.ok(
         !/\bDROP\s+TABLE\b/i.test(sql),
@@ -374,6 +377,17 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
         `${label} yıkıcı TRUNCATE içermemeli`
       );
     }
+
+    // M6 public_scrape_status en güncel sıralama (created_at DESC) ve error_detail koruması
+    assert.ok(m6.includes("CREATE OR REPLACE FUNCTION private.get_public_scrape_status()"));
+    assert.ok(m6.includes("sr.created_at DESC"));
+    assert.ok(m6.includes("sr.started_at DESC"));
+    const m6Body = m6.slice(m6.indexOf("AS $$"), m6.lastIndexOf("$$;"));
+    assert.ok(!m6Body.includes("error_detail"), "M6 fonksiyonu error_detail içermemeli");
+    assert.ok(
+      !/\bDISABLE\s+ROW\s+LEVEL\s+SECURITY\b|\bDROP\s+POLICY\b/i.test(m6),
+      "M6 mevcut RLS politikalarını zayıflatmamalı"
+    );
 
     // M5 kategori bazlı eklemeli beden sütunları kontrolü (mevcut RLS politikalarını bozmaz)
     assert.ok(

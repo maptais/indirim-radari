@@ -25,7 +25,7 @@ EXPECTED_PINNED_ACTIONS: dict[str, str] = {
     "actions/checkout": "de0fac2e4500dabe0009e67214ff5f5447ce83dd",
     "actions/setup-python": "ece7cb06caefa5fff74198d8649806c4678c61a1",
     "actions/setup-node": "48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e",
-    "actions/cache": "0057852bfaa89a56745cba8c7296529d2fc39830",
+    "actions/cache": "caa296126883cff596d87d8935842f9db880ef25",
 }
 
 ACTION_SHA_RE = re.compile(

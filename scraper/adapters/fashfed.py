@@ -287,7 +287,7 @@ class FashFedScraper(BaseScraper):
         brand_config: BrandConfig,
         *,
         section_paths: Sequence[tuple[str, str]] = DEFAULT_FASHFED_SECTION_PATHS,
-        max_pages_per_gender: int = 2,
+        max_pages_per_gender: int = 6,
         live_detail_cap: int = 12,
         **kwargs: Any,
     ) -> None:

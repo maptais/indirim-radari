@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+import email.utils
 import ipaddress
 import json
 import logging
 import os
+import random
 import re
 import shutil
 import socket
@@ -108,6 +110,25 @@ class JsonDecodeContextError(json.JSONDecodeError):
             f"url={self.url}, body={body_preview!r})"
         )
         super().__init__(detail, original.doc, original.pos)
+
+
+def _parse_retry_after_seconds(raw: str | None) -> float | None:
+    """`Retry-After` başlığını (saniye veya HTTP-date) saniye cinsine çevirir."""
+    if not raw or not raw.strip():
+        return None
+    cleaned = raw.strip()
+    try:
+        val = float(cleaned)
+        return max(0.0, val)
+    except ValueError:
+        pass
+    try:
+        dt = email.utils.parsedate_to_datetime(cleaned)
+        if dt is not None:
+            return max(0.0, dt.timestamp() - time.time())
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return None
 
 
 def sanitize_url_for_log(url: str) -> str:
@@ -790,6 +811,8 @@ class SafeHttpClient:
         *,
         headers: Mapping[str, str] | None = None,
         wait_until: str = "domcontentloaded",
+        wait_selector: str | None = None,
+        wait_selector_timeout_ms: int = 6000,
     ) -> httpx.Response:
         """Yalnızca ihtiyaç olduğunda tetiklenen hafif Playwright (headless Chromium) yedek çekici.
 
@@ -853,6 +876,28 @@ class SafeHttpClient:
 
                 status_code = pw_resp.status if pw_resp is not None else 200
                 resp_headers = dict(pw_resp.headers) if pw_resp is not None else {}
+
+                # CAPTCHA / anti-bot engeli varsa seçici beklemeden anında çık.
+                initial_content = page.content()
+                challenge = detect_antibot_challenge(status_code, resp_headers, initial_content)
+                if challenge is not None:
+                    raise AntiBotChallengeError(challenge, final_url, status_code)
+
+                if wait_selector and 200 <= status_code < 400:
+                    try:
+                        effective_sel_ms = max(
+                            500,
+                            min(
+                                int(wait_selector_timeout_ms),
+                                int(self._compute_timeout() * 1000) - 1000,
+                            ),
+                        )
+                        page.wait_for_selector(wait_selector, timeout=effective_sel_ms)
+                    except Exception:  # noqa: BLE001
+                        pass
+
+                final_url = page.url or validated_url
+                self.validate_url(final_url)
                 content_text = page.content()
 
                 challenge = detect_antibot_challenge(status_code, resp_headers, content_text)
@@ -935,12 +980,12 @@ class SafeHttpClient:
 
             if response.status_code in RETRYABLE_STATUS_CODES and attempt < self.max_retries:
                 backoff = self.retry_backoff_seconds * (2**attempt)
-                retry_after = response.headers.get("retry-after")
-                if retry_after:
-                    try:
-                        backoff = max(backoff, min(float(retry_after), 10.0))
-                    except ValueError:
-                        pass
+                retry_after_sec = _parse_retry_after_seconds(response.headers.get("retry-after"))
+                if retry_after_sec is not None:
+                    max_cap = 20.0 if response.status_code == 429 else 10.0
+                    backoff = max(backoff, min(retry_after_sec, max_cap))
+                if self._transport is None and backoff > 0:
+                    backoff += random.uniform(0.15, 0.75)
                 if self.budget is not None and not self.budget.can_start_request(
                     estimated_seconds=backoff
                 ):

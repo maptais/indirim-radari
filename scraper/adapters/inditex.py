@@ -71,11 +71,72 @@ _NON_APPAREL_SECTIONS: frozenset[str] = frozenset({
     "out of core",
     "by influencers",
     "editorial",
+    "editoryal",
     "stories",
     "lookbook",
     "info",
     "join life",
+    "the selection",
+    "leather issue",
+    "exclusive collection",
+    "ozel gardrop",
+    "the gift edit",
+    "gift edit",
+    "total look",
+    "party",
+    "parti",
+    "party series",
+    "special edition",
+    "collaborations",
+    "lisansli",
+    "sizin icin sectiklerimiz",
+    "highlights",
+    "highlight",
+    "one cikanlar",
+    "kampanya",
+    "campaign",
+    "sokak stili",
+    "kurk zamani",
+    "kayak koleksiyonu",
+    "evening edition",
+    "anime",
+    "music",
+    "spider-man",
+    "juicy couture x bershka",
+    "bershka active",
+    "the new",
+    "new in",
+    "men's new in",
+    "women's new in",
 })
+
+_APPAREL_PRIORITY_TOKENS: tuple[str, ...] = (
+    "tumunu",
+    "hepsini",
+    "view all",
+    "indirim",
+    "sale",
+    "giyim",
+    "ceket",
+    "mont",
+    "kaban",
+    "pantolon",
+    "jean",
+    "kot",
+    "tisort",
+    "t-shirt",
+    "gomlek",
+    "kazak",
+    "sweatshirt",
+    "triko",
+    "elbise",
+    "etek",
+    "bluz",
+    "hirka",
+    "ayakkabi",
+    "canta",
+    "yeni urunler",
+)
 _KIDS_SECTION_TOKENS: frozenset[str] = frozenset({
     "kid",
     "kids",
@@ -310,9 +371,18 @@ def _is_skipped_category_node(
         folded = fold_turkish_text(str(raw)).strip()
         if not folded:
             continue
+        # Yalnızca tire/noktalama içeren yer tutucu düğümleri (örn. Lefties "-") atla.
+        if not any(ch.isalnum() for ch in folded):
+            return True
         if folded in _KIDS_SECTION_TOKENS or folded in _NON_APPAREL_SECTIONS:
             return True
-        if "divider" in folded or "new column" in folded or "footer" in folded:
+        if (
+            "divider" in folded
+            or "new column" in folded
+            or "footer" in folded
+            or "editorial" in folded
+            or "editoryal" in folded
+        ):
             return True
         tokens = {tok for tok in re.split(r"[\s/,_\-|]+", folded) if tok}
         if tokens & _KIDS_SECTION_TOKENS:
@@ -324,6 +394,20 @@ def _is_skipped_category_node(
         url=url,
         gender=section_name,
     )
+
+
+def _category_priority_key(target: InditexCategoryTarget) -> tuple[int, int]:
+    """Geniş yetişkin giyim/indirim kategorilerini küçük editoryal alt dalların önüne alır."""
+    folded_name = fold_turkish_text(target.name)
+    folded_path = fold_turkish_text(target.section_path)
+    # "Tümünü gör / Hepsini gör / View all" veya indirim düğümleri en yüksek öncelikte
+    if any(tok in folded_name for tok in ("tumunu", "hepsini", "view all", "indirim", "sale")):
+        return (0, len(target.section_path))
+    if any(tok in folded_name for tok in _APPAREL_PRIORITY_TOKENS):
+        return (1, len(target.section_path))
+    if any(tok in folded_path for tok in _APPAREL_PRIORITY_TOKENS):
+        return (2, len(target.section_path))
+    return (3, len(target.section_path))
 
 
 def _extract_adult_categories_with_truncation(
@@ -375,14 +459,24 @@ def _extract_adult_categories_with_truncation(
             ):
                 continue
 
-            resolved_gender = normalize_gender(
-                section_name or name_en,
-                category=name or name_en or key,
-                url=category_url,
-                default=inherited_gender,
-            )
-            if resolved_gender not in ADULT_GENDERS:
-                resolved_gender = inherited_gender
+            if inherited_gender in ("men", "women"):
+                # Üst dalda kesinleşmiş ERKEK/KADIN cinsiyetini alt başlık adlarındaki yanıltıcı
+                # kelimelerle (örn. "Spider-Man") bozma; yalnızca açık section_name farklıysa güncelle.
+                section_gender = (
+                    normalize_gender(section_name, default=None) if section_name else None
+                )
+                resolved_gender = (
+                    section_gender if section_gender in ADULT_GENDERS else inherited_gender
+                )
+            else:
+                resolved_gender = normalize_gender(
+                    section_name or name_en,
+                    category=name or name_en or key,
+                    url=category_url,
+                    default=inherited_gender,
+                )
+                if resolved_gender not in ADULT_GENDERS:
+                    resolved_gender = inherited_gender
 
             next_path = (*path_parts, name) if name else path_parts
             raw_sub = node.get("subcategories")
@@ -452,8 +546,10 @@ class InditexBaseScraper(BaseScraper):
         *,
         spec: InditexBrandSpec | None = None,
         max_categories_per_gender: int = 8,
-        itx_batch_size: int = 20,
-        live_max_categories_with_products: int = 2,
+        itx_batch_size: int = 30,
+        live_max_categories_with_products: int = 5,
+        live_max_ids_per_category: int = 120,
+        live_max_candidates: int = 600,
         **kwargs: Any,
     ) -> None:
         super().__init__(brand_config, **kwargs)
@@ -464,6 +560,8 @@ class InditexBaseScraper(BaseScraper):
         self.max_categories_per_gender: int = max(1, int(max_categories_per_gender))
         self.itx_batch_size: int = max(1, int(itx_batch_size))
         self._live_max_cats_per_gender: int = max(1, int(live_max_categories_with_products))
+        self._live_max_ids_per_category: int = max(10, int(live_max_ids_per_category))
+        self._live_max_candidates: int = max(50, int(live_max_candidates))
 
         parsed_base = urlsplit(brand_config.base_url)
         self._origin: str = f"https://{parsed_base.hostname}"
@@ -822,29 +920,54 @@ class InditexBaseScraper(BaseScraper):
                 items.extend(p for p in payload["products"] if isinstance(p, Mapping))
             return items
 
-        # ITXREST modu
+        # ITXREST modu: satır içi ilk ~10 ürün + kalan `productIds` yığınını `productsArray` ile tamamla.
+        inline_ids: set[str] = set()
         raw_products = payload.get("products")
         if isinstance(raw_products, list):
-            items.extend(p for p in raw_products if isinstance(p, Mapping))
+            for p in raw_products:
+                if isinstance(p, Mapping):
+                    items.append(p)
+                    pid = p.get("id") or p.get("productId")
+                    if pid is not None:
+                        inline_ids.add(str(pid).strip())
         elif isinstance(raw_products, Mapping):
-            items.extend(p for p in raw_products.values() if isinstance(p, Mapping))
+            for p in raw_products.values():
+                if isinstance(p, Mapping):
+                    items.append(p)
+                    pid = p.get("id") or p.get("productId")
+                    if pid is not None:
+                        inline_ids.add(str(pid).strip())
 
-        if items:
-            return items
-
-        # Yalnız productIds döndüyse productsArray üzerinden yığınla özet çek.
         raw_ids = payload.get("productIds")
         if isinstance(raw_ids, list) and raw_ids:
-            str_ids = [str(pid).strip() for pid in raw_ids if str(pid).strip()]
-            max_ids = 40 if self.http._transport is None else len(str_ids)
-            for offset in range(0, min(len(str_ids), max_ids), self.itx_batch_size):
-                chunk = str_ids[offset : offset + self.itx_batch_size]
-                batch_url = self.build_products_array_url(chunk)
-                batch_data = self.http.get_json(batch_url)
-                if isinstance(batch_data, Mapping) and isinstance(batch_data.get("products"), list):
-                    items.extend(p for p in batch_data["products"] if isinstance(p, Mapping))
-                elif isinstance(batch_data, list):
-                    items.extend(p for p in batch_data if isinstance(p, Mapping))
+            str_ids = [
+                str(pid).strip()
+                for pid in raw_ids
+                if str(pid).strip() and str(pid).strip() not in inline_ids
+            ]
+            if str_ids:
+                is_live = self.http._transport is None
+                remaining_budget = (
+                    max(0, self._live_max_ids_per_category - len(items))
+                    if is_live
+                    else len(str_ids)
+                )
+                fetch_ids = str_ids[:remaining_budget]
+                for offset in range(0, len(fetch_ids), self.itx_batch_size):
+                    self.budget.ensure_budget()
+                    chunk = fetch_ids[offset : offset + self.itx_batch_size]
+                    batch_url = self.build_products_array_url(chunk)
+                    batch_resp = self.http.request("GET", batch_url, json_mode=True)
+                    if is_live and batch_resp.status_code in (400, 404):
+                        continue
+                    batch_resp.raise_for_status()
+                    batch_data = parse_json_response(batch_resp)
+                    if isinstance(batch_data, Mapping) and isinstance(
+                        batch_data.get("products"), list
+                    ):
+                        items.extend(p for p in batch_data["products"] if isinstance(p, Mapping))
+                    elif isinstance(batch_data, list):
+                        items.extend(p for p in batch_data if isinstance(p, Mapping))
 
         return items
 
@@ -855,21 +978,44 @@ class InditexBaseScraper(BaseScraper):
 
         categories_payload = self.http.get_json(self.build_categories_url())
         is_live = self.http._transport is None
-        # Canlıda bazı kategoriler boş (editorial/header) olabileceğinden daha geniş aday havuzu tarar.
-        discovery_limit = max(self.max_categories_per_gender, 20) if is_live else self.max_categories_per_gender
-        targets, categories_truncated = _extract_adult_categories_with_truncation(
-            categories_payload,
-            max_per_gender=discovery_limit,
-        )
-        if categories_truncated:
-            self.mark_truncated("max_categories_per_gender")
+        if is_live:
+            # Canlıda tüm yetişkin ağacını keşfet, boş/editorial dalları ele, geniş giyim
+            # kategorilerini öne al ve yalnızca ürün döndüren kategorileri kotadan düş.
+            raw_targets, _ = _extract_adult_categories_with_truncation(
+                categories_payload,
+                max_per_gender=0,
+            )
+            by_gender: dict[str, list[InditexCategoryTarget]] = {g: [] for g in ADULT_GENDERS}
+            for t in raw_targets:
+                by_gender[t.gender].append(t)
+            for g in ADULT_GENDERS:
+                by_gender[g].sort(key=_category_priority_key)
+            targets = interleave_by_gender(by_gender)
+        else:
+            targets, categories_truncated = _extract_adult_categories_with_truncation(
+                categories_payload,
+                max_per_gender=self.max_categories_per_gender,
+            )
+            if categories_truncated:
+                self.mark_truncated("max_categories_per_gender")
 
         seen_ids: set[str] = set()
         populated_per_gender: dict[str, int] = {g: 0 for g in ADULT_GENDERS}
+        yielded_total = 0
 
         for target in targets:
+            if is_live and yielded_total >= self._live_max_candidates:
+                self.mark_truncated("live_max_candidates")
+                break
             if is_live and populated_per_gender.get(target.gender, 0) >= self._live_max_cats_per_gender:
-                self.mark_truncated("live_max_categories_per_gender")
+                # Yalnızca diğer cinsiyetler de dolduysa döngüyü erken bitir.
+                active_genders = {t.gender for t in targets}
+                if all(
+                    populated_per_gender.get(g, 0) >= self._live_max_cats_per_gender
+                    for g in active_genders
+                ):
+                    self.mark_truncated("live_max_categories_per_gender")
+                    break
                 continue
 
             self.budget.ensure_budget()
@@ -890,8 +1036,13 @@ class InditexBaseScraper(BaseScraper):
                     continue
                 seen_ids.add(candidate.external_id)
                 yielded_in_cat += 1
+                yielded_total += 1
                 yield candidate
+                if is_live and yielded_total >= self._live_max_candidates:
+                    self.mark_truncated("live_max_candidates")
+                    break
 
+            # Yalnızca gerçek ürün döndüren kategoriler kotadan düşülür (boş/editorial atlanır).
             if yielded_in_cat > 0:
                 populated_per_gender[target.gender] = populated_per_gender.get(target.gender, 0) + 1
 

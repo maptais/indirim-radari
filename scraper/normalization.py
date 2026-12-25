@@ -303,6 +303,9 @@ _STANDARD_SIZE_ALIASES: dict[str, str] = {
     "FREE SIZE": "ONE SIZE",
     "FREESIZE": "ONE SIZE",
     "UNISIZE": "ONE SIZE",
+    "NO SIZE": "ONE SIZE",
+    "NOSIZE": "ONE SIZE",
+    "NO-SIZE": "ONE SIZE",
 }
 
 _SIZE_LABEL_PREFIX_RE = re.compile(
@@ -630,6 +633,8 @@ def _prepare_size_text(raw_size: str) -> str:
     )
     folded = fold_turkish_text(text).upper()
     folded = re.sub(r"\s+", " ", folded).strip()
+    if folded in _STANDARD_SIZE_ALIASES:
+        return folded
     folded = _SIZE_LABEL_PREFIX_RE.sub("", folded).strip()
     folded = _SIZE_LABEL_SUFFIX_RE.sub("", folded).strip()
     folded = re.sub(r"\s+", " ", folded).strip()
