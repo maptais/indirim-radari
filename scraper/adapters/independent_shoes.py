@@ -38,6 +38,7 @@ from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
+    infer_explicit_title_gender,
     is_kids_product,
     normalize_gender,
     normalize_size_stock,
@@ -866,7 +867,14 @@ class IndependentShoesBaseScraper(BaseScraper):
                 if item["attributes"].get(gk):
                     raw_gender = item["attributes"][gk]
                     break
-        gender = str(raw_gender).strip() if raw_gender else section_gender
+        raw_gender_str = str(raw_gender).strip() if raw_gender else ""
+        explicit_gender = infer_explicit_title_gender(title, url=product_url)
+        if raw_gender_str and is_kids_product(gender=raw_gender_str):
+            gender = raw_gender_str
+        elif explicit_gender and (not raw_gender_str or normalize_gender(raw_gender_str) == "unisex"):
+            gender = explicit_gender
+        else:
+            gender = raw_gender_str or section_gender
 
         category = str(item.get("category") or item.get("division") or section_gender).strip()
         tags: list[str] = []

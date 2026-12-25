@@ -23,7 +23,9 @@ import {
   OUTERWEAR_EU_SIZES,
   PANTS_WAIST_EU_SIZES,
   SHOE_SIZE_OPTIONS,
+  sortSizesLogically,
 } from "../src/lib/sizes";
+import { matchesCategoryRuleInMemory } from "../src/lib/catalog/categories";
 import { getHardenedSupabaseCookieOptions } from "../src/lib/supabase/config";
 import {
   executeCatalogQuery,
@@ -838,5 +840,141 @@ describe("Sadeleştirilmiş Ana Ekran — Kategori, Çoklu Cinsiyet ve Çoklu Be
     assert.deepEqual(parsedFromUrl.outerwearSizes, ["L", "50"]);
     assert.deepEqual(parsedFromUrl.pantsSizes, ["34", "42"]);
     assert.deepEqual(parsedFromUrl.shoeSizes, ["42.5"]);
+  });
+
+  it("mantıksal beden sıralaması, niteleyici kategori çakışma önleme ve kesin tekil cinsiyet filtresini doğrular", async () => {
+    // 1. Mantıksal beden sıralaması (alfabetik L M S XL XS XXL yerine XXS..3XL ve sayısal artan)
+    assert.deepEqual(
+      sortSizesLogically(["L", "M", "S", "XL", "XS", "XXL", "3XL", "XXS"]),
+      ["XXS", "XS", "S", "M", "L", "XL", "XXL", "3XL"]
+    );
+    assert.deepEqual(
+      sortSizesLogically(["43", "42.5", "40", "42 2/3", "42", "42 1/3", "38"]),
+      ["38", "40", "42", "42 1/3", "42.5", "42 2/3", "43"]
+    );
+    assert.deepEqual(
+      sortSizesLogically(["34/32", "30/30", "32/34", "32/30", "28"]),
+      ["28", "30/30", "32/30", "32/34", "34/32"]
+    );
+
+    // 2. Niteleyici kategori çakışma önleme ("ceket görünümlü hırka", "gömlek yaka kaban", "etek uçları eşofman")
+    const jacketLookCardigan = {
+      title: "Ekru Bisiklet Yaka Ceket Görünümlü Crop Triko Hırka",
+      category_type: "clothing",
+    };
+    assert.equal(matchesCategoryRuleInMemory(jacketLookCardigan, "tops", "jackets"), false);
+    assert.equal(matchesCategoryRuleInMemory(jacketLookCardigan, "tops", "knitwear"), true);
+
+    const lapelCoat = {
+      title: "YARGICI Regular Ceket Yaka Uzun Kol Palto",
+      category_type: "clothing",
+    };
+    assert.equal(matchesCategoryRuleInMemory(lapelCoat, "tops", "jackets"), false);
+    assert.equal(matchesCategoryRuleInMemory(lapelCoat, "tops", "coats"), true);
+
+    const shirtCollarJacket = {
+      title: "Erkek Gömlek Yaka Ceket - Colton",
+      category_type: "clothing",
+    };
+    assert.equal(matchesCategoryRuleInMemory(shirtCollarJacket, "tops", "shirts"), false);
+    assert.equal(matchesCategoryRuleInMemory(shirtCollarJacket, "tops", "jackets"), true);
+
+    const shirtCollarCoat = {
+      title: "Oversize Gömlek Yaka Kaşe Kaban",
+      category_type: "clothing",
+    };
+    assert.equal(matchesCategoryRuleInMemory(shirtCollarCoat, "tops", "shirts"), false);
+    assert.equal(matchesCategoryRuleInMemory(shirtCollarCoat, "tops", "coats"), true);
+
+    const poloCollarCoat = {
+      title: "Regular Fit Polo Yaka Süet Mont",
+      category_type: "clothing",
+    };
+    assert.equal(matchesCategoryRuleInMemory(poloCollarCoat, "tops", "tshirts"), false);
+    assert.equal(matchesCategoryRuleInMemory(poloCollarCoat, "tops", "coats"), true);
+
+    const hemJoggers = {
+      title: "Rahat Kalıp Yüksek bel Lastikli etek uçları Eşofman Altı",
+      category_type: "clothing",
+    };
+    assert.equal(matchesCategoryRuleInMemory(hemJoggers, "bottoms", "skirts"), false);
+    assert.equal(matchesCategoryRuleInMemory(hemJoggers, "bottoms", "joggers"), true);
+
+    // 3. Web tekil cinsiyet filtresi: Erkek -> yalnızca men, Kadın -> yalnızca women, Unisex -> yalnızca unisex
+    const rows: SyntheticProductRecord[] = [
+      {
+        id: "00000000-0000-4000-8000-000000000401",
+        brand: "zara",
+        title: "Erkek Deri Ceket",
+        gender: "men",
+        category_type: "clothing",
+        product_url: "https://www.zara.com/tr/erkek-deri-ceket",
+        image_url: "https://static.zara.net/p1.jpg",
+        currency: "TRY",
+        list_price: 2500,
+        current_price: 1999,
+        prev_verified_price: 2500,
+        discount_rate: 20,
+        list_discount_rate: 20,
+        in_stock_sizes: ["L", "M", "S", "XL", "XS", "XXL"],
+        critical_sizes: ["XL", "S"],
+        has_critical_stock: true,
+        updated_at: "2026-12-25T15:00:00.000Z",
+        is_active: true,
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000402",
+        brand: "trendyolmilla",
+        title: "Kadın Blazer Ceket",
+        gender: "women",
+        category_type: "clothing",
+        product_url: "https://www.trendyol-milla.com/kadin-blazer-ceket",
+        image_url: "https://cdn.dsmcdn.com/p2.jpg",
+        currency: "TRY",
+        list_price: 1500,
+        current_price: 1200,
+        prev_verified_price: 1500,
+        discount_rate: 20,
+        list_discount_rate: 20,
+        in_stock_sizes: ["M", "S", "XS"],
+        critical_sizes: [],
+        has_critical_stock: false,
+        updated_at: "2026-12-25T15:00:00.000Z",
+        is_active: true,
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000403",
+        brand: "bershka",
+        title: "Unisex Bomber Ceket",
+        gender: "unisex",
+        category_type: "clothing",
+        product_url: "https://www.bershka.com/tr/unisex-bomber-ceket",
+        image_url: "https://static.bershka.net/p3.jpg",
+        currency: "TRY",
+        list_price: 2000,
+        current_price: 1600,
+        prev_verified_price: 2000,
+        discount_rate: 20,
+        list_discount_rate: 20,
+        in_stock_sizes: ["L", "S", "M"],
+        critical_sizes: [],
+        has_critical_stock: false,
+        updated_at: "2026-12-25T15:00:00.000Z",
+        is_active: true,
+      },
+    ];
+    const repo = new InMemoryCatalogRepository(rows);
+
+    const menRes = await executeCatalogQuery(repo, { gender: "men", categoryType: "tops", subCategory: "jackets" });
+    assert.deepEqual(menRes.items.map((i) => i.gender), ["men"]);
+    // Kart bedenleri mantıksal sırada dönmeli
+    assert.deepEqual(menRes.items[0]?.inStockSizes, ["XS", "S", "M", "L", "XL", "XXL"]);
+    assert.deepEqual(menRes.items[0]?.criticalSizes, ["S", "XL"]);
+
+    const womenRes = await executeCatalogQuery(repo, { gender: "women", categoryType: "tops", subCategory: "jackets" });
+    assert.deepEqual(womenRes.items.map((i) => i.gender), ["women"]);
+
+    const unisexRes = await executeCatalogQuery(repo, { gender: "unisex", categoryType: "tops", subCategory: "jackets" });
+    assert.deepEqual(unisexRes.items.map((i) => i.gender), ["unisex"]);
   });
 });

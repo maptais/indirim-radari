@@ -8,7 +8,11 @@ import {
   type BrandSlug,
   type CatalogGenderFilter,
 } from "../brands";
-import { normalizeSizeToken, type ProductSizeBucket } from "../sizes";
+import {
+  normalizeSizeToken,
+  sortSizesLogically,
+  type ProductSizeBucket,
+} from "../sizes";
 import { classifyProductSizeBucket } from "./categories";
 import {
   CATALOG_CATEGORY_FILTERS,
@@ -369,7 +373,7 @@ function sanitizeSizeArray(
       result.push(normalized);
     }
   }
-  return result;
+  return sortSizesLogically(result);
 }
 
 /**

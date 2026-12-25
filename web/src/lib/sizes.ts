@@ -585,3 +585,70 @@ export function expandSizeCandidatesForDbOverlap(
 
   return Array.from(out);
 }
+
+const LOGICAL_LETTER_RANK: Readonly<Record<string, number>> = {
+  XXXS: 0,
+  "3XS": 0,
+  XXS: 1,
+  "2XS": 1,
+  XS: 2,
+  S: 3,
+  M: 4,
+  L: 5,
+  XL: 6,
+  XXL: 7,
+  "2XL": 7,
+  "3XL": 8,
+  XXXL: 8,
+  "4XL": 9,
+  XXXXL: 9,
+  "5XL": 10,
+  XXXXXL: 10,
+  "ONE SIZE": 11,
+  STD: 11,
+  OS: 11,
+};
+
+function getLogicalSizeKey(size: string): [number, number, number, string] {
+  const cleaned = size.trim().toUpperCase();
+  if (cleaned in LOGICAL_LETTER_RANK) {
+    return [0, LOGICAL_LETTER_RANK[cleaned], 0, cleaned];
+  }
+  const fracMatch = /^(\d+(?:\.\d+)?)\s+([12])\/([23])$/.exec(cleaned);
+  if (fracMatch) {
+    const base = Number.parseFloat(fracMatch[1]);
+    const frac =
+      Number.parseInt(fracMatch[2], 10) / Number.parseInt(fracMatch[3], 10);
+    return [1, base + frac, 0, cleaned];
+  }
+  const pairMatch = /^W?(\d+(?:\.\d+)?)[/\-X](\d+(?:\.\d+)?)$/.exec(cleaned);
+  if (pairMatch) {
+    return [
+      1,
+      Number.parseFloat(pairMatch[1]),
+      Number.parseFloat(pairMatch[2]),
+      cleaned,
+    ];
+  }
+  const numMatch = /^W?(\d+(?:\.\d+)?)$/.exec(cleaned);
+  if (numMatch) {
+    return [1, Number.parseFloat(numMatch[1]), 0, cleaned];
+  }
+  return [2, 0, 0, cleaned];
+}
+
+/**
+ * Kart ve filtre listelerindeki bedenleri alfabetik değil mantıksal sırada sıralar:
+ * `XXXS, XXS, XS, S, M, L, XL, XXL, 3XL, ..., ONE SIZE`, ardından sayısal/ayakkabı
+ * bedenleri küçükten büyüğe (`28, 30/32, 36, 36.5, 42, 42 1/3, 42.5, 42 2/3, 43`).
+ */
+export function sortSizesLogically(sizes: readonly string[]): string[] {
+  return [...sizes].sort((a, b) => {
+    const ka = getLogicalSizeKey(a);
+    const kb = getLogicalSizeKey(b);
+    if (ka[0] !== kb[0]) return ka[0] - kb[0];
+    if (ka[1] !== kb[1]) return ka[1] - kb[1];
+    if (ka[2] !== kb[2]) return ka[2] - kb[2];
+    return ka[3].localeCompare(kb[3], "en");
+  });
+}

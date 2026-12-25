@@ -154,9 +154,14 @@ class TestBlockAMangoTrendyol(unittest.TestCase):
                     self.assertEqual(parsed.scheme, "https")
                     self.assertIn(parsed.hostname, brand_cfg.allowed_domains)
 
-                # Dengeli cinsiyet sırası (3 yetişkin kategori doluyken men, women, unisex)
-                self.assertEqual(result.detail_order_genders, ("men", "women", "unisex"))
-                self.assertEqual({u.gender for u in result.upserts}, {"men", "women", "unisex"})
+                # Tek cinsiyetli Trendyol markaları kesin sabitlenir; Mango markaları 3 yetişkin cinsiyeti dengeler
+                if slug == "trendyolmilla":
+                    self.assertEqual({u.gender for u in result.upserts}, {"women"})
+                elif slug == "trendyolman":
+                    self.assertEqual({u.gender for u in result.upserts}, {"men"})
+                else:
+                    self.assertEqual(result.detail_order_genders, ("men", "women", "unisex"))
+                    self.assertEqual({u.gender for u in result.upserts}, {"men", "women", "unisex"})
 
                 # Tüm 4 Faz 2 beden durumu ve şema uyumu
                 all_sizes = [sz.to_dict() for u in result.upserts for sz in u.sizes]

@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import re
 from typing import Any, TypeVar
 import unicodedata
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from scraper.models import (
     ADULT_GENDERS,
@@ -1107,3 +1107,86 @@ def interleave_by_gender(
             active.append(current_gender)
 
     return result
+
+
+_DEDUPE_IGNORED_QUERY_KEYS: frozenset[str] = frozenset({
+    "v1",
+    "v2",
+    "v3",
+    "seller_id",
+    "boutiqueid",
+    "merchantid",
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "sav",
+    "adjust_t",
+    "fbclid",
+    "gclid",
+})
+
+_EXPLICIT_WOMEN_TITLE_RE = re.compile(r"\b(?:kadin|bayan|women|womens)\b")
+_EXPLICIT_MEN_TITLE_RE = re.compile(r"\b(?:erkek|mens|men)\b")
+_EXPLICIT_UNISEX_TITLE_RE = re.compile(r"\bunisex\b")
+
+
+def canonicalize_product_url(raw_url: str | None) -> str:
+    """Ürün URL'sini takip/varyant parametrelerinden arındırıp tekilleştirme anahtarına çevirir."""
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return ""
+    try:
+        parts = urlsplit(raw_url.strip())
+    except ValueError:
+        return raw_url.strip().lower()
+    kept_query = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=False)
+        if k.lower() not in _DEDUPE_IGNORED_QUERY_KEYS
+    ]
+    clean_path = unquote(parts.path).rstrip("/").lower()
+    return urlunsplit((
+        parts.scheme.lower(),
+        parts.netloc.lower(),
+        clean_path,
+        urlencode(sorted(kept_query)),
+        "",
+    ))
+
+
+def canonicalize_dedupe_title(title: str | None) -> str:
+    """Başlığı tekilleştirme karşılaştırması için normalize eder."""
+    if not isinstance(title, str) or not title.strip():
+        return ""
+    return re.sub(r"\s+", " ", fold_turkish_text(title)).strip()
+
+
+def infer_explicit_title_gender(
+    title: str | None,
+    *,
+    url: str | None = None,
+) -> str | None:
+    """Başlıkta (ve gerekirse URL'de) açık, çelişkisiz `kadın`/`erkek` ifadesi varsa cinsiyet döner."""
+    folded_title = fold_turkish_text(title or "")
+    if _EXPLICIT_UNISEX_TITLE_RE.search(folded_title):
+        return None
+    has_women = bool(_EXPLICIT_WOMEN_TITLE_RE.search(folded_title))
+    has_men = bool(_EXPLICIT_MEN_TITLE_RE.search(folded_title))
+    if has_women and not has_men:
+        return "women"
+    if has_men and not has_women:
+        return "men"
+
+    if url:
+        folded_url = fold_turkish_text(unquote(url))
+        if _EXPLICIT_UNISEX_TITLE_RE.search(folded_url):
+            return None
+        url_women = bool(re.search(r"(?:^|[-_/])(?:kadin|bayan|women)(?:$|[-_/])", folded_url))
+        url_men = bool(re.search(r"(?:^|[-_/])(?:erkek|men)(?:$|[-_/])", folded_url))
+        if url_women and not url_men:
+            return "women"
+        if url_men and not url_women:
+            return "men"
+
+    return None

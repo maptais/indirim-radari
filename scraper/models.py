@@ -18,6 +18,51 @@ _HTTPS_URL_RE = re.compile(r"^https://\S+$")
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 _ERROR_CODE_RE = re.compile(r"^[A-Z0-9_]{1,64}$")
 
+_LETTER_SIZE_RANK: dict[str, int] = {
+    "XXXS": 0,
+    "3XS": 0,
+    "XXS": 1,
+    "2XS": 1,
+    "XS": 2,
+    "S": 3,
+    "M": 4,
+    "L": 5,
+    "XL": 6,
+    "XXL": 7,
+    "2XL": 7,
+    "XXXL": 8,
+    "3XL": 8,
+    "XXXXL": 9,
+    "4XL": 9,
+    "XXXXXL": 10,
+    "5XL": 10,
+    "ONE SIZE": 11,
+    "STD": 11,
+    "OS": 11,
+}
+_SIZE_FRAC_RE = re.compile(r"^(\d+(?:\.\d+)?)\s+([12])/([23])$")
+_SIZE_PAIR_RE = re.compile(r"^W?(\d+(?:\.\d+)?)[/\-xX](\d+(?:\.\d+)?)$")
+_SIZE_NUM_RE = re.compile(r"^W?(\d+(?:\.\d+)?)$")
+
+
+def logical_size_sort_key(size: str) -> tuple[int, float, float, str]:
+    """Bedenleri alfabetik değil mantıksal sırada (XXS..3XL, ardından sayısal artan) sıralar."""
+    cleaned = size.strip().upper()
+    if cleaned in _LETTER_SIZE_RANK:
+        return (0, float(_LETTER_SIZE_RANK[cleaned]), 0.0, cleaned)
+    m_frac = _SIZE_FRAC_RE.match(cleaned)
+    if m_frac:
+        base = float(m_frac.group(1))
+        frac = int(m_frac.group(2)) / int(m_frac.group(3))
+        return (1, base + frac, 0.0, cleaned)
+    m_pair = _SIZE_PAIR_RE.match(cleaned)
+    if m_pair:
+        return (1, float(m_pair.group(1)), float(m_pair.group(2)), cleaned)
+    m_num = _SIZE_NUM_RE.match(cleaned)
+    if m_num:
+        return (1, float(m_num.group(1)), 0.0, cleaned)
+    return (2, 0.0, 0.0, cleaned)
+
 
 def format_decimal_price(value: Decimal | None) -> float | None:
     """Decimal fiyatı 2 ondalık basamaklı JSON uyumlu sayıya dönüştürür."""
@@ -139,12 +184,20 @@ class NormalizedProduct:
 
     @property
     def critical_sizes(self) -> tuple[str, ...]:
-        return tuple(sorted({item.size for item in self.sizes if item.status == "critical"}))
+        return tuple(
+            sorted(
+                {item.size for item in self.sizes if item.status == "critical"},
+                key=logical_size_sort_key,
+            )
+        )
 
     @property
     def in_stock_sizes(self) -> tuple[str, ...]:
         return tuple(
-            sorted({item.size for item in self.sizes if item.status in ("in_stock", "critical")})
+            sorted(
+                {item.size for item in self.sizes if item.status in ("in_stock", "critical")},
+                key=logical_size_sort_key,
+            )
         )
 
 

@@ -138,13 +138,18 @@ class TestAllTwentyBrandFixtures(unittest.TestCase):
                 f"{slug} çıktısında çocuk ürünü sızdı: {upsert.title}",
             )
 
-        # 4. Cinsiyet dengesi (interleave_by_gender): 3 yetişkin kategori doluyken ilk 3 istek men/women/unisex
-        self.assertEqual(result.detail_order_genders[:3], ("men", "women", "unisex"))
-        self.assertEqual({u.gender for u in result.upserts}, {"men", "women", "unisex"})
-        prefix_counts: Counter[str] = Counter({"men": 0, "women": 0, "unisex": 0})
-        for gender in result.detail_order_genders[:3]:
-            prefix_counts[gender] += 1
-            self.assertLessEqual(max(prefix_counts.values()) - min(prefix_counts.values()), 1)
+        # 4. Cinsiyet dengesi: tek cinsiyetli Trendyol markaları sabitlenir, çok cinsiyetliler dengeli harmanlanır
+        if slug == "trendyolmilla":
+            self.assertEqual({u.gender for u in result.upserts}, {"women"})
+        elif slug == "trendyolman":
+            self.assertEqual({u.gender for u in result.upserts}, {"men"})
+        else:
+            self.assertEqual(result.detail_order_genders[:3], ("men", "women", "unisex"))
+            self.assertEqual({u.gender for u in result.upserts}, {"men", "women", "unisex"})
+            prefix_counts: Counter[str] = Counter({"men": 0, "women": 0, "unisex": 0})
+            for gender in result.detail_order_genders[:3]:
+                prefix_counts[gender] += 1
+                self.assertLessEqual(max(prefix_counts.values()) - min(prefix_counts.values()), 1)
 
         # 5. Kategori ve Faz 2 beden normalizasyonu doğrulaması
         if brand_cfg.category_type == "mixed":

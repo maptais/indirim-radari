@@ -144,6 +144,35 @@ const CLOTHING_EXCLUSION_KEYWORDS: readonly string[] = [
   "sapka",
 ];
 
+/** Giyim sonuçlarına çanta, bere, atkı, çorap gibi aksesuarların sızmasını önler. */
+const ACCESSORY_EXCLUSION_KEYWORDS: readonly string[] = [
+  "çanta",
+  "canta",
+  "cüzdan",
+  "cuzdan",
+  "bere",
+  "şapka",
+  "sapka",
+  "atkı",
+  "atki",
+  "boyunluk",
+  "eldiven",
+  "çorap",
+  "corap",
+  "gözlük",
+  "gozluk",
+  "kolye",
+  "küpe",
+  "kupe",
+  "bileklik",
+  "yüzük",
+  "yuzuk",
+  "parfüm",
+  "parfum",
+  "anahtarlık",
+  "anahtarlik",
+];
+
 const TOPS_ALL_RULE: CategoryFilterRule = {
   allowedCategoryTypes: ["clothing", "mixed"],
   includeKeywords: [
@@ -209,7 +238,11 @@ const TOPS_ALL_RULE: CategoryFilterRule = {
     "crop top",
     "tank top",
   ],
-  excludeKeywords: [...BOTTOM_EXCLUSION_KEYWORDS, ...SHOE_EXCLUSION_KEYWORDS],
+  excludeKeywords: [
+    ...BOTTOM_EXCLUSION_KEYWORDS,
+    ...SHOE_EXCLUSION_KEYWORDS,
+    ...ACCESSORY_EXCLUSION_KEYWORDS,
+  ],
 };
 
 const BOTTOMS_ALL_RULE: CategoryFilterRule = {
@@ -244,7 +277,11 @@ const BOTTOMS_ALL_RULE: CategoryFilterRule = {
     "skirt",
     "skort",
   ],
-  excludeKeywords: [...TOP_EXCLUSION_KEYWORDS, ...SHOE_EXCLUSION_KEYWORDS],
+  excludeKeywords: [
+    ...TOP_EXCLUSION_KEYWORDS,
+    ...SHOE_EXCLUSION_KEYWORDS,
+    ...ACCESSORY_EXCLUSION_KEYWORDS,
+  ],
 };
 
 const SHOES_ALL_RULE: CategoryFilterRule = {
@@ -307,10 +344,19 @@ const SUBCATEGORY_RULES: Readonly<
       excludeKeywords: [
         ...BOTTOM_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
         "yelek",
         "vest",
         "gilet",
         "waistcoat",
+        "hırka",
+        "hirka",
+        "kazak",
+        "triko",
+        "elbise",
+        "dress",
+        "tulum",
+        "jumpsuit",
       ],
     },
     jackets: {
@@ -331,6 +377,26 @@ const SUBCATEGORY_RULES: Readonly<
       excludeKeywords: [
         ...BOTTOM_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
+        "ceket görünümlü",
+        "ceket gorunumlu",
+        "ceket yaka",
+        "hırka",
+        "hirka",
+        "kazak",
+        "triko",
+        "cardigan",
+        "sweater",
+        "kaban",
+        "palto",
+        "mont",
+        "parka",
+        "trençkot",
+        "trenckot",
+        "elbise",
+        "dress",
+        "tulum",
+        "jumpsuit",
       ],
     },
     sweatshirts: {
@@ -351,6 +417,7 @@ const SUBCATEGORY_RULES: Readonly<
       excludeKeywords: [
         ...BOTTOM_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
         "mont",
         "kaban",
         "parka",
@@ -358,9 +425,16 @@ const SUBCATEGORY_RULES: Readonly<
         "trenckot",
         "yağmurluk",
         "yagmurluk",
+        "ceket",
+        "jacket",
+        "blazer",
         "yelek",
+        "gömlek",
+        "gomlek",
         "elbise",
         "dress",
+        "tulum",
+        "jumpsuit",
       ],
     },
     knitwear: {
@@ -384,15 +458,12 @@ const SUBCATEGORY_RULES: Readonly<
       excludeKeywords: [
         ...BOTTOM_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
         "elbise",
         "dress",
-        "bere",
-        "atkı",
-        "atki",
-        "şal",
-        "eldiven",
-        "çorap",
-        "corap",
+        "tulum",
+        "jumpsuit",
+        "fular",
       ],
     },
     shirts: {
@@ -410,6 +481,9 @@ const SUBCATEGORY_RULES: Readonly<
       excludeKeywords: [
         ...BOTTOM_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
+        "gömlek yaka",
+        "gomlek yaka",
         "t-shirt",
         "tshirt",
         "t shirt",
@@ -417,8 +491,25 @@ const SUBCATEGORY_RULES: Readonly<
         "tİşört",
         "tisort",
         "sweatshirt",
+        "ceket",
+        "jacket",
+        "blazer",
+        "mont",
+        "kaban",
+        "palto",
+        "parka",
+        "trençkot",
+        "trenckot",
+        "yelek",
+        "vest",
+        "hırka",
+        "hirka",
+        "kazak",
+        "triko",
         "elbise",
         "dress",
+        "tulum",
+        "jumpsuit",
       ],
     },
     tshirts: {
@@ -442,14 +533,29 @@ const SUBCATEGORY_RULES: Readonly<
       excludeKeywords: [
         ...BOTTOM_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
         "kazak",
         "triko",
         "hırka",
         "hirka",
         "sweatshirt",
         "hoodie",
+        "mont",
+        "kaban",
+        "palto",
+        "parka",
+        "ceket",
+        "jacket",
+        "blazer",
+        "yelek",
+        "vest",
+        "gömlek",
+        "gomlek",
+        "bluz",
         "elbise",
         "dress",
+        "tulum",
+        "jumpsuit",
       ],
     },
   },
@@ -530,7 +636,21 @@ const SUBCATEGORY_RULES: Readonly<
     skirts: {
       allowedCategoryTypes: ["clothing", "mixed"],
       includeKeywords: ["etek", "skirt", "skort"],
-      excludeKeywords: [...TOP_EXCLUSION_KEYWORDS, ...SHOE_EXCLUSION_KEYWORDS],
+      excludeKeywords: [
+        ...TOP_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
+        "etek uc",
+        "etek uç",
+        "eşofman",
+        "esofman",
+        "jogger",
+        "pantolon",
+        "elbise",
+        "dress",
+        "tulum",
+        "jumpsuit",
+      ],
     },
   },
   shoes: {
@@ -738,8 +858,16 @@ export function matchesCategoryRuleInMemory(
     return true;
   }
 
+  // "ceket görünümlü hırka", "gömlek yaka kaban", "etek uçları eşofman" gibi
+  // niteleyici öbekleri temizleyerek asıl ürün ismine öncelik ver.
+  const strippedForInclude = titleLower
+    .replace(
+      /\b(?:ceket\s+görünümlü|ceket\s+gorunumlu|ceket\s+yaka(?:lı|li)?|gömlek\s+yaka(?:lı|li)?|gomlek\s+yaka(?:lı|li)?|kazak\s+görünümlü|kazak\s+gorunumlu|etek\s+u[cç](?:u|ları|lari)?)\b/g,
+      " "
+    );
+
   for (const kw of include) {
-    if (titleLower.includes(kw)) {
+    if (strippedForInclude.includes(kw)) {
       return true;
     }
   }

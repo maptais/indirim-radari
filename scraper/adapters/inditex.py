@@ -31,6 +31,8 @@ from scraper.config import BrandConfig
 from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
+    canonicalize_dedupe_title,
+    canonicalize_product_url,
     fold_turkish_text,
     interleave_by_gender,
     is_kids_product,
@@ -40,6 +42,14 @@ from scraper.normalization import (
 )
 
 _DIGITS_ONLY_RE = re.compile(r"^\d+$")
+_INDITEX_SWATCH_ORIG_RE = re.compile(r"^r\d*$", re.IGNORECASE)
+_INDITEX_SWATCH_URL_RE = re.compile(
+    r"(?:swatch|/color[_-][^/]*\.(?:jpe?g|png|webp)|[-_]r\.(?:jpe?g|png|webp)(?:\?|$)|_3_1\.(?:jpe?g|png|webp)(?:\?|$))",
+    re.IGNORECASE,
+)
+_INDITEX_VIDEO_URL_RE = re.compile(r"\.(?:mp4|webm|m3u8|mov)(?:\?|$)", re.IGNORECASE)
+_INDITEX_CUTOUT_URL_RE = re.compile(r"[-_]c\.png(?:\?|$)", re.IGNORECASE)
+_INDITEX_PRIMARY_ORIG_RE = re.compile(r"^(?:p|e|o|a|b|m|k)\d*", re.IGNORECASE)
 _NON_APPAREL_SECTIONS: frozenset[str] = frozenset({
     "home",
     "zara home",
@@ -625,6 +635,61 @@ class InditexBaseScraper(BaseScraper):
             return self.http.validate_url(fallback)
         return ""
 
+    def _is_swatch_or_non_photo(self, media: Mapping[str, Any], resolved_url: str) -> bool:
+        """Inditex renk kartelası (`-r.jpg`, `orig=r1`, `COLOR_*`, `swatch`) ve video öğelerini eler."""
+        if _INDITEX_VIDEO_URL_RE.search(resolved_url):
+            return True
+        if _INDITEX_SWATCH_URL_RE.search(resolved_url):
+            return True
+
+        fmt = media.get("format")
+        if fmt is not None and str(fmt).strip() not in ("", "1"):
+            return True
+
+        kind = str(media.get("kind") or "").strip().lower()
+        if "swatch" in kind or "video" in kind:
+            return True
+
+        media_type = str(media.get("type") or "").strip().lower()
+        if "swatch" in media_type or "video" in media_type:
+            return True
+
+        extra = media.get("extraInfo")
+        if isinstance(extra, Mapping):
+            ex_type = str(extra.get("type") or "").strip().lower()
+            if "swatch" in ex_type or "video" in ex_type:
+                return True
+            orig_name = str(extra.get("originalName") or "").strip()
+            if orig_name and _INDITEX_SWATCH_ORIG_RE.match(orig_name):
+                return True
+
+        raw_name = str(media.get("name") or "").strip()
+        if raw_name and _INDITEX_SWATCH_ORIG_RE.match(raw_name):
+            return True
+
+        for dim_key in ("width", "height"):
+            dim_val = media.get(dim_key)
+            if isinstance(dim_val, (int, float)) and 0 < dim_val < 180:
+                return True
+
+        return False
+
+    def _score_media_candidate(self, media: Mapping[str, Any], resolved_url: str, order_idx: int) -> tuple[int, int]:
+        """Gerçek yüksek çözünürlüklü tam boy / stüdyo ürün fotoğrafını önceliklendirir."""
+        clazz = media.get("clazz")
+        kind = str(media.get("kind") or "").strip().lower()
+        extra = media.get("extraInfo")
+        orig_name = str(extra.get("originalName") or "").strip() if isinstance(extra, Mapping) else ""
+        is_cutout = bool(_INDITEX_CUTOUT_URL_RE.search(resolved_url)) or clazz in (5, "5")
+
+        if not is_cutout and (clazz in (1, "1") or kind == "full"):
+            if orig_name and _INDITEX_PRIMARY_ORIG_RE.match(orig_name):
+                return (0, order_idx)
+            return (1, order_idx)
+        if not is_cutout and clazz in (None, 2, "2"):
+            return (2, order_idx)
+        return (3, order_idx)
+
     def _try_media_url(self, media: Mapping[str, Any]) -> str | None:
         extra = media.get("extraInfo")
         if isinstance(extra, Mapping):
@@ -632,6 +697,8 @@ class InditexBaseScraper(BaseScraper):
                 raw = extra.get(key)
                 if isinstance(raw, str) and raw.strip().startswith("https://"):
                     cand = raw.strip().replace("{width}", "750")
+                    if self._is_swatch_or_non_photo(media, cand):
+                        return None
                     try:
                         return self.http.validate_url(cand)
                     except SSRFBlockedError:
@@ -641,13 +708,18 @@ class InditexBaseScraper(BaseScraper):
         if isinstance(raw, str) and raw.strip():
             candidate = raw.strip().replace("{width}", "750")
             if candidate.startswith("https://"):
+                if self._is_swatch_or_non_photo(media, candidate):
+                    return None
                 try:
                     return self.http.validate_url(candidate)
                 except SSRFBlockedError:
                     pass
             elif candidate.startswith("/") and len(candidate) > 8 and "." in candidate:
+                full_cand = f"https://{self.spec.static_host}{candidate}"
+                if self._is_swatch_or_non_photo(media, full_cand):
+                    return None
                 try:
-                    return self.http.validate_url(f"https://{self.spec.static_host}{candidate}")
+                    return self.http.validate_url(full_cand)
                 except SSRFBlockedError:
                     pass
 
@@ -655,6 +727,8 @@ class InditexBaseScraper(BaseScraper):
         name = media.get("name")
         if isinstance(path, str) and isinstance(name, str) and path.strip() and name.strip():
             candidate = f"https://{self.spec.static_host}{path.strip()}/{name.strip()}.jpg"
+            if self._is_swatch_or_non_photo(media, candidate):
+                return None
             try:
                 return self.http.validate_url(candidate)
             except SSRFBlockedError:
@@ -662,16 +736,17 @@ class InditexBaseScraper(BaseScraper):
         return None
 
     def _resolve_image_url(self, node: Mapping[str, Any]) -> str | None:
-        """Inditex `xmedia` (Zara ve ITXREST v3 `xmediaItems`) veya görsel alanlarından HTTPS URL çıkarır."""
+        """Inditex `xmedia` (Zara ve ITXREST v3 `xmediaItems`) içinden swatch olmayan tam boy ürün görselini seçer."""
         direct = node.get("imageUrl") or node.get("image_url") or node.get("image")
         if isinstance(direct, str) and direct.strip():
             url = direct.strip()
             if url.startswith("/"):
                 url = f"https://{self.spec.static_host}{url}"
-            try:
-                return self.http.validate_url(url)
-            except SSRFBlockedError:
-                return None
+            if not _INDITEX_SWATCH_URL_RE.search(url) and not _INDITEX_VIDEO_URL_RE.search(url):
+                try:
+                    return self.http.validate_url(url)
+                except SSRFBlockedError:
+                    return None
 
         xmedia_sources: list[Mapping[str, Any]] = []
 
@@ -709,11 +784,19 @@ class InditexBaseScraper(BaseScraper):
                     if isinstance(img, Mapping) and img.get("url"):
                         xmedia_sources.append(img)
 
-        for media in xmedia_sources:
+        best_url: str | None = None
+        best_score: tuple[int, int] | None = None
+        for idx, media in enumerate(xmedia_sources):
             resolved = self._try_media_url(media)
-            if resolved:
-                return resolved
-        return None
+            if not resolved:
+                continue
+            score = self._score_media_candidate(media, resolved, idx)
+            if best_score is None or score < best_score:
+                best_score = score
+                best_url = resolved
+                if score[0] == 0:
+                    break
+        return best_url
 
     def _extract_product_url(self, item: Mapping[str, Any], external_id: str) -> str:
         raw_url = item.get("productUrl") or item.get("product_url") or item.get("url")
@@ -1000,6 +1083,8 @@ class InditexBaseScraper(BaseScraper):
                 self.mark_truncated("max_categories_per_gender")
 
         seen_ids: set[str] = set()
+        seen_canon_urls: set[str] = set()
+        seen_title_imgs: set[tuple[str, str]] = set()
         populated_per_gender: dict[str, int] = {g: 0 for g in ADULT_GENDERS}
         yielded_total = 0
 
@@ -1034,7 +1119,18 @@ class InditexBaseScraper(BaseScraper):
                     continue
                 if candidate.external_id in seen_ids:
                     continue
+                canon_url = canonicalize_product_url(candidate.product_url)
+                if canon_url and canon_url in seen_canon_urls:
+                    continue
+                title_key = canonicalize_dedupe_title(candidate.title)
+                img_key = (candidate.image_url or "").strip()
+                if title_key and img_key and (title_key, img_key) in seen_title_imgs:
+                    continue
                 seen_ids.add(candidate.external_id)
+                if canon_url:
+                    seen_canon_urls.add(canon_url)
+                if title_key and img_key:
+                    seen_title_imgs.add((title_key, img_key))
                 yielded_in_cat += 1
                 yielded_total += 1
                 yield candidate

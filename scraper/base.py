@@ -30,6 +30,8 @@ from scraper.models import (
     ScrapeRunRecord,
 )
 from scraper.normalization import (
+    canonicalize_dedupe_title,
+    canonicalize_product_url,
     interleave_by_gender,
     is_kids_product,
     normalize_candidate,
@@ -231,6 +233,8 @@ class BaseScraper(ABC):
         detail_order_genders: list[str] = []
         normalized_products: list[NormalizedProduct] = []
         seen_external_ids: set[str] = set()
+        seen_canonical_urls: set[str] = set()
+        seen_title_images: set[tuple[str, str]] = set()
         upserts: list[ProductUpsertRecord] = []
         emitted_events: list[ProductEventRecord] = []
         deactivated_count = 0
@@ -334,7 +338,18 @@ class BaseScraper(ABC):
 
                 if normalized.external_id in seen_external_ids:
                     continue
+                canon_url = canonicalize_product_url(normalized.product_url)
+                if canon_url and canon_url in seen_canonical_urls:
+                    continue
+                title_key = canonicalize_dedupe_title(normalized.title)
+                img_key = (normalized.image_url or "").strip()
+                if title_key and img_key and (title_key, img_key) in seen_title_images:
+                    continue
                 seen_external_ids.add(normalized.external_id)
+                if canon_url:
+                    seen_canonical_urls.add(canon_url)
+                if title_key and img_key:
+                    seen_title_images.add((title_key, img_key))
                 normalized_products.append(normalized)
 
             # 4. Kural motoru + toplu Supabase yazımı (partial durumda da toplanan veri kaydedilir)

@@ -54,7 +54,8 @@ function buildProfileOverrides(
   const subCategory = filters.subCategory ?? "all";
 
   const overrides: ProfileFilterOverrides = {};
-  const hasGenderRestriction = genders.length > 0 && genders.length < 3;
+  const hasGenderRestriction =
+    filters.gender === "all" && genders.length > 0 && genders.length < 3;
   if (hasGenderRestriction) {
     overrides.genders = genders;
   }

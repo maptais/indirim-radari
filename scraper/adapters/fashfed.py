@@ -32,6 +32,7 @@ from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
+    infer_explicit_title_gender,
     is_kids_product,
     normalize_gender,
     normalize_size_stock,
@@ -484,7 +485,14 @@ class FashFedScraper(BaseScraper):
                 if item["attributes"].get(gk):
                     raw_gender = item["attributes"][gk]
                     break
-        gender = str(raw_gender).strip() if raw_gender else section_gender
+        raw_gender_str = str(raw_gender).strip() if raw_gender else ""
+        explicit_gender = infer_explicit_title_gender(title, url=product_url)
+        if raw_gender_str and is_kids_product(gender=raw_gender_str):
+            gender = raw_gender_str
+        elif explicit_gender:
+            gender = explicit_gender
+        else:
+            gender = raw_gender_str or section_gender
 
         currency = str(item.get("currency") or "TRY").strip().upper()
 
@@ -659,7 +667,12 @@ class FashFedScraper(BaseScraper):
                     break
         if isinstance(detail_gender, str) and detail_gender.strip():
             cleaned_gender = detail_gender.strip()
-            if is_kids_product(gender=cleaned_gender) or normalize_gender(cleaned_gender) in ADULT_GENDERS:
+            explicit_gender = infer_explicit_title_gender(candidate.title, url=candidate.product_url)
+            if is_kids_product(gender=cleaned_gender):
+                candidate.gender = cleaned_gender
+            elif explicit_gender:
+                candidate.gender = explicit_gender
+            elif normalize_gender(cleaned_gender) in ADULT_GENDERS:
                 candidate.gender = cleaned_gender
 
         detail_price = parse_price(

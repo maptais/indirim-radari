@@ -84,23 +84,26 @@ class TrendyolBrandSpec:
     section_paths: tuple[tuple[str, str], ...] = ()
     detail_path_template: str = "/urun-p-{external_id}"
     currency: str = "TRY"
+    forced_gender: str | None = None
 
 
 TRENDYOL_BRAND_SPECS: dict[str, TrendyolBrandSpec] = {
     "trendyolmilla": TrendyolBrandSpec(
         slug="trendyolmilla",
+        forced_gender="women",
         section_paths=(
             ("women", "/kadin-x-g1?pi=1"),
-            ("unisex", "/trendyolmilla-x-b101476?pi=1"),
-            ("men", "/trendyolmilla-kadin-x-b101476-g1?pi=1"),
+            ("women", "/trendyolmilla-x-b101476?pi=1"),
+            ("women", "/trendyolmilla-kadin-x-b101476-g1?pi=1"),
         ),
     ),
     "trendyolman": TrendyolBrandSpec(
         slug="trendyolman",
+        forced_gender="men",
         section_paths=(
             ("men", "/erkek-x-g2?pi=1"),
-            ("unisex", "/trendyol-man-x-b103500?pi=1"),
-            ("women", "/trendyol-man-erkek-x-b103500-g2?pi=1"),
+            ("men", "/trendyol-man-x-b103500?pi=1"),
+            ("men", "/trendyol-man-erkek-x-b103500-g2?pi=1"),
         ),
     ),
 }
@@ -543,7 +546,13 @@ class TrendyolBaseScraper(BaseScraper):
         raw_gender = item.get("gender")
         if isinstance(raw_gender, Mapping):
             raw_gender = raw_gender.get("name")
-        gender = str(raw_gender).strip() if raw_gender else section_gender
+        raw_gender_str = str(raw_gender).strip() if raw_gender else ""
+        if raw_gender_str and is_kids_product(gender=raw_gender_str):
+            gender = raw_gender_str
+        elif self.spec.forced_gender:
+            gender = self.spec.forced_gender
+        else:
+            gender = raw_gender_str or section_gender
 
         raw_cat = item.get("category")
         if isinstance(raw_cat, Mapping):
@@ -771,8 +780,14 @@ class TrendyolBaseScraper(BaseScraper):
             raw_gender = raw_gender.get("name")
         if isinstance(raw_gender, str) and raw_gender.strip():
             cleaned_gender = raw_gender.strip()
-            if is_kids_product(gender=cleaned_gender) or normalize_gender(cleaned_gender) in ADULT_GENDERS:
+            if is_kids_product(gender=cleaned_gender):
                 candidate.gender = cleaned_gender
+            elif self.spec.forced_gender:
+                candidate.gender = self.spec.forced_gender
+            elif normalize_gender(cleaned_gender) in ADULT_GENDERS:
+                candidate.gender = cleaned_gender
+        elif self.spec.forced_gender:
+            candidate.gender = self.spec.forced_gender
 
         detail_category = detail_node.get("categoryHierarchy") or detail_node.get("categoryName")
         if isinstance(detail_category, str) and detail_category.strip():

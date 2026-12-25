@@ -599,6 +599,159 @@ class TestLiveFormatParsers(unittest.TestCase):
         self.assertTrue(all(s <= 2.0 for s in sleeps), f"Bekleme sınırı aşıldı: {sleeps}")
         self.assertLessEqual(detail_calls["n"], 2)
 
+    def test_inditex_swatch_rejection_dedup_and_logical_size_order(self) -> None:
+        from scraper.adapters.inditex import LeftiesScraper
+        from scraper.adapters.fashfed import FashFedScraper
+        from scraper.adapters.trendyol import TrendyolMillaScraper
+        from scraper.models import logical_size_sort_key
+
+        reg = load_brand_registry()
+        lefties_cfg = reg.get_brand("lefties")
+
+        cats_payload = {
+            "categories": [
+                {
+                    "id": 1,
+                    "name": "ERKEK",
+                    "sectionName": "MAN",
+                    "subcategories": [
+                        {"id": 10, "name": "Ceket", "sectionName": "MAN"},
+                    ],
+                }
+            ]
+        }
+        # İlk medya swatch (-R.jpg, orig=r1, clazz=2), ikinci medya gerçek tam boy fotoğraf (-A6.jpg, clazz=1).
+        # Ayrıca aynı kanonik URL'ye sahip iki farklı ID (mükerrer) tekilleştirilmelidir.
+        products_payload = {
+            "products": [
+                {
+                    "id": "1001",
+                    "name": "Suni Süet Pilot Ceket",
+                    "sectionName": "MAN",
+                    "price": 159900,
+                    "seo": {"keyword": "suni-suet-pilot-ceket", "seoProductId": "05822551"},
+                    "detail": {
+                        "xmedia": [
+                            {
+                                "xmediaItems": [
+                                    {
+                                        "set": 0,
+                                        "medias": [
+                                            {
+                                                "format": 1,
+                                                "clazz": 2,
+                                                "extraInfo": {
+                                                    "originalName": "r1",
+                                                    "deliveryUrl": "https://static.lefties.com/assets/public/x/05822551507-R.jpg",
+                                                },
+                                            },
+                                            {
+                                                "format": 2,
+                                                "clazz": 1,
+                                                "extraInfo": {
+                                                    "originalName": "v1",
+                                                    "deliveryUrl": "https://static.lefties.com/assets/public/x/05822551507.mp4",
+                                                },
+                                            },
+                                            {
+                                                "format": 1,
+                                                "clazz": 1,
+                                                "extraInfo": {
+                                                    "originalName": "a6",
+                                                    "deliveryUrl": "https://static.lefties.com/assets/public/x/05822551507-A6.jpg",
+                                                },
+                                            },
+                                        ],
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    "sizes": [
+                        {"name": "XL", "availability": "in_stock"},
+                        {"name": "S", "availability": "in_stock"},
+                        {"name": "XXL", "availability": "in_stock"},
+                        {"name": "XS", "availability": "in_stock"},
+                        {"name": "M", "availability": "in_stock"},
+                        {"name": "L", "availability": "in_stock"},
+                    ],
+                },
+                {
+                    "id": "1002",
+                    "name": "Suni Süet Pilot Ceket",
+                    "sectionName": "MAN",
+                    "price": 159900,
+                    "seo": {"keyword": "suni-suet-pilot-ceket", "seoProductId": "05822551"},
+                    "imageUrl": "https://static.lefties.com/assets/public/x/05822551507-A6.jpg",
+                    "sizes": [{"name": "M", "availability": "in_stock"}],
+                },
+            ]
+        }
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/category"):
+                return httpx.Response(200, json=cats_payload)
+            if "/category/10/product" in request.url.path:
+                return httpx.Response(200, json=products_payload)
+            if request.url.path.endswith("/productsArray"):
+                return httpx.Response(200, json=products_payload)
+            return httpx.Response(404)
+
+        http = SafeHttpClient(lefties_cfg.allowed_domains, transport=httpx.MockTransport(handler), http2=False)
+        sc = LeftiesScraper(lefties_cfg, http_client=http)
+        try:
+            res = sc.run(DryRunStorage(), section="all")
+        finally:
+            sc.close()
+            http.close()
+
+        self.assertEqual(res.run.scraped_count, 1)
+        self.assertEqual(
+            res.upserts[0].image_url,
+            "https://static.lefties.com/assets/public/x/05822551507-A6.jpg",
+        )
+        # Mantıksal beden sırası
+        ordered = sorted(["XL", "S", "XXL", "XS", "M", "L", "3XL", "XXS"], key=logical_size_sort_key)
+        self.assertEqual(ordered, ["XXS", "XS", "S", "M", "L", "XL", "XXL", "3XL"])
+        ordered_shoes = sorted(["43", "42.5", "42", "42 2/3", "42 1/3", "39"], key=logical_size_sort_key)
+        self.assertEqual(ordered_shoes, ["39", "42", "42 1/3", "42.5", "42 2/3", "43"])
+
+        # FashFed başlıkta açık Kadın/Erkek varsa bölüm cinsiyetini düzeltir
+        ff_cfg = reg.get_brand("fashfed")
+        ff_http = SafeHttpClient(ff_cfg.allowed_domains, transport=httpx.MockTransport(lambda _r: httpx.Response(404)), http2=False)
+        ff = FashFedScraper(ff_cfg, http_client=ff_http)
+        try:
+            c_w = ff._build_candidate_from_raw(
+                {"pk": "521771", "name": "Converse Chuck 70 Kadın Mor Sneaker", "price": 3299, "absolute_url": "/urun/converse-chuck-70-unisex-mor-sneaker/"},
+                section_gender="men",
+            )
+            c_m = ff._build_candidate_from_raw(
+                {"pk": "911221", "name": "adidas Adizero Erkek Beyaz Ayakkabı", "price": 5999, "absolute_url": "/urun/adidas-adizero-erkek/"},
+                section_gender="women",
+            )
+            self.assertIsNotNone(c_w)
+            self.assertEqual(c_w.gender, "women")
+            self.assertIsNotNone(c_m)
+            self.assertEqual(c_m.gender, "men")
+        finally:
+            ff.close()
+            ff_http.close()
+
+        # TrendyolMilla her zaman women, TrendyolMan her zaman men sabitler
+        milla_cfg = reg.get_brand("trendyolmilla")
+        milla_http = SafeHttpClient(milla_cfg.allowed_domains, transport=httpx.MockTransport(lambda _r: httpx.Response(404)), http2=False)
+        milla = TrendyolMillaScraper(milla_cfg, http_client=milla_http)
+        try:
+            mc = milla._build_candidate(
+                {"id": "123", "name": "Triko Hırka", "gender": {"name": "Erkek"}, "price": {"sellingPrice": 499}},
+                section_gender="men",
+            )
+            self.assertIsNotNone(mc)
+            self.assertEqual(mc.gender, "women")
+        finally:
+            milla.close()
+            milla_http.close()
+
 
 if __name__ == "__main__":
     unittest.main()
