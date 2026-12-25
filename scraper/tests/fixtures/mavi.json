@@ -13,13 +13,17 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "32/32", "status": "in_stock", "qty": 7}
+        {
+          "size": "32/32",
+          "status": "in_stock",
+          "qty": 7
+        }
       ]
     }
   ],
   "responses": {
     "listings": {
-      "/api/v1/products/search?gender=erkek&page=1": {
+      "/maviwebservices/v2/mavi/products/search?fields=FULL&categoryCode=2&currentPage=0&pageSize=24&query=:relevance:allCategories:2": {
         "results": [
           {
             "code": "MV-M-101",
@@ -27,12 +31,27 @@
             "gender": "Erkek",
             "categoryName": "Erkek / Jean",
             "url": "/jake-mavi-black-jean/p/mv-m-101",
-            "price": {"discountedValue": 1280.0, "originalValue": 1799.9},
+            "price": {
+              "discountedValue": 1280.0,
+              "originalValue": 1799.9
+            },
             "imageUrl": "https://sky-static.mavi.com/medias/mv-m-101.jpg"
+          },
+          {
+            "code": "MV-U-301",
+            "name": "Mavi Logo Baskılı Unisex Bez Çanta",
+            "gender": "Unisex",
+            "categoryName": "Unisex / Aksesuar",
+            "url": "/mavi-unisex-bez-canta/p/mv-u-301",
+            "price": {
+              "value": 299.9,
+              "originalValue": 399.9
+            },
+            "imageUrl": "https://sky-static.mavi.com/medias/mv-u-301.jpg"
           }
         ]
       },
-      "/api/v1/products/search?gender=kadin&page=1": {
+      "/maviwebservices/v2/mavi/products/search?fields=FULL&categoryCode=1&currentPage=0&pageSize=24&query=:relevance:allCategories:1": {
         "results": [
           {
             "code": "MV-W-201",
@@ -40,7 +59,10 @@
             "gender": "Kadın",
             "categoryName": "Kadın / Jean",
             "url": "/cindy-boyfriend-jean/p/mv-w-201",
-            "price": {"value": 1199.9, "originalValue": 1599.9},
+            "price": {
+              "value": 1199.9,
+              "originalValue": 1599.9
+            },
             "imageUrl": "/medias/mv-w-201.jpg"
           },
           {
@@ -49,48 +71,74 @@
             "gender": "Kız Çocuk",
             "categoryName": "Çocuk / Tişört",
             "url": "/cocuk/kiz-cocuk-tisort/p/mv-kids-999",
-            "price": {"value": 349.9}
-          }
-        ]
-      },
-      "/api/v1/products/search?gender=unisex&page=1": {
-        "results": [
-          {
-            "code": "MV-U-301",
-            "name": "Mavi Logo Baskılı Unisex Bez Çanta",
-            "gender": "Unisex",
-            "categoryName": "Unisex / Aksesuar",
-            "url": "/mavi-unisex-bez-canta/p/mv-u-301",
-            "price": {"value": 299.9, "originalValue": 399.9},
-            "imageUrl": "https://sky-static.mavi.com/medias/mv-u-301.jpg"
+            "price": {
+              "value": 349.9
+            }
           }
         ]
       }
     },
     "details": {
-      "/api/v1/products/MV-M-101": {
+      "/maviwebservices/v2/mavi/products/MV-M-101?fields=FULL": {
         "code": "MV-M-101",
-        "price": {"discountedValue": 1280.0, "originalValue": 1799.9},
+        "price": {
+          "discountedValue": 1280.0,
+          "originalValue": 1799.9
+        },
         "variants": [
-          {"size": "W32 L32", "inStock": true, "stock": 2},
-          {"size": "34/32", "inStock": true, "stock": 9},
-          {"size": "30-32", "inStock": false, "stock": 0},
-          {"size": "W36", "status": "unknown", "stock": null}
+          {
+            "size": "W32 L32",
+            "inStock": true,
+            "stock": 2
+          },
+          {
+            "size": "34/32",
+            "inStock": true,
+            "stock": 9
+          },
+          {
+            "size": "30-32",
+            "inStock": false,
+            "stock": 0
+          },
+          {
+            "size": "W36",
+            "status": "unknown",
+            "stock": null
+          }
         ]
       },
-      "/api/v1/products/MV-W-201": {
+      "/maviwebservices/v2/mavi/products/MV-W-201?fields=FULL": {
         "code": "MV-W-201",
-        "price": {"value": 1199.9, "originalValue": 1599.9},
+        "price": {
+          "value": 1199.9,
+          "originalValue": 1599.9
+        },
         "variants": [
-          {"size": "W26/L30", "inStock": true, "stock": 6},
-          {"size": "W28 L30", "inStock": true, "stock": 5}
+          {
+            "size": "W26/L30",
+            "inStock": true,
+            "stock": 6
+          },
+          {
+            "size": "W28 L30",
+            "inStock": true,
+            "stock": 5
+          }
         ]
       },
-      "/api/v1/products/MV-U-301": {
+      "/maviwebservices/v2/mavi/products/MV-U-301?fields=FULL": {
         "code": "MV-U-301",
-        "price": {"value": 299.9, "originalValue": 399.9},
+        "price": {
+          "value": 299.9,
+          "originalValue": 399.9
+        },
         "variants": [
-          {"size": "STD", "inStock": true, "stock": 15}
+          {
+            "size": "STD",
+            "inStock": true,
+            "stock": 15
+          }
         ]
       }
     }

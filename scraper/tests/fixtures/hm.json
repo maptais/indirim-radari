@@ -13,13 +13,17 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "M", "status": "in_stock", "qty": 6}
+        {
+          "size": "M",
+          "status": "in_stock",
+          "qty": 6
+        }
       ]
     }
   ],
   "responses": {
     "listings": {
-      "/tr_tr/erkek/_jcr_content/main/productlisting.display.json": {
+      "/search-services/v1/tr_tr/listing/resultpage?pageSource=PLP&page=1&sort=RELEVANCE&pageId=/men/sale/view-all&page-size=36&categoryId=men_sale_all&filters=sale:true||oldSale:false&touchPoint=DESKTOP&skipStockCheck=false": {
         "products": [
           {
             "articleCode": "HM-M-101",
@@ -29,11 +33,28 @@
             "link": "/tr_tr/productpage.hm-m-101.html",
             "price": "1.699,00 TL",
             "redPrice": "1.199,00 TL",
-            "image": [{"src": "https://lp2.hm.com/hmgoepprod/hm-m-101.jpg"}]
+            "image": [
+              {
+                "src": "https://lp2.hm.com/hmgoepprod/hm-m-101.jpg"
+              }
+            ]
+          },
+          {
+            "articleCode": "HM-U-301",
+            "title": "Unisex Ribanalı Örgü Bere",
+            "gender": "unisex",
+            "categoryName": "Unisex / Aksesuar",
+            "link": "/tr_tr/productpage.hm-u-301.html",
+            "price": "349,00 TL",
+            "image": [
+              {
+                "src": "//lp2.hm.com/hmgoepprod/hm-u-301.jpg"
+              }
+            ]
           }
         ]
       },
-      "/tr_tr/kadin/_jcr_content/main/productlisting.display.json": {
+      "/search-services/v1/tr_tr/listing/resultpage?pageSource=PLP&page=1&sort=RELEVANCE&pageId=/ladies/sale/view-all&page-size=36&categoryId=ladies_sale_all&filters=sale:true||oldSale:false&touchPoint=DESKTOP&skipStockCheck=false": {
         "products": [
           {
             "articleCode": "HM-W-201",
@@ -43,7 +64,11 @@
             "link": "/tr_tr/productpage.hm-w-201.html",
             "price": "1.899,00 TL",
             "redPrice": "1.200,00 TL",
-            "image": [{"src": "https://image.hm.com/assets/hm-w-201.jpg"}]
+            "image": [
+              {
+                "src": "https://image.hm.com/assets/hm-w-201.jpg"
+              }
+            ]
           },
           {
             "articleCode": "HM-KIDS-999",
@@ -54,46 +79,68 @@
             "price": "399,00 TL"
           }
         ]
-      },
-      "/tr_tr/unisex/_jcr_content/main/productlisting.display.json": {
-        "products": [
-          {
-            "articleCode": "HM-U-301",
-            "title": "Unisex Ribanalı Örgü Bere",
-            "gender": "unisex",
-            "categoryName": "Unisex / Aksesuar",
-            "link": "/tr_tr/productpage.hm-u-301.html",
-            "price": "349,00 TL",
-            "image": [{"src": "//lp2.hm.com/hmgoepprod/hm-u-301.jpg"}]
-          }
-        ]
       }
     },
     "details": {
       "/hmwebservices/service/product/tr/availability/HM-M-101.json": {
-        "availability": ["HM-M-101-003", "HM-M-101-004"],
+        "availability": [
+          "HM-M-101-003",
+          "HM-M-101-004"
+        ],
         "fewPieceLeft": [],
         "sizes": [
-          {"sizeCode": "HM-M-101-003", "name": "M"},
-          {"sizeCode": "HM-M-101-004", "name": "2XL"},
-          {"sizeCode": "HM-M-101-005", "name": "XL"}
+          {
+            "sizeCode": "HM-M-101-003",
+            "name": "M"
+          },
+          {
+            "sizeCode": "HM-M-101-004",
+            "name": "2XL"
+          },
+          {
+            "sizeCode": "HM-M-101-005",
+            "name": "XL"
+          }
         ]
       },
       "/hmwebservices/service/product/tr/availability/HM-W-201.json": {
-        "availability": ["HM-W-201-002", "HM-W-201-003"],
-        "fewPieceLeft": ["HM-W-201-003"],
+        "availability": [
+          "HM-W-201-002",
+          "HM-W-201-003"
+        ],
+        "fewPieceLeft": [
+          "HM-W-201-003"
+        ],
         "sizes": [
-          {"sizeCode": "HM-W-201-002", "name": "EU 36"},
-          {"sizeCode": "HM-W-201-003", "name": "M"},
-          {"sizeCode": "HM-W-201-004", "name": "L"},
-          {"sizeCode": "HM-W-201-005", "name": "XL", "status": "unknown"}
+          {
+            "sizeCode": "HM-W-201-002",
+            "name": "EU 36"
+          },
+          {
+            "sizeCode": "HM-W-201-003",
+            "name": "M"
+          },
+          {
+            "sizeCode": "HM-W-201-004",
+            "name": "L"
+          },
+          {
+            "sizeCode": "HM-W-201-005",
+            "name": "XL",
+            "status": "unknown"
+          }
         ]
       },
       "/hmwebservices/service/product/tr/availability/HM-U-301.json": {
-        "availability": ["HM-U-301-001"],
+        "availability": [
+          "HM-U-301-001"
+        ],
         "fewPieceLeft": [],
         "sizes": [
-          {"sizeCode": "HM-U-301-001", "name": "ONE SIZE"}
+          {
+            "sizeCode": "HM-U-301-001",
+            "name": "ONE SIZE"
+          }
         ]
       }
     }

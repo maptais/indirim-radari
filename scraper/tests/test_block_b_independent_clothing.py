@@ -147,9 +147,9 @@ class TestBlockBIndependentClothing(unittest.TestCase):
         # 2. Mavi SSRF koruması
         mavi_cfg = registry.get_brand("mavi")
         mavi_bad = load_block_b_fixture("mavi")
-        mavi_bad["responses"]["listings"]["/api/v1/products/search?gender=erkek&page=1"][
-            "results"
-        ][0]["detailUrl"] = "http://www.mavi.com/insecure"
+        mavi_bad["responses"]["listings"][
+            "/maviwebservices/v2/mavi/products/search?fields=FULL&categoryCode=2&currentPage=0&pageSize=24&query=:relevance:allCategories:2"
+        ]["results"][0]["detailUrl"] = "http://www.mavi.com/insecure"
         http_mavi = SafeHttpClient(
             mavi_cfg.allowed_domains,
             transport=build_path_mock_transport(mavi_bad),

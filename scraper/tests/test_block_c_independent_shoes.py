@@ -49,8 +49,17 @@ def load_block_c_fixture(slug: str) -> dict[str, Any]:
 class TestBlockCIndependentShoes(unittest.TestCase):
     def test_block_c_and_all_twenty_brands_registered_with_fixtures(self) -> None:
         registry = load_brand_registry()
-        group_brands = [b.slug for b in registry.resolve_brands(group="independent_shoes")]
+        group_brands = [
+            b.slug for b in registry.resolve_brands(group="independent_shoes", enabled_only=False)
+        ]
         self.assertEqual(group_brands, list(BLOCK_C_SLUGS))
+        enabled_group_brands = [
+            b.slug for b in registry.resolve_brands(group="independent_shoes", enabled_only=True)
+        ]
+        self.assertEqual(
+            enabled_group_brands,
+            ["barcin", "sportive", "instreet", "sneaksup", "puma_outlet"],
+        )
         for slug in BLOCK_C_SLUGS:
             self.assertIn(slug, ADAPTER_REGISTRY)
             self.assertIs(ADAPTER_REGISTRY[slug], BLOCK_C_ADAPTERS[slug])
@@ -63,8 +72,10 @@ class TestBlockCIndependentShoes(unittest.TestCase):
         self.assertIs(ADAPTER_REGISTRY["puma_outlet"], PumaOutletScraper)
 
         # 5 gruptaki 20/20 markanın tamamı ADAPTER_REGISTRY içinde ve fixture dosyasına sahip olmalı
-        all_brands = registry.resolve_brands(enabled_only=True)
+        all_brands = registry.resolve_brands(enabled_only=False)
         self.assertEqual(len(all_brands), 20)
+        enabled_brands = registry.resolve_brands(enabled_only=True)
+        self.assertEqual(len(enabled_brands), 17)
         self.assertEqual(len(ADAPTER_REGISTRY), 20)
         self.assertEqual(set(ADAPTER_REGISTRY.keys()), {b.slug for b in all_brands})
         self.assertEqual(set(ALL_ADAPTER_REGISTRY.keys()), {b.slug for b in all_brands})
@@ -76,7 +87,7 @@ class TestBlockCIndependentShoes(unittest.TestCase):
                 f"Marka fixture dosyası eksik: {fixture_file}",
             )
 
-        # Her grup CLI çözümleme denetimi
+        # Her grup CLI çözümleme denetimi (tüm kayıtlı markalar)
         expected_group_counts = {
             "inditex": 5,
             "eren": 1,
@@ -85,7 +96,7 @@ class TestBlockCIndependentShoes(unittest.TestCase):
             "independent_shoes": 6,
         }
         for group_id, expected_count in expected_group_counts.items():
-            resolved = registry.resolve_brands(group=group_id)
+            resolved = registry.resolve_brands(group=group_id, enabled_only=False)
             self.assertEqual(len(resolved), expected_count)
             for b in resolved:
                 self.assertIn(b.slug, ADAPTER_REGISTRY)
@@ -197,7 +208,7 @@ class TestBlockCIndependentShoes(unittest.TestCase):
         # 2. Puma Outlet harici detail_url SSRF engeli
         puma_cfg = registry.get_brand("puma_outlet")
         puma_bad = load_block_c_fixture("puma_outlet")
-        puma_bad["responses"]["listings"]["/api/outlet/erkek-ayakkabi?page=1"]["products"][0][
+        puma_bad["responses"]["listings"]["/outlet/erkek/ayakkabi.html"]["products"][0][
             "detailUrl"
         ] = "https://127.0.0.1/internal"
         http_puma = SafeHttpClient(
@@ -245,9 +256,10 @@ class TestBlockCIndependentShoes(unittest.TestCase):
                 storage=storage,
             )
         self.assertEqual(code, 1)
-        self.assertEqual(summary["brands_executed"], 6)
+        # adidas_outlet geçici olarak enabled=false olduğundan 5 etkin marka çalışır (sneaksup 503 -> 4 sağlıklı)
+        self.assertEqual(summary["brands_executed"], 5)
         self.assertEqual(summary["totals"]["failed_runs"], 1)
-        self.assertEqual(summary["totals"]["upserted"], 15)  # 5 sağlıklı marka x 3 ayakkabı
+        self.assertEqual(summary["totals"]["upserted"], 12)  # 4 sağlıklı etkin marka x 3 ayakkabı
 
 
 if __name__ == "__main__":

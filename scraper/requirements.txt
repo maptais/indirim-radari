@@ -1,6 +1,9 @@
-# İndirim Radarı — Scraper Bağımlılıkları (Faz 1'de sabitlendi)
-# Python 3.14.0 üzerinde doğrulandı.
+# İndirim Radarı — Scraper Bağımlılıkları
+# Python 3.14 (ve 3.12) Linux x86_64 + Windows binary wheel uyumluluğu doğrulandı.
 httpx[http2]==0.28.1
+curl_cffi==0.17.1
+playwright==1.66.1
+beautifulsoup4==4.15.0
 supabase==2.34.2
 pywebpush==2.5.0
 python-dotenv==1.2.4

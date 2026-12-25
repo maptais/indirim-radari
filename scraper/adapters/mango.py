@@ -25,7 +25,7 @@ from urllib.parse import quote, urljoin, urlsplit
 
 from scraper.base import BaseScraper
 from scraper.config import BrandConfig
-from scraper.http_client import SSRFBlockedError
+from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
@@ -353,6 +353,7 @@ class MangoBaseScraper(BaseScraper):
         return items, next_str
 
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
+        self.http.warmup(self.brand_config.base_url)
         queue: deque[tuple[str, str, int]] = deque(
             (gender, urljoin(f"{self._origin}/", path.lstrip("/")), 1)
             for gender, path in self.spec.section_paths
@@ -368,7 +369,14 @@ class MangoBaseScraper(BaseScraper):
             visited_urls.add(page_url)
 
             self.budget.ensure_budget()
-            payload = self.http.get_json(page_url)
+            response = self.http.request(
+                "GET",
+                page_url,
+                json_mode=True,
+                allow_playwright_fallback=True,
+            )
+            response.raise_for_status()
+            payload = parse_json_response(response)
             raw_items, next_url = self._extract_listing_items(payload)
 
             for raw_item in raw_items:
@@ -392,7 +400,7 @@ class MangoBaseScraper(BaseScraper):
         if response.status_code == 404:
             return candidate
         response.raise_for_status()
-        payload = response.json()
+        payload = parse_json_response(response)
 
         detail_node: Mapping[str, Any] | None = None
         if isinstance(payload, Mapping):

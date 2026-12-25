@@ -550,7 +550,7 @@ class TestFix2And3And7DeactivationAndTruncationGuards(unittest.TestCase):
                                 "allVariants": [{"attributeValue": "M", "inStock": True, "quantity": 5}],
                             }
                         ],
-                        "nextPage": "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyolmilla-kadin-x-b101476-g1?pi=2",
+                        "nextPage": "/kadin-x-g1?pi=2",
                     }
                 },
             ),
@@ -566,7 +566,7 @@ class TestFix2And3And7DeactivationAndTruncationGuards(unittest.TestCase):
                             "ProductSizes": [{"SizeName": "M", "IsInStock": True, "Stock": 5}],
                         }
                     ],
-                    "nextPage": "/api/catalog/erkek?page=2",
+                    "nextPage": "/Catalog/PartialIndexScrollResult?page=2&fx_c1=1&sortorder=0&pageSize=24",
                 },
             ),
             (

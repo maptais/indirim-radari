@@ -1,18 +1,18 @@
 """Bağımsız Ayakkabı (Grup 5 — Blok C) 6 marka adaptörü.
 
 Desteklenen markalar (`config/brands.json` -> `group == "independent_shoes"`):
-- `barcin` (`www.barcin.com`)
-- `sportive` (`www.sportive.com.tr`)
-- `instreet` (`www.instreet.com.tr`)
-- `sneaksup` (`www.sneaksup.com`)
+- `barcin` (`www.barcin.com`, `9b6e8d-barcin.akinoncloudcdn.com`)
+- `sportive` (`www.sportive.com.tr`, `0990b9-sportive.akinoncloudcdn.com`)
+- `instreet` (`www.instreet.com.tr`, `floimages.mncdn.com`)
+- `sneaksup` (`www.sneaksup.com`, `img-phantomsneaksup.sm.mncdn.com`)
 - `adidas_outlet` (`www.adidas.com.tr`, `assets.adidas.com`)
 - `puma_outlet` (`tr.puma.com`, `images.puma.com`)
 
 Güvenlik ve performans garantileri:
 - Tüm HTTP istekleri yalnız `self.http` (`SafeHttpClient`) üzerinden, markanın `allowed_domains`
   alan adlarına ve `https://` şemasıyla yapılır.
-- Yetişkin bölümleri (`men`, `women`, `unisex`) dönüşümlü taranır; `(GS)`/`(PS)`/`(TD)`/çocuk/junior
-  ayakkabıları `is_kids_product()` ile elenir.
+- Yetişkin bölümleri dönüşümlü taranır; `(GS)`/`(PS)`/`(TD)`/çocuk/junior ayakkabıları
+  `is_kids_product()` ile elenir.
 - EU numara etiketleri (`EU 42`, `42,5`, `42½`, `42 2/3`, `43 1/3`, `42-43`) ortak
   `normalize_size_stock(..., category_type="shoes")` standardıyla Faz 2 `SizeStock`'a çevrilir.
 """
@@ -23,12 +23,18 @@ from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+import json
+import re
 from typing import Any
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
+from bs4 import BeautifulSoup
+import httpx
+
+from scraper.adapters.fashfed import extract_akinon_rsc_sizes
 from scraper.base import BaseScraper
 from scraper.config import BrandConfig
-from scraper.http_client import SSRFBlockedError
+from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
@@ -43,6 +49,8 @@ _SHOE_STATUS_MAP: dict[str, str] = {
     "instock": "in_stock",
     "available": "in_stock",
     "orderable": "in_stock",
+    "https://schema.org/instock": "in_stock",
+    "http://schema.org/instock": "in_stock",
     "critical": "critical",
     "low": "critical",
     "low_stock": "critical",
@@ -56,8 +64,23 @@ _SHOE_STATUS_MAP: dict[str, str] = {
     "soldout": "out_of_stock",
     "unavailable": "out_of_stock",
     "preview": "out_of_stock",
+    "https://schema.org/outofstock": "out_of_stock",
     "unknown": "unknown",
 }
+
+_AKINON_SIZE_KEYS: tuple[str, ...] = (
+    "filterable_beden",
+    "integration_size",
+    "filterable_size",
+    "integration_beden",
+    "size",
+)
+
+_AKINON_GENDER_KEYS: tuple[str, ...] = (
+    "integration_gender",
+    "integration_cinsiyet",
+    "gender",
+)
 
 
 @dataclass(frozen=True)
@@ -68,49 +91,53 @@ class ShoeBrandSpec:
     cdn_host: str
     section_paths: tuple[tuple[str, str], ...]
     detail_path_template: str
+    listing_mode: str = "json"  # "json" | "instreet_html" | "sneaksup_next" | "puma_html"
     currency: str = "TRY"
 
 
 INDEPENDENT_SHOES_SPECS: dict[str, ShoeBrandSpec] = {
     "barcin": ShoeBrandSpec(
         slug="barcin",
-        cdn_host="www.barcin.com",
+        cdn_host="9b6e8d-barcin.akinoncloudcdn.com",
         section_paths=(
             ("men", "/erkek-ayakkabi/?format=json"),
             ("women", "/kadin-ayakkabi/?format=json"),
-            ("unisex", "/unisex-ayakkabi/?format=json"),
+            ("unisex", "/ayakkabi/?format=json"),
         ),
         detail_path_template="/urun/{external_id}/?format=json",
+        listing_mode="json",
     ),
     "sportive": ShoeBrandSpec(
         slug="sportive",
-        cdn_host="www.sportive.com.tr",
+        cdn_host="0990b9-sportive.akinoncloudcdn.com",
         section_paths=(
-            ("men", "/api/catalog/erkek-ayakkabi?page=1"),
-            ("women", "/api/catalog/kadin-ayakkabi?page=1"),
-            ("unisex", "/api/catalog/unisex-ayakkabi?page=1"),
+            ("men", "/erkek-spor-ayakkabi/?format=json"),
+            ("women", "/kadin-spor-ayakkabi/?format=json"),
         ),
-        detail_path_template="/api/products/{external_id}",
+        detail_path_template="/urun/{external_id}/?format=json",
+        listing_mode="json",
     ),
     "instreet": ShoeBrandSpec(
         slug="instreet",
-        cdn_host="www.instreet.com.tr",
+        cdn_host="floimages.mncdn.com",
         section_paths=(
-            ("men", "/api/v1/catalog/erkek-ayakkabi?page=1"),
-            ("women", "/api/v1/catalog/kadin-ayakkabi?page=1"),
-            ("unisex", "/api/v1/catalog/unisex-ayakkabi?page=1"),
+            ("men", "/ayakkabi?cinsiyet=erkek&sayfa=1"),
+            ("women", "/ayakkabi?cinsiyet=kadin&sayfa=1"),
+            ("unisex", "/ayakkabi?cinsiyet=unisex&sayfa=1"),
         ),
-        detail_path_template="/api/v1/products/{external_id}",
+        detail_path_template="/urun/{external_id}",
+        listing_mode="instreet_html",
     ),
     "sneaksup": ShoeBrandSpec(
         slug="sneaksup",
-        cdn_host="www.sneaksup.com",
+        cdn_host="img-phantomsneaksup.sm.mncdn.com",
         section_paths=(
-            ("men", "/api/catalog/erkek-sneaker?page=1"),
-            ("women", "/api/catalog/kadin-sneaker?page=1"),
-            ("unisex", "/api/catalog/unisex-sneaker?page=1"),
+            ("men", "/erkek-ayakkabi"),
+            ("women", "/kadin-ayakkabi"),
+            ("unisex", "/unisex-ayakkabi"),
         ),
-        detail_path_template="/api/product/{external_id}",
+        detail_path_template="/{external_id}",
+        listing_mode="sneaksup_next",
     ),
     "adidas_outlet": ShoeBrandSpec(
         slug="adidas_outlet",
@@ -121,18 +148,297 @@ INDEPENDENT_SHOES_SPECS: dict[str, ShoeBrandSpec] = {
             ("unisex", "/api/plp/content-engine?sitePath=tr&query=unisex-outlet-ayakkabi"),
         ),
         detail_path_template="/api/products/{external_id}/availability",
+        listing_mode="json",
     ),
     "puma_outlet": ShoeBrandSpec(
         slug="puma_outlet",
         cdn_host="images.puma.com",
         section_paths=(
-            ("men", "/api/outlet/erkek-ayakkabi?page=1"),
-            ("women", "/api/outlet/kadin-ayakkabi?page=1"),
-            ("unisex", "/api/outlet/unisex-ayakkabi?page=1"),
+            ("men", "/outlet/erkek/ayakkabi.html"),
+            ("women", "/outlet/kadin/ayakkabi.html"),
+            ("unisex", "/outlet.html"),
         ),
-        detail_path_template="/api/products/{external_id}/variants",
+        detail_path_template="/{external_id}.html",
+        listing_mode="puma_html",
     ),
 }
+
+
+def _set_query_param(url: str, key: str, value: str) -> str:
+    parts = urlsplit(url)
+    query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query_items[key] = value
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query_items), ""))
+
+
+def _parse_instreet_listing_html(html: str, *, current_url: str, page_num: int) -> tuple[list[dict[str, Any]], str | None]:
+    """In Street Next.js HTML içindeki Schema.org `ItemList` JSON-LD ürünlerini çıkarır."""
+    soup = BeautifulSoup(html, "html.parser")
+    items: list[dict[str, Any]] = []
+    for sc in soup.find_all("script", type="application/ld+json"):
+        raw = sc.string or sc.get_text() or ""
+        if "ItemList" not in raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(data, Mapping) or data.get("@type") != "ItemList":
+            continue
+        for elem in data.get("itemListElement") or ():
+            if not isinstance(elem, Mapping):
+                continue
+            prod = elem.get("item") if isinstance(elem.get("item"), Mapping) else elem
+            if not isinstance(prod, Mapping):
+                continue
+            sku = str(prod.get("sku") or "").strip()
+            name = str(prod.get("name") or "").strip()
+            url = str(prod.get("url") or "").strip()
+            if not sku and url:
+                m_sku = re.search(r"-(\d+)(?:\?|$)", url)
+                if m_sku:
+                    sku = m_sku.group(1)
+            if not sku or not name:
+                continue
+            offers = prod.get("offers") if isinstance(prod.get("offers"), Mapping) else {}
+            brand_obj = prod.get("brand")
+            brand_name = brand_obj.get("name") if isinstance(brand_obj, Mapping) else brand_obj
+            img = prod.get("image")
+            if isinstance(img, list) and img:
+                img = img[0]
+            items.append(
+                {
+                    "sku": sku,
+                    "name": name,
+                    "url": url,
+                    "detailUrl": url,
+                    "imageUrl": img if isinstance(img, str) else None,
+                    "salePrice": offers.get("price"),
+                    "brand": str(brand_name) if brand_name else "",
+                    "currency": offers.get("priceCurrency") or "TRY",
+                }
+            )
+    next_url = _set_query_param(current_url, "sayfa", str(page_num + 1)) if len(items) >= 16 else None
+    return items, next_url
+
+
+def _parse_instreet_detail_html(html: str) -> dict[str, Any]:
+    """In Street detay RSC HTML içindeki `sizes` (`value`, `isExist`, `quantity`) ve fiyatları çıkarır."""
+    out: dict[str, Any] = {}
+    dec = json.JSONDecoder()
+    for needle, unescape in (('\\"sizes\\":[', True), ('"sizes":[', False)):
+        pos = 0
+        while True:
+            idx = html.find(needle, pos)
+            if idx == -1:
+                break
+            pos = idx + len(needle)
+            chunk = html[idx + len(needle) - 1 : idx + 25000]
+            if unescape:
+                chunk = chunk.replace('\\"', '"').replace("\\\\", "\\")
+            try:
+                arr, _ = dec.raw_decode(chunk)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(arr, list) and arr and isinstance(arr[0], Mapping):
+                if "value" in arr[0] and ("isExist" in arr[0] or "quantity" in arr[0]):
+                    out["sizes"] = [
+                        {
+                            "size": str(v.get("value") or "").strip(),
+                            "inStock": bool(v.get("isExist")),
+                            "qty": v.get("quantity"),
+                        }
+                        for v in arr
+                        if isinstance(v, Mapping) and v.get("value")
+                    ]
+                    break
+        if "sizes" in out:
+            break
+    return out
+
+
+def _parse_sneaksup_listing_html(html: str) -> tuple[list[dict[str, Any]], str | None]:
+    """SneaksUp Next.js `__NEXT_DATA__` içinden ürün, fiyat, görsel ve beden stoklarını çıkarır."""
+    soup = BeautifulSoup(html, "html.parser")
+    nd = soup.find("script", id="__NEXT_DATA__")
+    if nd is None:
+        return [], None
+    try:
+        data = json.loads(nd.string or nd.get_text() or "{}")
+    except json.JSONDecodeError:
+        return [], None
+
+    prod_list = (
+        data.get("props", {})
+        .get("pageProps", {})
+        .get("productList", {})
+        .get("products", {})
+    )
+    if not isinstance(prod_list, Mapping):
+        return [], None
+
+    raw_data = prod_list.get("data")
+    if not isinstance(raw_data, list):
+        return [], None
+
+    items: list[dict[str, Any]] = []
+    for entry in raw_data:
+        if not isinstance(entry, Mapping):
+            continue
+        vid = entry.get("variantId") or entry.get("productId")
+        name = str(entry.get("productName") or entry.get("name") or "").strip()
+        if vid is None or not name:
+            continue
+        brand_name = str(entry.get("brandName") or "").strip()
+        full_title = (
+            f"{brand_name} {name}".strip()
+            if brand_name and brand_name.lower() not in name.lower()
+            else name
+        )
+        slug = str(entry.get("slug") or "").strip()
+        price_obj = entry.get("price") if isinstance(entry.get("price"), Mapping) else {}
+        new_p = price_obj.get("newPrice")
+        old_p = price_obj.get("oldPrice")
+        pics = entry.get("pictures") if isinstance(entry.get("pictures"), list) else []
+        img_url: str | None = None
+        for pic in pics:
+            if isinstance(pic, Mapping) and isinstance(pic.get("url"), str) and pic["url"].strip():
+                img_url = pic["url"].strip()
+                break
+
+        raw_variants: list[dict[str, Any]] = []
+        for var in entry.get("variants") or ():
+            if not isinstance(var, Mapping):
+                continue
+            sz_lbl = var.get("specValueName") or var.get("size")
+            if not sz_lbl:
+                continue
+            qty = var.get("quantity")
+            raw_variants.append(
+                {
+                    "size": str(sz_lbl).strip(),
+                    "qty": qty,
+                    "inStock": (qty > 0) if isinstance(qty, int) else None,
+                }
+            )
+
+        gender_val: str | None = None
+        for prop in entry.get("productProperties") or ():
+            if isinstance(prop, Mapping) and str(prop.get("code") or "").lower() == "cinsiyet":
+                gender_val = str(prop.get("valueName") or "").strip() or None
+                break
+
+        items.append(
+            {
+                "id": str(vid),
+                "name": full_title,
+                "url": f"/{slug.lstrip('/')}" if slug else f"/p/{vid}",
+                "detailUrl": f"/{slug.lstrip('/')}" if slug else f"/p/{vid}",
+                "imageUrl": img_url,
+                "salePrice": new_p,
+                "originalPrice": old_p if (old_p and new_p and old_p > new_p) else None,
+                "variants": raw_variants,
+                "gender": gender_val,
+                "brand": brand_name,
+                "currency": price_obj.get("currencyCode") or "TRY",
+            }
+        )
+    return items, None
+
+
+def _parse_puma_listing_html(html: str, *, section_gender: str) -> tuple[list[dict[str, Any]], str | None]:
+    """Puma TR Magento 2 `.product-item` kartlarını ve sonraki sayfa bağlantısını çıkarır."""
+    soup = BeautifulSoup(html, "html.parser")
+    items: list[dict[str, Any]] = []
+    for card in soup.select(".product-item"):
+        sku = str(card.get("data-product-sku") or "").strip()
+        name_link = card.select_one("a.product-item__name, a.product-item-link")
+        if name_link is None:
+            continue
+        title = name_link.get_text(" ", strip=True)
+        href = str(name_link.get("href") or "").strip()
+        if not sku:
+            price_box = card.select_one("[data-product-id]")
+            if price_box is not None:
+                sku = str(price_box.get("data-product-id") or "").strip()
+        if not sku or not title:
+            continue
+
+        img_el = card.select_one("img[data-product-image], img.product-item__img, img")
+        img_url: str | None = None
+        if img_el is not None:
+            cand = str(img_el.get("data-src") or img_el.get("src") or "").strip()
+            if cand.startswith("https://"):
+                img_url = cand
+
+        final_el = card.select_one('[data-price-type="finalPrice"]')
+        old_el = card.select_one('[data-price-type="oldPrice"]')
+        cur_p = final_el.get("data-price-amount") if final_el is not None else None
+        old_p = old_el.get("data-price-amount") if old_el is not None else None
+        if cur_p is None and final_el is not None:
+            cur_p = final_el.get_text(strip=True)
+        if old_p is None and old_el is not None:
+            old_p = old_el.get_text(strip=True)
+
+        items.append(
+            {
+                "sku": sku,
+                "name": title,
+                "url": href,
+                "detailUrl": href,
+                "imageUrl": img_url,
+                "salePrice": cur_p,
+                "originalPrice": old_p,
+                "gender": section_gender,
+                "currency": "TRY",
+            }
+        )
+
+    next_el = soup.select_one("a.action.next[href], link[rel='next'][href]")
+    next_url = str(next_el.get("href") or "").strip() if next_el is not None else None
+    return items, (next_url or None)
+
+
+def _parse_puma_detail_spconfig(html: str) -> dict[str, Any]:
+    """Puma TR Magento 2 detay sayfasındaki `spConfig` bloğundan EU ayakkabı bedenlerini çıkarır."""
+    idx = html.find('"spConfig":')
+    if idx == -1:
+        return {}
+    dec = json.JSONDecoder()
+    try:
+        cfg, _ = dec.raw_decode(html[idx + len('"spConfig":') :].lstrip())
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(cfg, Mapping):
+        return {}
+    attrs = cfg.get("attributes")
+    if not isinstance(attrs, Mapping):
+        return {}
+
+    variants_out: list[dict[str, Any]] = []
+    for attr in attrs.values():
+        if not isinstance(attr, Mapping):
+            continue
+        code = str(attr.get("code") or "").lower()
+        label = str(attr.get("label") or "").lower()
+        if code != "size" and "beden" not in label and "size" not in label:
+            continue
+        for opt in attr.get("options") or ():
+            if not isinstance(opt, Mapping):
+                continue
+            sz_lbl = str(opt.get("label") or "").strip()
+            if not sz_lbl:
+                continue
+            in_stock_prods = opt.get("products") or []
+            variants_out.append(
+                {
+                    "size": sz_lbl,
+                    "inStock": bool(in_stock_prods),
+                }
+            )
+        if variants_out:
+            break
+    return {"variants": variants_out} if variants_out else {}
 
 
 def parse_shoe_size_entry(
@@ -166,8 +472,11 @@ def parse_shoe_size_entry(
 
     mapped_status: str | None = None
     if isinstance(raw_status, str) and raw_status.strip():
-        key = fold_turkish_text(raw_status).strip().replace("-", "_").replace(" ", "_")
-        mapped_status = _SHOE_STATUS_MAP.get(key)
+        raw_lower = raw_status.strip().lower()
+        mapped_status = _SHOE_STATUS_MAP.get(raw_lower)
+        if mapped_status is None:
+            key = fold_turkish_text(raw_status).strip().replace("-", "_").replace(" ", "_")
+            mapped_status = _SHOE_STATUS_MAP.get(key)
     else:
         for bool_key in ("inStock", "in_stock", "orderable", "isAvailable", "available"):
             if isinstance(entry.get(bool_key), bool):
@@ -206,7 +515,8 @@ class IndependentShoesBaseScraper(BaseScraper):
         brand_config: BrandConfig,
         *,
         spec: ShoeBrandSpec | None = None,
-        max_pages_per_gender: int = 5,
+        max_pages_per_gender: int = 2,
+        live_detail_cap: int = 12,
         **kwargs: Any,
     ) -> None:
         super().__init__(brand_config, **kwargs)
@@ -215,6 +525,8 @@ class IndependentShoesBaseScraper(BaseScraper):
             raise ValueError(f"Bağımsız ayakkabı yapılandırması bulunamadı: {brand_config.slug!r}")
         self.spec: ShoeBrandSpec = resolved_spec
         self.max_pages_per_gender: int = max(1, int(max_pages_per_gender))
+        self._live_detail_cap: int = max(0, int(live_detail_cap))
+        self._live_detail_fetched: int = 0
         parsed_base = urlsplit(brand_config.base_url)
         self._origin: str = f"https://{parsed_base.hostname}"
         self._cdn_origin: str = f"https://{self.spec.cdn_host}"
@@ -280,6 +592,7 @@ class IndependentShoesBaseScraper(BaseScraper):
             current_raw = (
                 price_obj.get("salePrice")
                 or price_obj.get("discountedPrice")
+                or price_obj.get("newPrice")
                 or price_obj.get("current")
                 or price_obj.get("value")
             )
@@ -307,7 +620,11 @@ class IndependentShoesBaseScraper(BaseScraper):
                 or item.get("old_price")
                 or item.get("list_price")
             )
-        return parse_price(current_raw), parse_price(list_raw)
+        parsed_cur = parse_price(current_raw)
+        parsed_list = parse_price(list_raw)
+        if parsed_list is not None and parsed_cur is not None and parsed_list <= parsed_cur:
+            parsed_list = None
+        return parsed_cur, parsed_list
 
     def _extract_sizes(self, item: Mapping[str, Any]) -> list[SizeStock]:
         raw_entries: list[Mapping[str, Any]] = []
@@ -315,6 +632,21 @@ class IndependentShoesBaseScraper(BaseScraper):
             val = item.get(key)
             if isinstance(val, list):
                 raw_entries.extend(e for e in val if isinstance(e, Mapping))
+
+        # Akinon (Barçın, Sportive) liste yanıtında tekil numara `attributes` içinden gelir.
+        if not raw_entries and isinstance(item.get("attributes"), Mapping):
+            attrs = item["attributes"]
+            for sz_key in _AKINON_SIZE_KEYS:
+                sz_val = attrs.get(sz_key)
+                if isinstance(sz_val, str) and sz_val.strip():
+                    raw_entries.append(
+                        {
+                            "size": sz_val.strip(),
+                            "in_stock": item.get("in_stock"),
+                            "stock": item.get("stock"),
+                        }
+                    )
+                    break
 
         parsed: list[SizeStock] = []
         for entry in raw_entries:
@@ -378,12 +710,17 @@ class IndependentShoesBaseScraper(BaseScraper):
             detail_url = (
                 urljoin(f"{self._origin}/", cleaned) if cleaned.startswith("/") else cleaned
             )
+        elif self.http._transport is None and self.spec.slug in ("barcin", "sportive") and product_url:
+            detail_url = product_url
         else:
             detail_url = self.build_detail_url(external_id)
 
         raw_gender = item.get("gender")
         if not raw_gender and isinstance(item.get("attributes"), Mapping):
-            raw_gender = item["attributes"].get("gender")
+            for gk in _AKINON_GENDER_KEYS:
+                if item["attributes"].get(gk):
+                    raw_gender = item["attributes"][gk]
+                    break
         gender = str(raw_gender).strip() if raw_gender else section_gender
 
         category = str(item.get("category") or item.get("division") or section_gender).strip()
@@ -413,7 +750,12 @@ class IndependentShoesBaseScraper(BaseScraper):
             metadata={"section_gender": section_gender},
         )
 
-    def _extract_listing_items(self, payload: Any) -> tuple[list[Mapping[str, Any]], str | None]:
+    def _extract_listing_items(
+        self,
+        payload: Any,
+        *,
+        current_url: str,
+    ) -> tuple[list[Mapping[str, Any]], str | None]:
         if isinstance(payload, list):
             return [p for p in payload if isinstance(p, Mapping)], None
         if not isinstance(payload, Mapping):
@@ -435,9 +777,20 @@ class IndependentShoesBaseScraper(BaseScraper):
         items = [p for p in raw_items if isinstance(p, Mapping)] if isinstance(raw_items, list) else []
         next_url = payload.get("next") or payload.get("nextPage") or payload.get("next_page_url")
         next_str = str(next_url).strip() if isinstance(next_url, str) and next_url.strip() else None
+
+        if next_str is None and isinstance(payload.get("pagination"), Mapping):
+            pag = payload["pagination"]
+            cur_p = pag.get("current_page")
+            num_p = pag.get("num_pages")
+            if isinstance(cur_p, int) and isinstance(num_p, int) and cur_p < num_p:
+                next_str = _set_query_param(current_url, "page", str(cur_p + 1))
+
         return items, next_str
 
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
+        self.http.warmup(self.brand_config.base_url)
+        self._live_detail_fetched = 0
+
         queue: deque[tuple[str, str, int]] = deque(
             (gender, urljoin(f"{self._origin}/", path.lstrip("/")), 1)
             for gender, path in self.spec.section_paths
@@ -445,6 +798,8 @@ class IndependentShoesBaseScraper(BaseScraper):
         )
         seen_ids: set[str] = set()
         visited_urls: set[str] = set()
+        succeeded_pages = 0
+        last_404_exc: httpx.HTTPStatusError | None = None
 
         while queue:
             gender, page_url, page_num = queue.popleft()
@@ -453,8 +808,39 @@ class IndependentShoesBaseScraper(BaseScraper):
             visited_urls.add(page_url)
 
             self.budget.ensure_budget()
-            payload = self.http.get_json(page_url)
-            raw_items, next_url = self._extract_listing_items(payload)
+            response = self.http.request(
+                "GET",
+                page_url,
+                json_mode=(self.spec.listing_mode == "json"),
+                allow_playwright_fallback=(self.spec.slug == "adidas_outlet"),
+            )
+            if response.status_code == 404:
+                last_404_exc = httpx.HTTPStatusError(
+                    f"404 Not Found: {page_url}",
+                    request=response.request,
+                    response=response,
+                )
+                continue
+            response.raise_for_status()
+            succeeded_pages += 1
+
+            content_type = response.headers.get("content-type", "").lower()
+            body_text = response.text or ""
+
+            if "json" in content_type or body_text.lstrip().startswith(("{", "[")):
+                payload = parse_json_response(response)
+                raw_items, next_url = self._extract_listing_items(payload, current_url=page_url)
+            elif self.spec.listing_mode == "instreet_html":
+                raw_items, next_url = _parse_instreet_listing_html(
+                    body_text, current_url=page_url, page_num=page_num
+                )
+            elif self.spec.listing_mode == "sneaksup_next":
+                raw_items, next_url = _parse_sneaksup_listing_html(body_text)
+            elif self.spec.listing_mode == "puma_html":
+                raw_items, next_url = _parse_puma_listing_html(body_text, section_gender=gender)
+            else:
+                parse_json_response(response)
+                raw_items, next_url = [], None
 
             for raw_item in raw_items:
                 candidate = self._build_candidate(raw_item, section_gender=gender)
@@ -471,14 +857,43 @@ class IndependentShoesBaseScraper(BaseScraper):
                     else:
                         self.mark_truncated("max_pages_per_gender")
 
+        if succeeded_pages == 0 and last_404_exc is not None:
+            raise last_404_exc
+
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
+        is_live = self.http._transport is None
+        if is_live and self.spec.slug == "sneaksup" and candidate.sizes:
+            return candidate
+        if is_live and self._live_detail_fetched >= self._live_detail_cap:
+            return candidate
+
         detail_url = candidate.detail_url or self.build_detail_url(candidate.external_id)
         response = self.http.get(detail_url)
+        if is_live:
+            self._live_detail_fetched += 1
         if response.status_code == 404:
             return candidate
         response.raise_for_status()
-        payload = response.json()
 
+        content_type = response.headers.get("content-type", "").lower()
+        body_text = response.text or ""
+        if "json" not in content_type and not body_text.lstrip().startswith(("{", "[")):
+            node: Mapping[str, Any] = {}
+            if self.spec.slug in ("barcin", "sportive"):
+                rsc_variants = extract_akinon_rsc_sizes(body_text)
+                if rsc_variants:
+                    node = {"variants": rsc_variants}
+            elif self.spec.slug == "instreet":
+                node = _parse_instreet_detail_html(body_text)
+            elif self.spec.slug == "puma_outlet":
+                node = _parse_puma_detail_spconfig(body_text)
+            if node:
+                detail_sizes = self._extract_sizes(node)
+                if detail_sizes:
+                    candidate.sizes = detail_sizes
+            return candidate
+
+        payload = parse_json_response(response)
         if not isinstance(payload, Mapping):
             return candidate
         node = payload.get("product") if isinstance(payload.get("product"), Mapping) else payload
@@ -489,7 +904,10 @@ class IndependentShoesBaseScraper(BaseScraper):
 
         detail_gender = node.get("gender")
         if not detail_gender and isinstance(node.get("attributes"), Mapping):
-            detail_gender = node["attributes"].get("gender")
+            for gk in _AKINON_GENDER_KEYS:
+                if node["attributes"].get(gk):
+                    detail_gender = node["attributes"][gk]
+                    break
         if isinstance(detail_gender, str) and detail_gender.strip():
             cleaned_gender = detail_gender.strip()
             if is_kids_product(gender=cleaned_gender) or normalize_gender(cleaned_gender) in ADULT_GENDERS:

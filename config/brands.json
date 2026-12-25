@@ -93,7 +93,11 @@
       "group": "eren",
       "category_type": "mixed",
       "base_url": "https://www.fashfed.com/",
-      "allowed_domains": ["www.fashfed.com", "fashfed.com"],
+      "allowed_domains": [
+        "www.fashfed.com",
+        "fashfed.com",
+        "89e768-fashfed.akinoncloudcdn.com"
+      ],
       "soft_budget_seconds": 210,
       "enabled": true
     },
@@ -105,7 +109,7 @@
       "base_url": "https://shop.mango.com/tr/",
       "allowed_domains": ["shop.mango.com", "st.mngbcn.com"],
       "soft_budget_seconds": 210,
-      "enabled": true
+      "enabled": false
     },
     {
       "slug": "mango_outlet",
@@ -115,17 +119,17 @@
       "base_url": "https://www.mangooutlet.com/tr/",
       "allowed_domains": ["www.mangooutlet.com", "shop.mango.com", "st.mngbcn.com"],
       "soft_budget_seconds": 210,
-      "enabled": true
+      "enabled": false
     },
     {
       "slug": "trendyolmilla",
       "name": "TrendyolMilla",
       "group": "mango/trendyol",
       "category_type": "clothing",
-      "base_url": "https://www.trendyol.com/trendyolmilla",
+      "base_url": "https://www.trendyol-milla.com/",
       "allowed_domains": [
+        "www.trendyol-milla.com",
         "www.trendyol.com",
-        "public.trendyol.com",
         "apigw.trendyol.com",
         "cdn.dsmcdn.com"
       ],
@@ -137,10 +141,10 @@
       "name": "TrendyolMan",
       "group": "mango/trendyol",
       "category_type": "clothing",
-      "base_url": "https://www.trendyol.com/trendyol-man",
+      "base_url": "https://www.trendyol-milla.com/erkek-x-g2",
       "allowed_domains": [
+        "www.trendyol-milla.com",
         "www.trendyol.com",
-        "public.trendyol.com",
         "apigw.trendyol.com",
         "cdn.dsmcdn.com"
       ],
@@ -173,7 +177,7 @@
       "group": "independent_clothing",
       "category_type": "clothing",
       "base_url": "https://www.mavi.com/",
-      "allowed_domains": ["www.mavi.com", "sky-static.mavi.com"],
+      "allowed_domains": ["www.mavi.com", "p1-api.mavi.com", "sky-static.mavi.com"],
       "soft_budget_seconds": 210,
       "enabled": true
     },
@@ -183,7 +187,11 @@
       "group": "independent_clothing",
       "category_type": "clothing",
       "base_url": "https://www.jackjones.com.tr/",
-      "allowed_domains": ["www.jackjones.com.tr", "www.jackjones.com"],
+      "allowed_domains": [
+        "www.jackjones.com.tr",
+        "www.jackjones.com",
+        "images.jackjones.com.tr"
+      ],
       "soft_budget_seconds": 210,
       "enabled": true
     },
@@ -193,7 +201,10 @@
       "group": "independent_shoes",
       "category_type": "shoes",
       "base_url": "https://www.barcin.com/",
-      "allowed_domains": ["www.barcin.com"],
+      "allowed_domains": [
+        "www.barcin.com",
+        "9b6e8d-barcin.akinoncloudcdn.com"
+      ],
       "soft_budget_seconds": 210,
       "enabled": true
     },
@@ -203,7 +214,10 @@
       "group": "independent_shoes",
       "category_type": "shoes",
       "base_url": "https://www.sportive.com.tr/",
-      "allowed_domains": ["www.sportive.com.tr"],
+      "allowed_domains": [
+        "www.sportive.com.tr",
+        "0990b9-sportive.akinoncloudcdn.com"
+      ],
       "soft_budget_seconds": 210,
       "enabled": true
     },
@@ -213,7 +227,10 @@
       "group": "independent_shoes",
       "category_type": "shoes",
       "base_url": "https://www.instreet.com.tr/",
-      "allowed_domains": ["www.instreet.com.tr"],
+      "allowed_domains": [
+        "www.instreet.com.tr",
+        "floimages.mncdn.com"
+      ],
       "soft_budget_seconds": 210,
       "enabled": true
     },
@@ -223,7 +240,10 @@
       "group": "independent_shoes",
       "category_type": "shoes",
       "base_url": "https://www.sneaksup.com/",
-      "allowed_domains": ["www.sneaksup.com"],
+      "allowed_domains": [
+        "www.sneaksup.com",
+        "img-phantomsneaksup.sm.mncdn.com"
+      ],
       "soft_budget_seconds": 210,
       "enabled": true
     },
@@ -235,14 +255,14 @@
       "base_url": "https://www.adidas.com.tr/tr/outlet",
       "allowed_domains": ["www.adidas.com.tr", "assets.adidas.com"],
       "soft_budget_seconds": 210,
-      "enabled": true
+      "enabled": false
     },
     {
       "slug": "puma_outlet",
       "name": "Puma Outlet",
       "group": "independent_shoes",
       "category_type": "shoes",
-      "base_url": "https://tr.puma.com/outlet",
+      "base_url": "https://tr.puma.com/outlet.html",
       "allowed_domains": ["tr.puma.com", "images.puma.com"],
       "soft_budget_seconds": 210,
       "enabled": true

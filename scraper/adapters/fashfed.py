@@ -3,15 +3,14 @@
 `config/brands.json` sözleşmesi:
 - `slug`: `"fashfed"`, `group`: `"eren"`, `category_type`: `"mixed"`
 - `base_url`: `"https://www.fashfed.com/"`
-- `allowed_domains`: `["www.fashfed.com", "fashfed.com"]`
+- `allowed_domains`: `["www.fashfed.com", "fashfed.com", "89e768-fashfed.akinoncloudcdn.com"]`
 - `soft_budget_seconds`: `210`
 
 Güvenlik ve performans garantileri:
-- Tüm HTTP istekleri yalnızca `self.http` (`SafeHttpClient`) üzerinden, `www.fashfed.com` /
-  `fashfed.com` alan adlarına ve `https://` şemasıyla yapılır.
-- Yalnızca yetişkin uç noktaları (`kadin`, `erkek`, `unisex`) cinsiyetler arasında dönüşümlü
-  (round-robin) sayfalama ile taranır; çocuk/junior ürünleri hem uç nokta seçiminde hem de
-  `BaseScraper` -> `is_kids_product()` katmanında elenir.
+- Tüm HTTP istekleri yalnızca `self.http` (`SafeHttpClient`) üzerinden, `config/brands.json`
+  izinli alan adlarına ve `https://` şemasıyla yapılır.
+- Yetişkin uç noktaları (`erkek`, `kadin`, `ayakkabi`) dönüşümlü (round-robin) sayfalama ile
+  taranır; çocuk/junior ürünleri `BaseScraper` -> `is_kids_product()` katmanında elenir.
 - Giyim (XS–XXL / STD) ve ayakkabı (EU numara) bedenleri ürün bazında `category_type`
   çıkarımıyla Faz 2 `SizeStock` sözleşmesine normalize edilir.
 """
@@ -20,13 +19,16 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
+import json
 import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
+import httpx
+
 from scraper.base import BaseScraper
 from scraper.config import BrandConfig
-from scraper.http_client import SSRFBlockedError
+from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
@@ -39,7 +41,7 @@ from scraper.normalization import (
 DEFAULT_FASHFED_SECTION_PATHS: tuple[tuple[str, str], ...] = (
     ("men", "/erkek/?format=json"),
     ("women", "/kadin/?format=json"),
-    ("unisex", "/unisex/?format=json"),
+    ("unisex", "/ayakkabi/?format=json"),
 )
 
 _SHOE_KEYWORDS_RE = re.compile(
@@ -87,6 +89,23 @@ _FASHFED_STATUS_MAP: dict[str, str] = {
     "unknown": "unknown",
 }
 
+_SIZE_ATTR_KEYS: tuple[str, ...] = (
+    "filterable_size",
+    "filterable_beden",
+    "integration_beden",
+    "integration_size",
+    "size",
+    "beden",
+)
+
+_GENDER_ATTR_KEYS: tuple[str, ...] = (
+    "integration_cinsiyet",
+    "integration_gender",
+    "integration_erp_cinsiyet",
+    "gender",
+    "cinsiyet",
+)
+
 
 def infer_fashfed_category_type(
     title: str = "",
@@ -132,6 +151,75 @@ def _ensure_json_format_url(url: str) -> str:
     )
 
 
+def _set_query_page(url: str, page_num: int) -> str:
+    parts = urlsplit(url)
+    query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query_items["page"] = str(page_num)
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(query_items), "")
+    )
+
+
+def extract_akinon_rsc_sizes(html: str) -> list[dict[str, Any]]:
+    """Akinon Next.js App Router detay HTML içindeki `variants` RSC JSON bloğundan bedenleri çıkarır."""
+    if not html:
+        return []
+    dec = json.JSONDecoder()
+    results: list[dict[str, Any]] = []
+    seen_labels: set[str] = set()
+
+    for needle, unescape in (('\\"variants\\":[', True), ('"variants":[', False)):
+        pos = 0
+        while True:
+            idx = html.find(needle, pos)
+            if idx == -1:
+                break
+            pos = idx + len(needle)
+            chunk = html[idx + len(needle) - 1 : idx + 60000]
+            if unescape:
+                chunk = chunk.replace('\\"', '"').replace("\\\\", "\\")
+            try:
+                variants_arr, _ = dec.raw_decode(chunk)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(variants_arr, list):
+                continue
+            for group in variants_arr:
+                if not isinstance(group, Mapping):
+                    continue
+                attr_key = str(group.get("attribute_key") or "").lower()
+                if not any(tok in attr_key for tok in ("size", "beden")):
+                    continue
+                options = group.get("options")
+                if not isinstance(options, list):
+                    continue
+                for opt in options:
+                    if not isinstance(opt, Mapping):
+                        continue
+                    label = opt.get("label") or opt.get("value")
+                    if not label or not str(label).strip():
+                        continue
+                    label_str = str(label).strip()
+                    if label_str in seen_labels:
+                        continue
+                    seen_labels.add(label_str)
+                    prod = opt.get("product") if isinstance(opt.get("product"), Mapping) else {}
+                    in_stock = opt.get("in_stock")
+                    if in_stock is None and isinstance(prod, Mapping):
+                        in_stock = prod.get("in_stock")
+                    stock_qty = prod.get("stock") if isinstance(prod, Mapping) else None
+                    results.append(
+                        {
+                            "size": label_str,
+                            "in_stock": bool(in_stock) if isinstance(in_stock, bool) else None,
+                            "stock": stock_qty,
+                        }
+                    )
+            if results:
+                return results
+    return results
+
+
 def parse_fashfed_size_entry(
     entry: Mapping[str, Any],
     *,
@@ -146,7 +234,11 @@ def parse_fashfed_size_entry(
         or entry.get("name")
     )
     if not raw_label and isinstance(entry.get("attributes"), Mapping):
-        raw_label = entry["attributes"].get("size") or entry["attributes"].get("beden")
+        for k in _SIZE_ATTR_KEYS:
+            val = entry["attributes"].get(k)
+            if val:
+                raw_label = val
+                break
     if not raw_label or not str(raw_label).strip():
         return None
 
@@ -195,7 +287,8 @@ class FashFedScraper(BaseScraper):
         brand_config: BrandConfig,
         *,
         section_paths: Sequence[tuple[str, str]] = DEFAULT_FASHFED_SECTION_PATHS,
-        max_pages_per_gender: int = 5,
+        max_pages_per_gender: int = 2,
+        live_detail_cap: int = 12,
         **kwargs: Any,
     ) -> None:
         super().__init__(brand_config, **kwargs)
@@ -203,13 +296,17 @@ class FashFedScraper(BaseScraper):
             (g, p) for g, p in section_paths if g in ADULT_GENDERS
         )
         self.max_pages_per_gender: int = max(1, int(max_pages_per_gender))
+        self._live_detail_cap: int = max(0, int(live_detail_cap))
+        self._live_detail_fetched: int = 0
         parsed_base = urlsplit(brand_config.base_url)
         self._origin: str = f"https://{parsed_base.hostname}"
 
     def _safe_allowed_url(self, raw_url: str | None, *, fallback_path: str | None = None) -> str:
         if isinstance(raw_url, str) and raw_url.strip():
             candidate = raw_url.strip()
-            if candidate.startswith("/"):
+            if candidate.startswith("//"):
+                candidate = f"https:{candidate}"
+            elif candidate.startswith("/"):
                 candidate = urljoin(f"{self._origin}/", candidate)
             try:
                 return self.http.validate_url(candidate)
@@ -250,6 +347,21 @@ class FashFedScraper(BaseScraper):
             raw = node.get(key)
             if isinstance(raw, list):
                 collected.extend(entry for entry in raw if isinstance(entry, Mapping))
+
+        # Canlı Akinon liste yanıtlarında tekil beden `attributes` içinde gelir.
+        if not collected and isinstance(node.get("attributes"), Mapping):
+            attrs = node["attributes"]
+            for sz_key in _SIZE_ATTR_KEYS:
+                sz_val = attrs.get(sz_key)
+                if isinstance(sz_val, str) and sz_val.strip():
+                    collected.append(
+                        {
+                            "size": sz_val.strip(),
+                            "in_stock": node.get("in_stock"),
+                            "stock": node.get("stock"),
+                        }
+                    )
+                    break
         return collected
 
     def _extract_category_and_tags(self, item: Mapping[str, Any], default_gender: str) -> tuple[str, list[str]]:
@@ -266,7 +378,16 @@ class FashFedScraper(BaseScraper):
 
         attrs = item.get("attributes")
         if isinstance(attrs, Mapping):
-            for attr_key in ("category", "product_type", "gender", "brand", "sub_category"):
+            for attr_key in (
+                "category",
+                "product_type",
+                "gender",
+                "brand",
+                "sub_category",
+                "integration_tanim",
+                "integration_cinsiyet",
+                "integration_alt_marka",
+            ):
                 val = attrs.get(attr_key)
                 if isinstance(val, str) and val.strip():
                     tags.append(val.strip())
@@ -359,7 +480,10 @@ class FashFedScraper(BaseScraper):
 
         raw_gender = item.get("gender")
         if not raw_gender and isinstance(item.get("attributes"), Mapping):
-            raw_gender = item["attributes"].get("gender")
+            for gk in _GENDER_ATTR_KEYS:
+                if item["attributes"].get(gk):
+                    raw_gender = item["attributes"][gk]
+                    break
         gender = str(raw_gender).strip() if raw_gender else section_gender
 
         currency = str(item.get("currency") or "TRY").strip().upper()
@@ -382,7 +506,12 @@ class FashFedScraper(BaseScraper):
             metadata={"section_gender": section_gender},
         )
 
-    def _extract_listing_products(self, payload: Any) -> tuple[list[Mapping[str, Any]], str | None]:
+    def _extract_listing_products(
+        self,
+        payload: Any,
+        *,
+        current_url: str,
+    ) -> tuple[list[Mapping[str, Any]], str | None]:
         if isinstance(payload, list):
             return [p for p in payload if isinstance(p, Mapping)], None
         if not isinstance(payload, Mapping):
@@ -397,16 +526,29 @@ class FashFedScraper(BaseScraper):
 
         next_url = payload.get("next") or payload.get("next_page_url")
         next_str = str(next_url).strip() if isinstance(next_url, str) and next_url.strip() else None
+
+        if next_str is None and isinstance(payload.get("pagination"), Mapping):
+            pag = payload["pagination"]
+            cur_p = pag.get("current_page")
+            num_p = pag.get("num_pages")
+            if isinstance(cur_p, int) and isinstance(num_p, int) and cur_p < num_p:
+                next_str = _set_query_page(current_url, cur_p + 1)
+
         return products, next_str
 
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
         """Yetişkin `men`/`women`/`unisex` sayfalarını dönüşümlü (round-robin) tarar."""
+        self.http.warmup(self.brand_config.base_url)
+        self._live_detail_fetched = 0
+
         queue: deque[tuple[str, str, int]] = deque(
             (gender, urljoin(f"{self._origin}/", path.lstrip("/")), 1)
             for gender, path in self.section_paths
         )
         seen_ids: set[str] = set()
         visited_urls: set[str] = set()
+        succeeded_pages = 0
+        last_404_exc: httpx.HTTPStatusError | None = None
 
         while queue:
             gender, page_url, page_num = queue.popleft()
@@ -415,8 +557,19 @@ class FashFedScraper(BaseScraper):
             visited_urls.add(page_url)
 
             self.budget.ensure_budget()
-            payload = self.http.get_json(page_url)
-            raw_items, next_url = self._extract_listing_products(payload)
+            response = self.http.request("GET", page_url, json_mode=True)
+            if response.status_code == 404:
+                last_404_exc = httpx.HTTPStatusError(
+                    f"404 Not Found: {page_url}",
+                    request=response.request,
+                    response=response,
+                )
+                continue
+            response.raise_for_status()
+            payload = parse_json_response(response)
+            succeeded_pages += 1
+
+            raw_items, next_url = self._extract_listing_products(payload, current_url=page_url)
 
             for raw_item in raw_items:
                 candidate = self._build_candidate_from_raw(raw_item, section_gender=gender)
@@ -435,15 +588,56 @@ class FashFedScraper(BaseScraper):
                     else:
                         self.mark_truncated("max_pages_per_gender")
 
+        if succeeded_pages == 0 and last_404_exc is not None:
+            raise last_404_exc
+
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
-        """Ürün detay JSON uç noktasından giyim/ayakkabı beden ve stok bilgisini zenginleştirir."""
+        """Ürün detayından (JSON veya Akinon RSC HTML) giyim/ayakkabı beden ve stok bilgisini zenginleştirir."""
+        is_live = self.http._transport is None
+        if is_live and self._live_detail_fetched >= self._live_detail_cap and candidate.sizes:
+            return candidate
+
         detail_url = candidate.detail_url or _ensure_json_format_url(candidate.product_url)
         response = self.http.get(detail_url)
+        if is_live:
+            self._live_detail_fetched += 1
         if response.status_code == 404:
             return candidate
         response.raise_for_status()
-        payload = response.json()
 
+        content_type = response.headers.get("content-type", "").lower()
+        body_text = response.text or ""
+
+        # Canlı Akinon detay sayfaları HTML (Next.js RSC) döndürür; JSON olmayan yanıtta RSC'den beden çıkar.
+        if "json" not in content_type and not body_text.lstrip().startswith(("{", "[")):
+            rsc_variants = extract_akinon_rsc_sizes(body_text)
+            if rsc_variants:
+                inferred_cat_type = infer_fashfed_category_type(
+                    candidate.title,
+                    category=candidate.category,
+                    url=candidate.product_url,
+                    tags=candidate.tags,
+                    size_labels=[str(v.get("size") or "") for v in rsc_variants],
+                    default=candidate.category_type or self.brand_config.category_type,
+                )
+                candidate.category_type = inferred_cat_type
+                parsed_sizes = [
+                    sz
+                    for v in rsc_variants
+                    if (
+                        sz := parse_fashfed_size_entry(
+                            v,
+                            category_type=inferred_cat_type,
+                            critical_threshold=self.critical_stock_threshold,
+                        )
+                    )
+                    is not None
+                ]
+                if parsed_sizes:
+                    candidate.sizes = parsed_sizes
+            return candidate
+
+        payload = parse_json_response(response)
         detail_node: Mapping[str, Any] | None = None
         if isinstance(payload, Mapping):
             if isinstance(payload.get("product"), Mapping):
@@ -459,7 +653,10 @@ class FashFedScraper(BaseScraper):
 
         detail_gender = detail_node.get("gender")
         if not detail_gender and isinstance(detail_node.get("attributes"), Mapping):
-            detail_gender = detail_node["attributes"].get("gender")
+            for gk in _GENDER_ATTR_KEYS:
+                if detail_node["attributes"].get(gk):
+                    detail_gender = detail_node["attributes"][gk]
+                    break
         if isinstance(detail_gender, str) and detail_gender.strip():
             cleaned_gender = detail_gender.strip()
             if is_kids_product(gender=cleaned_gender) or normalize_gender(cleaned_gender) in ADULT_GENDERS:
@@ -515,7 +712,7 @@ class FashFedScraper(BaseScraper):
         candidate.category_type = inferred_cat_type
 
         if raw_variants:
-            parsed_sizes: list[SizeStock] = []
+            parsed_sizes = []
             for variant in raw_variants:
                 parsed = parse_fashfed_size_entry(
                     variant,

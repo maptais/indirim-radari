@@ -81,8 +81,14 @@ def build_path_mock_transport(
 class TestBlockAMangoTrendyol(unittest.TestCase):
     def test_block_a_brands_registered_in_cli_and_group(self) -> None:
         registry = load_brand_registry()
-        group_brands = [b.slug for b in registry.resolve_brands(group="mango/trendyol")]
-        self.assertEqual(group_brands, list(BLOCK_A_SLUGS))
+        all_group_brands = [
+            b.slug for b in registry.resolve_brands(group="mango/trendyol", enabled_only=False)
+        ]
+        self.assertEqual(all_group_brands, list(BLOCK_A_SLUGS))
+        enabled_group_brands = [
+            b.slug for b in registry.resolve_brands(group="mango/trendyol", enabled_only=True)
+        ]
+        self.assertEqual(enabled_group_brands, ["trendyolmilla", "trendyolman"])
         for slug in BLOCK_A_SLUGS:
             self.assertIn(slug, ADAPTER_REGISTRY)
             self.assertIs(ADAPTER_REGISTRY[slug], BLOCK_A_ADAPTERS[slug])
@@ -245,9 +251,10 @@ class TestBlockAMangoTrendyol(unittest.TestCase):
                 storage=storage,
             )
         self.assertEqual(code, 0)
-        self.assertEqual(summary["brands_executed"], 4)
-        self.assertEqual(summary["totals"]["upserted"], 12)
-        self.assertEqual(summary["totals"]["skipped_kids"], 4)
+        # mango ve mango_outlet geçici olarak enabled=false olduğundan 2 etkin marka çalışır
+        self.assertEqual(summary["brands_executed"], 2)
+        self.assertEqual(summary["totals"]["upserted"], 6)
+        self.assertEqual(summary["totals"]["skipped_kids"], 2)
 
 
 if __name__ == "__main__":

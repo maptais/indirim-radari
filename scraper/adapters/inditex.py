@@ -4,12 +4,13 @@ Desteklenen markalar (`config/brands.json` -> `group == "inditex"`):
 - `zara` (Zara — Ajax katalog/detay uç noktaları)
 - `pullandbear` (Pull&Bear — ITXREST v2/v3 katalog/detay uç noktaları)
 - `bershka` (Bershka — ITXREST v2/v3 katalog/detay uç noktaları)
-- `lefties` (Lefties — ITXREST v2/v3 katalog/detay uç noktaları)
+- `lefties` (Lefties — ITXREST v2/v3 katalog/detay uç noktaları, TR storeId=94009021 / catalogId=90009051)
 - `massimodutti` (Massimo Dutti — ITXREST v2/v3 katalog/detay uç noktaları)
 
 Güvenlik ve performans garantileri:
-- Tüm HTTP çağrıları yalnızca `self.http` (`SafeHttpClient`) üzerinden, ilgili markanın
-  `config/brands.json` içindeki `allowed_domains` alan adlarına ve `https://` şemasıyla yapılır.
+- Tüm HTTP çağrıları yalnızca `self.http` (`SafeHttpClient`, `curl_cffi` Chrome TLS taklitli)
+  üzerinden, ilgili markanın `config/brands.json` içindeki `allowed_domains` alan adlarına ve
+  `https://` şemasıyla yapılır.
 - Çocuk/bebek/junior kategori dalları kategori ağacı aşamasında elenir; yetişkin kategorisi
   içine sızabilecek çocuk ürünleri ayrıca `BaseScraper` -> `is_kids_product()` katmanında elenir.
 - Kategori ve detay istekleri `interleave_by_gender()` ile yetişkin cinsiyetler (`men`, `women`,
@@ -27,7 +28,7 @@ from urllib.parse import quote, urljoin, urlsplit
 
 from scraper.base import BaseScraper
 from scraper.config import BrandConfig
-from scraper.http_client import SSRFBlockedError
+from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
@@ -48,7 +49,32 @@ _NON_APPAREL_SECTIONS: frozenset[str] = frozenset({
     "cosmetics",
     "giftcard",
     "gift card",
+    "hediye karti",
     "card",
+    "divider",
+    "new column",
+    "footer",
+    "espacio",
+    "help",
+    "yardim",
+    "newsletter",
+    "mmbrs",
+    "digital fitting room",
+    "test studio man",
+    "studio pruebas man",
+    "landing grids",
+    "panners",
+    "special projects",
+    "ozel projeler",
+    "bershka music",
+    "massimo dutti world",
+    "out of core",
+    "by influencers",
+    "editorial",
+    "stories",
+    "lookbook",
+    "info",
+    "join life",
 })
 _KIDS_SECTION_TOKENS: frozenset[str] = frozenset({
     "kid",
@@ -120,6 +146,7 @@ class InditexBrandSpec:
     language_id: str = "-43"
     currency: str = "TRY"
     price_in_minor_units: bool = True
+    warmup_base: bool = False
 
 
 @dataclass(frozen=True)
@@ -153,18 +180,22 @@ INDITEX_BRAND_SPECS: dict[str, InditexBrandSpec] = {
         api_mode="itxrest",
         static_host="static.bershka.net",
         locale_prefix="/tr",
-        store_id="45109521",
+        store_id="44109521",
         catalog_id="40259537",
         language_id="-43",
+        # Bershka /tr/ HTML sayfası Akamai interstitial döndürürken ITXREST API doğrudan açıktır.
+        warmup_base=False,
     ),
     "lefties": InditexBrandSpec(
         slug="lefties",
         api_mode="itxrest",
         static_host="static.lefties.com",
         locale_prefix="/tr",
-        store_id="94009042",
-        catalog_id="90009033",
+        store_id="94009021",
+        catalog_id="90009051",
         language_id="-43",
+        # Lefties /tr/ HTML sayfası Akamai interstitial döndürürken ITXREST API doğrudan açıktır.
+        warmup_base=False,
     ),
     "massimodutti": InditexBrandSpec(
         slug="massimodutti",
@@ -267,12 +298,13 @@ def parse_inditex_size_entry(
 def _is_skipped_category_node(
     name: str,
     *,
+    name_en: str | None = None,
     section_name: str | None = None,
     key: str | None = None,
     url: str | None = None,
 ) -> bool:
-    """Çocuk/bebek/mini veya giyim-dışı ev/kozmetik dallarını kategori aşamasında eler."""
-    for raw in (name, section_name, key):
+    """Çocuk/bebek/mini veya giyim-dışı ev/kozmetik/footer/divider dallarını eler."""
+    for raw in (name, name_en, section_name, key):
         if not raw:
             continue
         folded = fold_turkish_text(str(raw)).strip()
@@ -280,12 +312,14 @@ def _is_skipped_category_node(
             continue
         if folded in _KIDS_SECTION_TOKENS or folded in _NON_APPAREL_SECTIONS:
             return True
+        if "divider" in folded or "new column" in folded or "footer" in folded:
+            return True
         tokens = {tok for tok in re.split(r"[\s/,_\-|]+", folded) if tok}
         if tokens & _KIDS_SECTION_TOKENS:
             return True
 
     return is_kids_product(
-        name,
+        name or (name_en or ""),
         category=section_name or key,
         url=url,
         gender=section_name,
@@ -323,6 +357,7 @@ def _extract_adult_categories_with_truncation(
                 continue
 
             name = str(node.get("name") or "").strip()
+            name_en = str(node.get("nameEn") or "").strip() or None
             section_name = str(node.get("sectionName") or "").strip() or None
             key = str(node.get("key") or "").strip() or None
             category_url = str(node.get("categoryUrl") or "").strip() or None
@@ -333,6 +368,7 @@ def _extract_adult_categories_with_truncation(
 
             if _is_skipped_category_node(
                 name,
+                name_en=name_en,
                 section_name=section_name,
                 key=key,
                 url=category_url,
@@ -340,8 +376,8 @@ def _extract_adult_categories_with_truncation(
                 continue
 
             resolved_gender = normalize_gender(
-                section_name,
-                category=name or key,
+                section_name or name_en,
+                category=name or name_en or key,
                 url=category_url,
                 default=inherited_gender,
             )
@@ -357,12 +393,20 @@ def _extract_adult_categories_with_truncation(
                 if not node.get("hasProducts") and not node.get("isProductCategory"):
                     continue
 
-            raw_id = node.get("redirectCategoryId") or node.get("id")
+            if not name and not name_en:
+                continue
+
+            view_cat_id = node.get("viewCategoryId")
+            raw_id = (
+                view_cat_id
+                if (isinstance(view_cat_id, int) and view_cat_id > 0)
+                else (node.get("redirectCategoryId") or node.get("id"))
+            )
             if raw_id is None or resolved_gender not in ADULT_GENDERS:
                 continue
 
             cat_id = str(raw_id).strip()
-            if not cat_id or cat_id in seen_ids:
+            if not cat_id or cat_id == "0" or cat_id in seen_ids:
                 continue
 
             bucket = by_gender[resolved_gender]
@@ -374,7 +418,7 @@ def _extract_adult_categories_with_truncation(
             bucket.append(
                 InditexCategoryTarget(
                     category_id=cat_id,
-                    name=name or cat_id,
+                    name=name or name_en or cat_id,
                     gender=resolved_gender,
                     section_path=" / ".join(next_path) if next_path else resolved_gender,
                 )
@@ -389,11 +433,7 @@ def extract_adult_categories(
     *,
     max_per_gender: int = 8,
 ) -> list[InditexCategoryTarget]:
-    """Inditex kategori ağacından yalnız yetişkin (`men|women|unisex`) hedefleri çıkarır.
-
-    Çocuk/bebek/junior dalları özyineleme sırasında bütünüyle budanır; kalan yetişkin
-    kategoriler `interleave_by_gender()` ile dengeli sıraya sokulur.
-    """
+    """Inditex kategori ağacından yalnız yetişkin (`men|women|unisex`) hedefleri çıkarır."""
     targets, _ = _extract_adult_categories_with_truncation(
         payload,
         max_per_gender=max_per_gender,
@@ -413,6 +453,7 @@ class InditexBaseScraper(BaseScraper):
         spec: InditexBrandSpec | None = None,
         max_categories_per_gender: int = 8,
         itx_batch_size: int = 20,
+        live_max_categories_with_products: int = 2,
         **kwargs: Any,
     ) -> None:
         super().__init__(brand_config, **kwargs)
@@ -422,6 +463,7 @@ class InditexBaseScraper(BaseScraper):
         self.spec: InditexBrandSpec = resolved_spec
         self.max_categories_per_gender: int = max(1, int(max_categories_per_gender))
         self.itx_batch_size: int = max(1, int(itx_batch_size))
+        self._live_max_cats_per_gender: int = max(1, int(live_max_categories_with_products))
 
         parsed_base = urlsplit(brand_config.base_url)
         self._origin: str = f"https://{parsed_base.hostname}"
@@ -441,10 +483,15 @@ class InditexBaseScraper(BaseScraper):
         safe_id = quote(str(category_id).strip(), safe="")
         if self.spec.api_mode == "zara_ajax":
             return f"{self._origin}{self.spec.locale_prefix}/category/{safe_id}/products?ajax=true"
+        show_products = (
+            "false"
+            if (self.spec.slug == "bershka" and self.http._transport is None)
+            else "true"
+        )
         return (
             f"{self._origin}/itxrest/3/catalog/store/"
             f"{self.spec.store_id}/{self.spec.catalog_id}/category/{safe_id}/product"
-            f"?languageId={self.spec.language_id}&showProducts=true&appId=1"
+            f"?languageId={self.spec.language_id}&showProducts={show_products}&appId=1"
         )
 
     def build_product_detail_url(self, external_id: str) -> str:
@@ -480,8 +527,44 @@ class InditexBaseScraper(BaseScraper):
             return self.http.validate_url(fallback)
         return ""
 
+    def _try_media_url(self, media: Mapping[str, Any]) -> str | None:
+        extra = media.get("extraInfo")
+        if isinstance(extra, Mapping):
+            for key in ("deliveryUrl", "oDeliveryUrl", "url"):
+                raw = extra.get(key)
+                if isinstance(raw, str) and raw.strip().startswith("https://"):
+                    cand = raw.strip().replace("{width}", "750")
+                    try:
+                        return self.http.validate_url(cand)
+                    except SSRFBlockedError:
+                        pass
+
+        raw = media.get("url")
+        if isinstance(raw, str) and raw.strip():
+            candidate = raw.strip().replace("{width}", "750")
+            if candidate.startswith("https://"):
+                try:
+                    return self.http.validate_url(candidate)
+                except SSRFBlockedError:
+                    pass
+            elif candidate.startswith("/") and len(candidate) > 8 and "." in candidate:
+                try:
+                    return self.http.validate_url(f"https://{self.spec.static_host}{candidate}")
+                except SSRFBlockedError:
+                    pass
+
+        path = media.get("path")
+        name = media.get("name")
+        if isinstance(path, str) and isinstance(name, str) and path.strip() and name.strip():
+            candidate = f"https://{self.spec.static_host}{path.strip()}/{name.strip()}.jpg"
+            try:
+                return self.http.validate_url(candidate)
+            except SSRFBlockedError:
+                pass
+        return None
+
     def _resolve_image_url(self, node: Mapping[str, Any]) -> str | None:
-        """Inditex `xmedia` veya görsel alanlarından yalnız izinli `https://` görsel URL'i çıkarır."""
+        """Inditex `xmedia` (Zara ve ITXREST v3 `xmediaItems`) veya görsel alanlarından HTTPS URL çıkarır."""
         direct = node.get("imageUrl") or node.get("image_url") or node.get("image")
         if isinstance(direct, str) and direct.strip():
             url = direct.strip()
@@ -492,42 +575,46 @@ class InditexBaseScraper(BaseScraper):
             except SSRFBlockedError:
                 return None
 
-        xmedia_sources: list[Any] = []
-        if isinstance(node.get("xmedia"), list):
-            xmedia_sources.extend(node["xmedia"])
+        xmedia_sources: list[Mapping[str, Any]] = []
+
+        def _collect_xmedia(raw_xmedia: Any) -> None:
+            if not isinstance(raw_xmedia, list):
+                return
+            for entry in raw_xmedia:
+                if not isinstance(entry, Mapping):
+                    continue
+                # ITXREST v3: xmedia[i].xmediaItems[j].medias[k]
+                xm_items = entry.get("xmediaItems")
+                if isinstance(xm_items, list):
+                    for xm_item in xm_items:
+                        if not isinstance(xm_item, Mapping):
+                            continue
+                        medias = xm_item.get("medias")
+                        if isinstance(medias, list):
+                            for m in medias:
+                                if isinstance(m, Mapping):
+                                    xmedia_sources.append(m)
+                else:
+                    xmedia_sources.append(entry)
+
+        _collect_xmedia(node.get("xmedia"))
         detail = node.get("detail")
         if isinstance(detail, Mapping):
+            _collect_xmedia(detail.get("xmedia"))
             colors = detail.get("colors")
             if isinstance(colors, list):
                 for color in colors:
                     if not isinstance(color, Mapping):
                         continue
-                    if isinstance(color.get("xmedia"), list):
-                        xmedia_sources.extend(color["xmedia"])
+                    _collect_xmedia(color.get("xmedia"))
                     img = color.get("image")
                     if isinstance(img, Mapping) and img.get("url"):
                         xmedia_sources.append(img)
 
         for media in xmedia_sources:
-            if not isinstance(media, Mapping):
-                continue
-            raw = media.get("url")
-            if isinstance(raw, str) and raw.strip():
-                candidate = raw.strip().replace("{width}", "750")
-                if candidate.startswith("/"):
-                    candidate = f"https://{self.spec.static_host}{candidate}"
-                try:
-                    return self.http.validate_url(candidate)
-                except SSRFBlockedError:
-                    continue
-            path = media.get("path")
-            name = media.get("name")
-            if isinstance(path, str) and isinstance(name, str) and path.strip() and name.strip():
-                candidate = f"https://{self.spec.static_host}{path.strip()}/{name.strip()}.jpg"
-                try:
-                    return self.http.validate_url(candidate)
-                except SSRFBlockedError:
-                    continue
+            resolved = self._try_media_url(media)
+            if resolved:
+                return resolved
         return None
 
     def _extract_product_url(self, item: Mapping[str, Any], external_id: str) -> str:
@@ -673,7 +760,6 @@ class InditexBaseScraper(BaseScraper):
         raw_detail_url = item.get("detailUrl") or item.get("detail_url")
         if isinstance(raw_detail_url, str) and raw_detail_url.strip():
             cleaned_detail = raw_detail_url.strip()
-            # Harici veya güvensiz detail_url enjeksiyonunu doğrudan SafeHttpClient doğrulamasına tabi tut.
             detail_url = (
                 urljoin(f"{self._origin}/", cleaned_detail)
                 if cleaned_detail.startswith("/")
@@ -750,7 +836,8 @@ class InditexBaseScraper(BaseScraper):
         raw_ids = payload.get("productIds")
         if isinstance(raw_ids, list) and raw_ids:
             str_ids = [str(pid).strip() for pid in raw_ids if str(pid).strip()]
-            for offset in range(0, len(str_ids), self.itx_batch_size):
+            max_ids = 40 if self.http._transport is None else len(str_ids)
+            for offset in range(0, min(len(str_ids), max_ids), self.itx_batch_size):
                 chunk = str_ids[offset : offset + self.itx_batch_size]
                 batch_url = self.build_products_array_url(chunk)
                 batch_data = self.http.get_json(batch_url)
@@ -763,21 +850,38 @@ class InditexBaseScraper(BaseScraper):
 
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
         """Yetişkin kategorilerini keşfeder ve dengeli sırada ham ürün adayları üretir."""
+        if self.spec.warmup_base:
+            self.http.warmup(self.brand_config.base_url)
+
         categories_payload = self.http.get_json(self.build_categories_url())
+        is_live = self.http._transport is None
+        # Canlıda bazı kategoriler boş (editorial/header) olabileceğinden daha geniş aday havuzu tarar.
+        discovery_limit = max(self.max_categories_per_gender, 20) if is_live else self.max_categories_per_gender
         targets, categories_truncated = _extract_adult_categories_with_truncation(
             categories_payload,
-            max_per_gender=self.max_categories_per_gender,
+            max_per_gender=discovery_limit,
         )
         if categories_truncated:
             self.mark_truncated("max_categories_per_gender")
 
         seen_ids: set[str] = set()
+        populated_per_gender: dict[str, int] = {g: 0 for g in ADULT_GENDERS}
+
         for target in targets:
+            if is_live and populated_per_gender.get(target.gender, 0) >= self._live_max_cats_per_gender:
+                self.mark_truncated("live_max_categories_per_gender")
+                continue
+
             self.budget.ensure_budget()
             listing_url = self.build_category_products_url(target.category_id)
-            listing_payload = self.http.get_json(listing_url)
+            resp = self.http.request("GET", listing_url, json_mode=True)
+            if is_live and resp.status_code in (400, 404):
+                continue
+            resp.raise_for_status()
+            listing_payload = parse_json_response(resp)
             raw_items = self._extract_listing_items(listing_payload, category_target=target)
 
+            yielded_in_cat = 0
             for raw_item in raw_items:
                 candidate = self._build_candidate_from_raw(raw_item, category_target=target)
                 if candidate is None:
@@ -785,7 +889,11 @@ class InditexBaseScraper(BaseScraper):
                 if candidate.external_id in seen_ids:
                     continue
                 seen_ids.add(candidate.external_id)
+                yielded_in_cat += 1
                 yield candidate
+
+            if yielded_in_cat > 0:
+                populated_per_gender[target.gender] = populated_per_gender.get(target.gender, 0) + 1
 
     def _select_detail_node(self, payload: Any, external_id: str) -> Mapping[str, Any] | None:
         if isinstance(payload, list):
@@ -809,13 +917,20 @@ class InditexBaseScraper(BaseScraper):
 
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
         """Ürün detay API'sinden güncel fiyat ve beden/stok durumlarını zenginleştirir."""
+        is_live = self.http._transport is None
+        # ITXREST v3 canlı kategori listesi beden/fiyat/görsel verisini zaten tam döndürür.
+        if is_live and self.spec.api_mode == "itxrest" and candidate.sizes:
+            return candidate
+        # Zara canlı products-details uç noktası 403 döndürdüğünden liste verisini koru.
+        if is_live and self.spec.api_mode == "zara_ajax":
+            return candidate
+
         detail_url = candidate.detail_url or self.build_product_detail_url(candidate.external_id)
-        # SSRF koruması: SafeHttpClient allowlist/https denetimini istek öncesi yapar.
-        response = self.http.get(detail_url)
-        if response.status_code == 404:
+        response = self.http.request("GET", detail_url, json_mode=True)
+        if response.status_code == 404 or (is_live and response.status_code == 403):
             return candidate
         response.raise_for_status()
-        payload = response.json()
+        payload = parse_json_response(response)
 
         detail_node = self._select_detail_node(payload, candidate.external_id)
         if detail_node is None:

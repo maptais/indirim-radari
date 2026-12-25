@@ -191,12 +191,13 @@ def _print_human_summary(summary: dict[str, Any]) -> None:
         f"push_sent={summary['push_sent']}"
     )
     for run in summary["runs"]:
+        err_suffix = f" error_code={run['error_code']}" if run.get("error_code") else ""
         print(
             f"  - {run['brand']} ({run['group']}): status={run['status']} "
             f"scraped={run['scraped']} upserted={run['upserted']} "
             f"deactivated={run['deactivated']} "
             f"events={run['events']} skipped_kids={run['skipped_kids']} "
-            f"budget_exhausted={run['budget_exhausted']}"
+            f"budget_exhausted={run['budget_exhausted']}{err_suffix}"
         )
         for ev in run["event_details"]:
             if ev["event_type"] == "price_drop":

@@ -13,13 +13,17 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "42.5", "status": "in_stock", "qty": 7}
+        {
+          "size": "42.5",
+          "status": "in_stock",
+          "qty": 7
+        }
       ]
     }
   ],
   "responses": {
     "listings": {
-      "/api/outlet/erkek-ayakkabi?page=1": {
+      "/outlet/erkek/ayakkabi.html": {
         "products": [
           {
             "id": "PMA-M-101",
@@ -27,12 +31,15 @@
             "gender": "men",
             "category": "Erkek / Outlet Ayakkabı",
             "url": "/outlet/rs-x-efekt-pma-m-101.html",
-            "price": {"salePrice": 2400.0, "originalPrice": 3999.0},
+            "price": {
+              "salePrice": 2400.0,
+              "originalPrice": 3999.0
+            },
             "imageUrl": "https://images.puma.com/image/upload/pma-m-101.jpg"
           }
         ]
       },
-      "/api/outlet/kadin-ayakkabi?page=1": {
+      "/outlet/kadin/ayakkabi.html": {
         "products": [
           {
             "id": "PMA-W-201",
@@ -40,7 +47,10 @@
             "gender": "women",
             "category": "Kadın / Outlet Ayakkabı",
             "url": "/outlet/cali-dream-pma-w-201.html",
-            "price": {"salePrice": 2299.0, "originalPrice": 3499.0},
+            "price": {
+              "salePrice": 2299.0,
+              "originalPrice": 3499.0
+            },
             "imageUrl": "https://images.puma.com/image/upload/pma-w-201.jpg"
           },
           {
@@ -49,11 +59,13 @@
             "gender": "youth",
             "category": "Çocuk / Outlet",
             "url": "/kids/puma-smash-youth-pma-kids-999.html",
-            "price": {"salePrice": 1499.0}
+            "price": {
+              "salePrice": 1499.0
+            }
           }
         ]
       },
-      "/api/outlet/unisex-ayakkabi?page=1": {
+      "/outlet.html": {
         "products": [
           {
             "id": "PMA-U-301",
@@ -61,36 +73,76 @@
             "gender": "unisex",
             "category": "Unisex / Outlet Ayakkabı",
             "url": "/outlet/suede-classic-xxi-pma-u-301.html",
-            "price": {"salePrice": 2199.0, "originalPrice": 3299.0},
+            "price": {
+              "salePrice": 2199.0,
+              "originalPrice": 3299.0
+            },
             "imageUrl": "https://images.puma.com/image/upload/pma-u-301.jpg"
           }
         ]
       }
     },
     "details": {
-      "/api/products/PMA-M-101/variants": {
+      "/PMA-M-101.html": {
         "id": "PMA-M-101",
-        "price": {"salePrice": 2400.0, "originalPrice": 3999.0},
+        "price": {
+          "salePrice": 2400.0,
+          "originalPrice": 3999.0
+        },
         "variants": [
-          {"size": "EU 42", "orderable": true, "ats": 8},
-          {"size": "42 1/2", "orderable": true, "ats": 2},
-          {"size": "43", "orderable": false, "ats": 0},
-          {"size": "44", "status": "unknown", "ats": null}
+          {
+            "size": "EU 42",
+            "orderable": true,
+            "ats": 8
+          },
+          {
+            "size": "42 1/2",
+            "orderable": true,
+            "ats": 2
+          },
+          {
+            "size": "43",
+            "orderable": false,
+            "ats": 0
+          },
+          {
+            "size": "44",
+            "status": "unknown",
+            "ats": null
+          }
         ]
       },
-      "/api/products/PMA-W-201/variants": {
+      "/PMA-W-201.html": {
         "id": "PMA-W-201",
-        "price": {"salePrice": 2299.0, "originalPrice": 3499.0},
+        "price": {
+          "salePrice": 2299.0,
+          "originalPrice": 3499.0
+        },
         "variants": [
-          {"size": "37,5", "orderable": true, "ats": 6},
-          {"size": "38.5", "orderable": true, "ats": 5}
+          {
+            "size": "37,5",
+            "orderable": true,
+            "ats": 6
+          },
+          {
+            "size": "38.5",
+            "orderable": true,
+            "ats": 5
+          }
         ]
       },
-      "/api/products/PMA-U-301/variants": {
+      "/PMA-U-301.html": {
         "id": "PMA-U-301",
-        "price": {"salePrice": 2199.0, "originalPrice": 3299.0},
+        "price": {
+          "salePrice": 2199.0,
+          "originalPrice": 3299.0
+        },
         "variants": [
-          {"size": "EU 40,5", "orderable": true, "ats": 10}
+          {
+            "size": "EU 40,5",
+            "orderable": true,
+            "ats": 10
+          }
         ]
       }
     }

@@ -25,6 +25,7 @@ EXPECTED_PINNED_ACTIONS: dict[str, str] = {
     "actions/checkout": "de0fac2e4500dabe0009e67214ff5f5447ce83dd",
     "actions/setup-python": "ece7cb06caefa5fff74198d8649806c4678c61a1",
     "actions/setup-node": "48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e",
+    "actions/cache": "0057852bfaa89a56745cba8c7296529d2fc39830",
 }
 
 ACTION_SHA_RE = re.compile(
@@ -508,6 +509,20 @@ class TestScrapeWorkflow(unittest.TestCase):
             self.assertEqual(with_cfg["python-version"], "3.14")
             self.assertEqual(with_cfg["cache"], "pip")
             self.assertEqual(with_cfg["cache-dependency-path"], "scraper/requirements.txt")
+
+    def test_scrape_job_caches_and_installs_playwright_chromium(self) -> None:
+        scrape_job = self.workflow["jobs"]["scrape"]
+        cache_steps = [
+            s
+            for s in scrape_job["steps"]
+            if isinstance(s, dict) and str(s.get("uses", "")).startswith("actions/cache@")
+        ]
+        self.assertEqual(len(cache_steps), 1)
+        self.assertEqual(cache_steps[0]["with"]["path"], "~/.cache/ms-playwright")
+
+        scripts = _collect_job_run_scripts(scrape_job)
+        self.assertIn("python -m playwright install chromium", scripts)
+        self.assertIn("python -m playwright install-deps chromium", scripts)
 
 
 class TestCiWorkflow(unittest.TestCase):

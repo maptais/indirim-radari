@@ -13,13 +13,17 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "43", "status": "in_stock", "qty": 7}
+        {
+          "size": "43",
+          "status": "in_stock",
+          "qty": 7
+        }
       ]
     }
   ],
   "responses": {
     "listings": {
-      "/api/catalog/erkek-ayakkabi?page=1": {
+      "/erkek-spor-ayakkabi/?format=json": {
         "products": [
           {
             "id": "SPT-M-101",
@@ -27,12 +31,27 @@
             "gender": "Erkek",
             "category": "Erkek / Koşu Ayakkabısı",
             "url": "/asics-gel-kayano-spt-m-101",
-            "price": {"salePrice": 2800.0, "originalPrice": 4199.9},
+            "price": {
+              "salePrice": 2800.0,
+              "originalPrice": 4199.9
+            },
             "imageUrl": "https://www.sportive.com.tr/cdn/spt-m-101.jpg"
+          },
+          {
+            "id": "SPT-U-301",
+            "name": "Arena Unisex Havuz Terliği",
+            "gender": "Unisex",
+            "category": "Unisex / Terlik",
+            "url": "/arena-unisex-terlik-spt-u-301",
+            "price": {
+              "salePrice": 799.9,
+              "originalPrice": 999.9
+            },
+            "imageUrl": "https://www.sportive.com.tr/cdn/spt-u-301.jpg"
           }
         ]
       },
-      "/api/catalog/kadin-ayakkabi?page=1": {
+      "/kadin-spor-ayakkabi/?format=json": {
         "products": [
           {
             "id": "SPT-W-201",
@@ -40,7 +59,10 @@
             "gender": "Kadın",
             "category": "Kadın / Ayakkabı",
             "url": "/skechers-dlites-spt-w-201",
-            "price": {"salePrice": 2699.9, "originalPrice": 3299.9},
+            "price": {
+              "salePrice": 2699.9,
+              "originalPrice": 3299.9
+            },
             "imageUrl": "https://www.sportive.com.tr/cdn/spt-w-201.jpg"
           },
           {
@@ -49,48 +71,74 @@
             "gender": "Bebek",
             "category": "Bebek / Ayakkabı",
             "url": "/bebek/nike-flex-runner-td-spt-kids-999",
-            "price": {"salePrice": 1299.9}
-          }
-        ]
-      },
-      "/api/catalog/unisex-ayakkabi?page=1": {
-        "products": [
-          {
-            "id": "SPT-U-301",
-            "name": "Arena Unisex Havuz Terliği",
-            "gender": "Unisex",
-            "category": "Unisex / Terlik",
-            "url": "/arena-unisex-terlik-spt-u-301",
-            "price": {"salePrice": 799.9, "originalPrice": 999.9},
-            "imageUrl": "https://www.sportive.com.tr/cdn/spt-u-301.jpg"
+            "price": {
+              "salePrice": 1299.9
+            }
           }
         ]
       }
     },
     "details": {
-      "/api/products/SPT-M-101": {
+      "/urun/SPT-M-101/?format=json": {
         "id": "SPT-M-101",
-        "price": {"salePrice": 2800.0, "originalPrice": 4199.9},
+        "price": {
+          "salePrice": 2800.0,
+          "originalPrice": 4199.9
+        },
         "variants": [
-          {"sizeLabel": "TR 42", "inStock": true, "stock": 6},
-          {"sizeLabel": "EU 43", "inStock": true, "stock": 1},
-          {"sizeLabel": "44,5", "inStock": false, "stock": 0},
-          {"sizeLabel": "45", "status": "unknown", "stock": null}
+          {
+            "sizeLabel": "TR 42",
+            "inStock": true,
+            "stock": 6
+          },
+          {
+            "sizeLabel": "EU 43",
+            "inStock": true,
+            "stock": 1
+          },
+          {
+            "sizeLabel": "44,5",
+            "inStock": false,
+            "stock": 0
+          },
+          {
+            "sizeLabel": "45",
+            "status": "unknown",
+            "stock": null
+          }
         ]
       },
-      "/api/products/SPT-W-201": {
+      "/urun/SPT-W-201/?format=json": {
         "id": "SPT-W-201",
-        "price": {"salePrice": 2699.9, "originalPrice": 3299.9},
+        "price": {
+          "salePrice": 2699.9,
+          "originalPrice": 3299.9
+        },
         "variants": [
-          {"sizeLabel": "37", "inStock": true, "stock": 8},
-          {"sizeLabel": "38 1/2", "inStock": true, "stock": 5}
+          {
+            "sizeLabel": "37",
+            "inStock": true,
+            "stock": 8
+          },
+          {
+            "sizeLabel": "38 1/2",
+            "inStock": true,
+            "stock": 5
+          }
         ]
       },
-      "/api/products/SPT-U-301": {
+      "/urun/SPT-U-301/?format=json": {
         "id": "SPT-U-301",
-        "price": {"salePrice": 799.9, "originalPrice": 999.9},
+        "price": {
+          "salePrice": 799.9,
+          "originalPrice": 999.9
+        },
         "variants": [
-          {"sizeLabel": "EU 42-43", "inStock": true, "stock": 10}
+          {
+            "sizeLabel": "EU 42-43",
+            "inStock": true,
+            "stock": 10
+          }
         ]
       }
     }

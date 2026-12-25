@@ -178,9 +178,15 @@ class TestAllTwentyBrandFixtures(unittest.TestCase):
 
     def test_all_twenty_registry_brands_have_individual_fixture_test_methods(self) -> None:
         registry = load_brand_registry()
-        registry_slugs = tuple(b.slug for b in registry.resolve_brands(enabled_only=True))
+        registry_slugs = tuple(b.slug for b in registry.resolve_brands(enabled_only=False))
         self.assertEqual(len(registry_slugs), 20)
         self.assertEqual(set(registry_slugs), set(ALL_TWENTY_BRAND_SLUGS))
+        enabled_slugs = {b.slug for b in registry.resolve_brands(enabled_only=True)}
+        self.assertEqual(len(enabled_slugs), 17)
+        self.assertEqual(
+            set(registry_slugs) - enabled_slugs,
+            {"mango", "mango_outlet", "adidas_outlet"},
+        )
         for slug in registry_slugs:
             method_name = f"test_fixture_{slug}"
             self.assertTrue(

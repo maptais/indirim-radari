@@ -13,13 +13,17 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "38", "status": "in_stock", "qty": 6}
+        {
+          "size": "38",
+          "status": "in_stock",
+          "qty": 6
+        }
       ]
     }
   ],
   "responses": {
     "listings": {
-      "/api/v1/catalog/erkek-ayakkabi?page=1": {
+      "/ayakkabi?cinsiyet=erkek&sayfa=1": {
         "items": [
           {
             "sku": "INS-M-101",
@@ -27,12 +31,15 @@
             "gender": "Erkek",
             "category": "Erkek / Sneaker",
             "url": "/urun/reebok-club-c-85-ins-m-101",
-            "price": {"discountedPrice": 2399.9, "originalPrice": 3199.9},
+            "price": {
+              "discountedPrice": 2399.9,
+              "originalPrice": 3199.9
+            },
             "imageUrl": "https://www.instreet.com.tr/media/ins-m-101.jpg"
           }
         ]
       },
-      "/api/v1/catalog/kadin-ayakkabi?page=1": {
+      "/ayakkabi?cinsiyet=kadin&sayfa=1": {
         "items": [
           {
             "sku": "INS-W-201",
@@ -40,7 +47,10 @@
             "gender": "Kadın",
             "category": "Kadın / Sneaker",
             "url": "/urun/lumberjack-flake-ins-w-201",
-            "price": {"discountedPrice": 2000.0, "originalPrice": 2799.9},
+            "price": {
+              "discountedPrice": 2000.0,
+              "originalPrice": 2799.9
+            },
             "imageUrl": "https://www.instreet.com.tr/media/ins-w-201.jpg"
           },
           {
@@ -49,11 +59,13 @@
             "gender": "Kız Çocuk",
             "category": "Çocuk / Ayakkabı",
             "url": "/cocuk/kinetix-isikli-ins-kids-999",
-            "price": {"discountedPrice": 999.9}
+            "price": {
+              "discountedPrice": 999.9
+            }
           }
         ]
       },
-      "/api/v1/catalog/unisex-ayakkabi?page=1": {
+      "/ayakkabi?cinsiyet=unisex&sayfa=1": {
         "items": [
           {
             "sku": "INS-U-301",
@@ -61,36 +73,76 @@
             "gender": "Unisex",
             "category": "Unisex / Sneaker",
             "url": "/urun/puma-smash-v2-ins-u-301",
-            "price": {"discountedPrice": 1999.9, "originalPrice": 2599.9},
+            "price": {
+              "discountedPrice": 1999.9,
+              "originalPrice": 2599.9
+            },
             "imageUrl": "https://www.instreet.com.tr/media/ins-u-301.jpg"
           }
         ]
       }
     },
     "details": {
-      "/api/v1/products/INS-M-101": {
+      "/urun/INS-M-101": {
         "sku": "INS-M-101",
-        "price": {"discountedPrice": 2399.9, "originalPrice": 3199.9},
+        "price": {
+          "discountedPrice": 2399.9,
+          "originalPrice": 3199.9
+        },
         "sizes": [
-          {"numara": "41", "inStock": true, "qty": 7},
-          {"numara": "42,5", "inStock": true, "qty": 5}
+          {
+            "numara": "41",
+            "inStock": true,
+            "qty": 7
+          },
+          {
+            "numara": "42,5",
+            "inStock": true,
+            "qty": 5
+          }
         ]
       },
-      "/api/v1/products/INS-W-201": {
+      "/urun/INS-W-201": {
         "sku": "INS-W-201",
-        "price": {"discountedPrice": 2000.0, "originalPrice": 2799.9},
+        "price": {
+          "discountedPrice": 2000.0,
+          "originalPrice": 2799.9
+        },
         "sizes": [
-          {"numara": "37", "inStock": true, "qty": 8},
-          {"numara": "38 Numara", "inStock": true, "qty": 2},
-          {"numara": "39", "inStock": false, "qty": 0},
-          {"numara": "40", "status": "unknown", "qty": null}
+          {
+            "numara": "37",
+            "inStock": true,
+            "qty": 8
+          },
+          {
+            "numara": "38 Numara",
+            "inStock": true,
+            "qty": 2
+          },
+          {
+            "numara": "39",
+            "inStock": false,
+            "qty": 0
+          },
+          {
+            "numara": "40",
+            "status": "unknown",
+            "qty": null
+          }
         ]
       },
-      "/api/v1/products/INS-U-301": {
+      "/urun/INS-U-301": {
         "sku": "INS-U-301",
-        "price": {"discountedPrice": 1999.9, "originalPrice": 2599.9},
+        "price": {
+          "discountedPrice": 1999.9,
+          "originalPrice": 2599.9
+        },
         "sizes": [
-          {"numara": "EU 41", "inStock": true, "qty": 9}
+          {
+            "numara": "EU 41",
+            "inStock": true,
+            "qty": 9
+          }
         ]
       }
     }

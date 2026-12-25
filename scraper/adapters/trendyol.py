@@ -1,11 +1,13 @@
-"""TrendyolMilla & TrendyolMan (Grup 3 — Blok A) ortak API istemcisi ve 2 marka adaptörü.
+"""TrendyolMilla & TrendyolMan (Grup 3 — Blok A) ortak adaptörü (`www.trendyol-milla.com`).
 
 Desteklenen markalar (`config/brands.json` -> `group == "mango/trendyol"`):
-- `trendyolmilla` (`https://www.trendyol.com/trendyolmilla`)
-- `trendyolman` (`https://www.trendyol.com/trendyol-man`)
-İzinli alan adları: `www.trendyol.com`, `public.trendyol.com`, `apigw.trendyol.com`, `cdn.dsmcdn.com`.
+- `trendyolmilla` (`https://www.trendyol-milla.com/`)
+- `trendyolman` (`https://www.trendyol-milla.com/erkek-x-g2`)
+İzinli alan adları: `www.trendyol-milla.com`, `www.trendyol.com`, `apigw.trendyol.com`, `cdn.dsmcdn.com`.
 
 Güvenlik ve performans garantileri:
+- Eski ve DNS çözümlemesi vermeyen `public.trendyol.com` adresi yerine TrendyolMilla'nın güncel
+  çalışan `www.trendyol-milla.com` SSR vitrin veri akışı kullanılır.
 - Tüm HTTP çağrıları yalnızca `self.http` (`SafeHttpClient`) üzerinden, izinli alan adlarına ve
   `https://` şemasıyla yapılır.
 - Yetişkin cinsiyetleri dönüşümlü taranır; `Trendyol Kids` / çocuk ürünleri elenir.
@@ -19,12 +21,13 @@ from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+import json
 from typing import Any
-from urllib.parse import quote, urljoin
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 from scraper.base import BaseScraper
 from scraper.config import BrandConfig
-from scraper.http_client import SSRFBlockedError
+from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
@@ -54,14 +57,14 @@ _TRENDYOL_STATUS_MAP: dict[str, str] = {
 
 @dataclass(frozen=True)
 class TrendyolBrandSpec:
-    """TrendyolMilla veya TrendyolMan API yapılandırması."""
+    """TrendyolMilla veya TrendyolMan mağaza/API yapılandırması."""
 
     slug: str
-    api_host: str = "public.trendyol.com"
-    web_host: str = "www.trendyol.com"
+    api_host: str = "www.trendyol-milla.com"
+    web_host: str = "www.trendyol-milla.com"
     cdn_host: str = "cdn.dsmcdn.com"
     section_paths: tuple[tuple[str, str], ...] = ()
-    detail_path_template: str = "/discovery-web-productgw-service/api/productDetail/{external_id}"
+    detail_path_template: str = "/urun-p-{external_id}"
     currency: str = "TRY"
 
 
@@ -69,20 +72,76 @@ TRENDYOL_BRAND_SPECS: dict[str, TrendyolBrandSpec] = {
     "trendyolmilla": TrendyolBrandSpec(
         slug="trendyolmilla",
         section_paths=(
-            ("women", "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyolmilla-kadin-x-b101476-g1?pi=1"),
-            ("unisex", "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyolmilla-unisex-x-b101476?pi=1"),
-            ("men", "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyolmilla-erkek-x-b101476-g2?pi=1"),
+            ("women", "/kadin-x-g1?pi=1"),
+            ("unisex", "/trendyolmilla-x-b101476?pi=1"),
+            ("men", "/trendyolmilla-kadin-x-b101476-g1?pi=1"),
         ),
     ),
     "trendyolman": TrendyolBrandSpec(
         slug="trendyolman",
         section_paths=(
-            ("men", "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyol-man-erkek-x-b104725-g2?pi=1"),
-            ("unisex", "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyol-man-unisex-x-b104725?pi=1"),
-            ("women", "/discovery-web-searchgw-service/v2/api/infinite-scroll/trendyol-man-kadin-x-b104725-g1?pi=1"),
+            ("men", "/erkek-x-g2?pi=1"),
+            ("unisex", "/trendyol-man-x-b103500?pi=1"),
+            ("women", "/trendyol-man-erkek-x-b103500-g2?pi=1"),
         ),
     ),
 }
+
+
+def _set_pi_param(url: str, page_num: int) -> str:
+    parts = urlsplit(url)
+    query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query_items["pi"] = str(page_num)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query_items), ""))
+
+
+def extract_trendyol_ssr_products(html: str) -> list[Mapping[str, Any]]:
+    """TrendyolMilla SSR HTML içindeki en büyük gömülü `"products":[...]` JSON dizisini çıkarır."""
+    if not html:
+        return []
+    dec = json.JSONDecoder()
+    best: list[Mapping[str, Any]] = []
+    pos = 0
+    needle = '"products":['
+    while True:
+        idx = html.find(needle, pos)
+        if idx == -1:
+            break
+        pos = idx + len(needle)
+        try:
+            arr, _ = dec.raw_decode(html[idx + len('"products":') :])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(arr, list):
+            dicts = [item for item in arr if isinstance(item, Mapping)]
+            if len(dicts) > len(best):
+                best = dicts
+    return best
+
+
+def extract_trendyol_detail_variants(html: str) -> list[Mapping[str, Any]]:
+    """TrendyolMilla ürün detay HTML'inden gömülü `allVariants`/`variants` listesini çıkarır."""
+    if not html:
+        return []
+    dec = json.JSONDecoder()
+    for key in ('"allVariants":[', '"variants":['):
+        pos = 0
+        while True:
+            idx = html.find(key, pos)
+            if idx == -1:
+                break
+            pos = idx + len(key)
+            try:
+                arr, _ = dec.raw_decode(html[idx + len(key) - 1 :])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(arr, list) and arr and isinstance(arr[0], Mapping):
+                if any(
+                    k in arr[0]
+                    for k in ("value", "attributeValue", "beautifiedValue", "inStock", "size")
+                ):
+                    return [v for v in arr if isinstance(v, Mapping)]
+    return []
 
 
 def parse_trendyol_variant_entry(
@@ -94,6 +153,7 @@ def parse_trendyol_variant_entry(
     """Tek bir Trendyol varyant nesnesini Faz 2 uyumlu `SizeStock` kaydına dönüştürür."""
     raw_label = (
         entry.get("attributeValue")
+        or entry.get("beautifiedValue")
         or entry.get("value")
         or entry.get("size")
         or entry.get("label")
@@ -147,7 +207,8 @@ class TrendyolBaseScraper(BaseScraper):
         brand_config: BrandConfig,
         *,
         spec: TrendyolBrandSpec | None = None,
-        max_pages_per_gender: int = 5,
+        max_pages_per_gender: int = 2,
+        live_detail_cap: int = 15,
         **kwargs: Any,
     ) -> None:
         super().__init__(brand_config, **kwargs)
@@ -156,6 +217,8 @@ class TrendyolBaseScraper(BaseScraper):
             raise ValueError(f"Trendyol marka yapılandırması bulunamadı: {brand_config.slug!r}")
         self.spec: TrendyolBrandSpec = resolved_spec
         self.max_pages_per_gender: int = max(1, int(max_pages_per_gender))
+        self._live_detail_cap: int = max(0, int(live_detail_cap))
+        self._live_detail_fetched: int = 0
         self._api_origin: str = f"https://{self.spec.api_host}"
         self._web_origin: str = f"https://{self.spec.web_host}"
         self._cdn_origin: str = f"https://{self.spec.cdn_host}"
@@ -169,7 +232,9 @@ class TrendyolBaseScraper(BaseScraper):
     ) -> str:
         if isinstance(raw_url, str) and raw_url.strip():
             candidate = raw_url.strip()
-            if candidate.startswith("/"):
+            if candidate.startswith("//"):
+                candidate = f"https:{candidate}"
+            elif candidate.startswith("/"):
                 candidate = urljoin(f"{base_origin}/", candidate)
             try:
                 return self.http.validate_url(candidate)
@@ -181,6 +246,22 @@ class TrendyolBaseScraper(BaseScraper):
         return ""
 
     def _resolve_image_url(self, item: Mapping[str, Any]) -> str | None:
+        # Yeni SSR şeması: {"media": {"image": "https://cdn.dsmcdn.com/...", "images": [...]}}
+        media = item.get("media")
+        if isinstance(media, Mapping):
+            m_img = media.get("image")
+            if isinstance(m_img, str) and m_img.strip():
+                resolved = self._safe_allowed_url(m_img, base_origin=self._cdn_origin)
+                if resolved:
+                    return resolved
+            m_imgs = media.get("images")
+            if isinstance(m_imgs, list):
+                for img in m_imgs:
+                    if isinstance(img, str) and img.strip():
+                        resolved = self._safe_allowed_url(img, base_origin=self._cdn_origin)
+                        if resolved:
+                            return resolved
+
         direct = item.get("imageUrl") or item.get("image_url") or item.get("image")
         if isinstance(direct, str) and direct.strip():
             resolved = self._safe_allowed_url(direct, base_origin=self._cdn_origin)
@@ -208,17 +289,29 @@ class TrendyolBaseScraper(BaseScraper):
         list_raw: Any = None
 
         if isinstance(price_obj, Mapping):
-            current_raw = (
-                price_obj.get("discountedPrice")
-                or price_obj.get("sellingPrice")
-                or price_obj.get("current")
-                or price_obj.get("value")
-            )
-            list_raw = (
-                price_obj.get("originalPrice")
-                or price_obj.get("marketPrice")
-                or price_obj.get("listPrice")
-            )
+            # Yeni TrendyolMilla SSR fiyat yapısı: price.sanitizedPrice.{finalPrice, strikeThroughPrice}
+            sanitized = price_obj.get("sanitizedPrice")
+            if isinstance(sanitized, Mapping):
+                fp = sanitized.get("finalPrice")
+                if isinstance(fp, Mapping):
+                    current_raw = fp.get("value") or fp.get("text")
+                sp = sanitized.get("strikeThroughPrice") or sanitized.get("firstPrice")
+                if isinstance(sp, Mapping):
+                    list_raw = sp.get("value") or sp.get("text")
+
+            if current_raw is None:
+                current_raw = (
+                    price_obj.get("discountedPrice")
+                    or price_obj.get("sellingPrice")
+                    or price_obj.get("current")
+                    or price_obj.get("value")
+                )
+            if list_raw is None:
+                list_raw = (
+                    price_obj.get("originalPrice")
+                    or price_obj.get("marketPrice")
+                    or price_obj.get("listPrice")
+                )
         else:
             current_raw = price_obj
 
@@ -234,6 +327,15 @@ class TrendyolBaseScraper(BaseScraper):
             val = item.get(key)
             if isinstance(val, list):
                 raw_variants.extend(v for v in val if isinstance(v, Mapping))
+            elif isinstance(val, Mapping):
+                # Yeni SSR liste öğesi: {"size": {"selectedLabel": "32"}}
+                sz_obj = val.get("size")
+                if isinstance(sz_obj, Mapping) and sz_obj.get("selectedLabel"):
+                    raw_variants.append(
+                        {"value": str(sz_obj["selectedLabel"]), "inStock": True}
+                    )
+                elif val.get("isOneSize") is True:
+                    raw_variants.append({"value": "ONE SIZE", "inStock": True})
 
         parsed: list[SizeStock] = []
         for variant in raw_variants:
@@ -264,7 +366,13 @@ class TrendyolBaseScraper(BaseScraper):
         if not external_id:
             return None
 
-        title = str(item.get("name") or item.get("title") or "").strip()
+        raw_title = item.get("name") or item.get("title")
+        brand_label = ""
+        if isinstance(raw_title, Mapping):
+            title = str(raw_title.get("name") or "").strip()
+            brand_label = str(raw_title.get("brand") or "").strip()
+        else:
+            title = str(raw_title or "").strip()
         if not title:
             return None
 
@@ -285,6 +393,8 @@ class TrendyolBaseScraper(BaseScraper):
             detail_url = (
                 urljoin(f"{self._api_origin}/", cleaned) if cleaned.startswith("/") else cleaned
             )
+        elif self.http._transport is None and product_url:
+            detail_url = product_url
         else:
             detail_url = self.build_detail_url(external_id)
 
@@ -293,15 +403,23 @@ class TrendyolBaseScraper(BaseScraper):
             raw_gender = raw_gender.get("name")
         gender = str(raw_gender).strip() if raw_gender else section_gender
 
-        category = str(
-            item.get("categoryHierarchy") or item.get("categoryName") or section_gender
-        ).strip()
+        raw_cat = item.get("category")
+        if isinstance(raw_cat, Mapping):
+            cat_name = str(raw_cat.get("name") or "").strip()
+        else:
+            cat_name = str(
+                item.get("categoryHierarchy") or item.get("categoryName") or ""
+            ).strip()
+        category = cat_name or section_gender
+
         tags: list[str] = []
+        if brand_label:
+            tags.append(brand_label)
         for field in ("categoryName", "brand", "productGroupId"):
             val = item.get(field)
             if isinstance(val, Mapping):
                 val = val.get("name")
-            if isinstance(val, str) and val.strip():
+            if isinstance(val, str) and val.strip() and val.strip() not in tags:
                 tags.append(val.strip())
         if isinstance(item.get("tags"), list):
             tags.extend(str(t).strip() for t in item["tags"] if t)
@@ -344,6 +462,9 @@ class TrendyolBaseScraper(BaseScraper):
         return items, next_str
 
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
+        self.http.warmup(self.brand_config.base_url)
+        self._live_detail_fetched = 0
+
         queue: deque[tuple[str, str, int]] = deque(
             (gender, urljoin(f"{self._api_origin}/", path.lstrip("/")), 1)
             for gender, path in self.spec.section_paths
@@ -359,8 +480,17 @@ class TrendyolBaseScraper(BaseScraper):
             visited_urls.add(page_url)
 
             self.budget.ensure_budget()
-            payload = self.http.get_json(page_url)
-            raw_items, next_url = self._extract_listing_items(payload)
+            response = self.http.get(page_url)
+            response.raise_for_status()
+
+            content_type = response.headers.get("content-type", "").lower()
+            body_text = response.text or ""
+            if "json" in content_type or body_text.lstrip().startswith(("{", "[")):
+                payload = parse_json_response(response)
+                raw_items, next_url = self._extract_listing_items(payload)
+            else:
+                raw_items = extract_trendyol_ssr_products(body_text)
+                next_url = _set_pi_param(page_url, page_num + 1) if len(raw_items) >= 24 else None
 
             for raw_item in raw_items:
                 candidate = self._build_candidate(raw_item, section_gender=gender)
@@ -378,13 +508,41 @@ class TrendyolBaseScraper(BaseScraper):
                         self.mark_truncated("max_pages_per_gender")
 
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
+        is_live = self.http._transport is None
+        if is_live and self._live_detail_fetched >= self._live_detail_cap and candidate.sizes:
+            return candidate
+
         detail_url = candidate.detail_url or self.build_detail_url(candidate.external_id)
         response = self.http.get(detail_url)
+        if is_live:
+            self._live_detail_fetched += 1
         if response.status_code == 404:
             return candidate
         response.raise_for_status()
-        payload = response.json()
 
+        content_type = response.headers.get("content-type", "").lower()
+        body_text = response.text or ""
+
+        if "json" not in content_type and not body_text.lstrip().startswith(("{", "[")):
+            raw_variants = extract_trendyol_detail_variants(body_text)
+            if raw_variants:
+                parsed_sizes = [
+                    sz
+                    for v in raw_variants
+                    if (
+                        sz := parse_trendyol_variant_entry(
+                            v,
+                            category_type=self.brand_config.category_type,
+                            critical_threshold=self.critical_stock_threshold,
+                        )
+                    )
+                    is not None
+                ]
+                if parsed_sizes:
+                    candidate.sizes = parsed_sizes
+            return candidate
+
+        payload = parse_json_response(response)
         detail_node: Mapping[str, Any] | None = None
         if isinstance(payload, Mapping):
             if isinstance(payload.get("result"), Mapping):
@@ -397,6 +555,8 @@ class TrendyolBaseScraper(BaseScraper):
             return candidate
 
         detail_title = detail_node.get("name") or detail_node.get("title")
+        if isinstance(detail_title, Mapping):
+            detail_title = detail_title.get("name")
         if isinstance(detail_title, str) and detail_title.strip():
             candidate.title = detail_title.strip()
 

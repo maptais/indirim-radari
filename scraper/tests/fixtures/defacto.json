@@ -13,13 +13,17 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "L", "status": "in_stock", "qty": 10}
+        {
+          "size": "L",
+          "status": "in_stock",
+          "qty": 10
+        }
       ]
     }
   ],
   "responses": {
     "listings": {
-      "/api/catalog/erkek?page=1": {
+      "/Catalog/PartialIndexScrollResult?page=1&fx_c1=1&sortorder=0&pageSize=24": {
         "Data": {
           "SearchResponse": {
             "Documents": [
@@ -32,12 +36,22 @@
                 "ProductPriceInclTax": 750.0,
                 "ProductOldPriceInclTax": 1299.9,
                 "PicturePath": "https://dfcdn.defacto.com.tr/7/df-m-101.jpg"
+              },
+              {
+                "ProductId": "DF-U-301",
+                "ProductName": "Unisex Oversize Fit Polar Sweatshirt",
+                "Gender": "Unisex",
+                "CategoryName": "Unisex / Sweatshirt",
+                "ProductSeoName": "/unisex-polar-sweatshirt-df-u-301",
+                "ProductPriceInclTax": 449.9,
+                "ProductOldPriceInclTax": 649.9,
+                "PicturePath": "https://dfcdn.defacto.com.tr/7/df-u-301.jpg"
               }
             ]
           }
         }
       },
-      "/api/catalog/kadin?page=1": {
+      "/Catalog/PartialIndexScrollResult?page=1&fx_c1=2&sortorder=0&pageSize=24": {
         "Data": {
           "SearchResponse": {
             "Documents": [
@@ -62,24 +76,6 @@
             ]
           }
         }
-      },
-      "/api/catalog/unisex?page=1": {
-        "Data": {
-          "SearchResponse": {
-            "Documents": [
-              {
-                "ProductId": "DF-U-301",
-                "ProductName": "Unisex Oversize Fit Polar Sweatshirt",
-                "Gender": "Unisex",
-                "CategoryName": "Unisex / Sweatshirt",
-                "ProductSeoName": "/unisex-polar-sweatshirt-df-u-301",
-                "ProductPriceInclTax": 449.9,
-                "ProductOldPriceInclTax": 649.9,
-                "PicturePath": "https://dfcdn.defacto.com.tr/7/df-u-301.jpg"
-              }
-            ]
-          }
-        }
       }
     },
     "details": {
@@ -88,10 +84,26 @@
         "ProductPriceInclTax": 750.0,
         "ProductOldPriceInclTax": 1299.9,
         "ProductSizes": [
-          {"SizeName": "M", "IsInStock": true, "Stock": 8},
-          {"SizeName": "L", "IsInStock": true, "Stock": 2},
-          {"SizeName": "3XL", "IsInStock": false, "Stock": 0},
-          {"SizeName": "4XL", "Availability": "unknown", "Stock": null}
+          {
+            "SizeName": "M",
+            "IsInStock": true,
+            "Stock": 8
+          },
+          {
+            "SizeName": "L",
+            "IsInStock": true,
+            "Stock": 2
+          },
+          {
+            "SizeName": "3XL",
+            "IsInStock": false,
+            "Stock": 0
+          },
+          {
+            "SizeName": "4XL",
+            "Availability": "unknown",
+            "Stock": null
+          }
         ]
       },
       "/api/product/DF-W-201": {
@@ -99,8 +111,16 @@
         "ProductPriceInclTax": 599.9,
         "ProductOldPriceInclTax": 899.9,
         "ProductSizes": [
-          {"SizeName": "XS", "IsInStock": true, "Stock": 5},
-          {"SizeName": "S/M", "IsInStock": true, "Stock": 6}
+          {
+            "SizeName": "XS",
+            "IsInStock": true,
+            "Stock": 5
+          },
+          {
+            "SizeName": "S/M",
+            "IsInStock": true,
+            "Stock": 6
+          }
         ]
       },
       "/api/product/DF-U-301": {
@@ -108,7 +128,11 @@
         "ProductPriceInclTax": 449.9,
         "ProductOldPriceInclTax": 649.9,
         "ProductSizes": [
-          {"SizeName": "Standart", "IsInStock": true, "Stock": 14}
+          {
+            "SizeName": "Standart",
+            "IsInStock": true,
+            "Stock": 14
+          }
         ]
       }
     }

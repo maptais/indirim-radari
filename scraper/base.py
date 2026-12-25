@@ -14,7 +14,12 @@ import httpx
 
 from scraper.budget import BudgetExhaustedError, SoftBudgetTimer
 from scraper.config import BrandConfig
-from scraper.http_client import SSRFBlockedError, SafeHttpClient, sanitize_url_for_log
+from scraper.http_client import (
+    AntiBotChallengeError,
+    SSRFBlockedError,
+    SafeHttpClient,
+    sanitize_url_for_log,
+)
 from scraper.models import (
     ADULT_GENDERS,
     NormalizedProduct,
@@ -53,6 +58,8 @@ def sanitize_error_code(exc: Exception) -> str:
         return "SOFT_BUDGET_EXHAUSTED"
     if isinstance(exc, SSRFBlockedError):
         return "SSRF_BLOCKED"
+    if isinstance(exc, AntiBotChallengeError):
+        return "ANTI_BOT_CHALLENGE"
     if isinstance(exc, httpx.TimeoutException):
         return "HTTP_TIMEOUT"
     if isinstance(exc, httpx.HTTPStatusError):
