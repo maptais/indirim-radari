@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { BrandCategoryType } from "@/lib/brands";
+import { resolveBrandStatusNote } from "@/lib/status/repository";
 import type {
   BrandScrapeStatus,
+  BrandStatusNote,
   ScrapeRunStatus,
   SystemStatusResult,
 } from "@/lib/status/types";
@@ -106,9 +108,22 @@ function getStatusIndicator(status: ScrapeRunStatus): {
   }
 }
 
+function getStatusNoteClassName(note: BrandStatusNote): string {
+  if (note.tone === "neutral") {
+    return "mt-1 text-[11px] text-[var(--text-muted)]";
+  }
+  if (note.tone === "warning") {
+    return "mt-1 text-[11px] font-medium text-[var(--status-partial-text)]";
+  }
+  return note.isCode
+    ? "mt-1 font-mono text-[11px] text-[var(--status-failed-text)]"
+    : "mt-1 text-[11px] font-medium text-[var(--status-failed-text)]";
+}
+
 function BrandStatusRow({ brand }: { brand: BrandScrapeStatus }) {
   const indicator = getStatusIndicator(brand.status);
   const isDisabled = brand.status === "disabled" || !brand.enabled;
+  const statusNote = resolveBrandStatusNote(brand);
 
   return (
     <div
@@ -124,20 +139,9 @@ function BrandStatusRow({ brand }: { brand: BrandScrapeStatus }) {
         <span className="truncate text-[13px] leading-[18px] text-[var(--text-muted)]">
           {brand.slug} · {getCategoryLabel(brand.categoryType)}
         </span>
-        {isDisabled ? (
-          <span className="mt-1 text-[11px] text-[var(--text-muted)]">
-            Tarama kapsamı dışında bırakıldı (pasif)
-          </span>
-        ) : null}
-        {!isDisabled && brand.budgetExhausted ? (
-          <span className="mt-1 text-[11px] font-medium text-[var(--text-secondary)]">
-            210 sn bütçe doldu — kısmi veri korundu
-          </span>
-        ) : null}
-        {!isDisabled && brand.errorCode ? (
-          <span className="mt-1 font-mono text-[11px] text-[var(--status-failed-text)]">
-            {brand.errorCode}
-            {brand.errorLabel ? ` · ${brand.errorLabel}` : ""}
+        {statusNote ? (
+          <span className={getStatusNoteClassName(statusNote)}>
+            {statusNote.text}
           </span>
         ) : null}
       </div>

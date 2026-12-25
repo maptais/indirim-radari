@@ -28,7 +28,10 @@ import time
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
+import httpx
+
 from scraper.base import BaseScraper
+from scraper.budget import BudgetExhaustedError
 from scraper.config import BrandConfig
 from scraper.http_client import (
     SSRFBlockedError,
@@ -223,20 +226,22 @@ class TrendyolBaseScraper(BaseScraper):
         *,
         spec: TrendyolBrandSpec | None = None,
         max_pages_per_gender: int = 5,
-        live_detail_cap: int = 8,
-        inter_brand_delay_seconds: float = 6.0,
-        listing_jitter_range: tuple[float, float] = (0.4, 0.9),
-        detail_jitter_range: tuple[float, float] = (0.8, 1.5),
-        max_429_retries: int = 3,
+        live_detail_cap: int = 4,
+        inter_brand_delay_seconds: float = 3.0,
+        listing_jitter_range: tuple[float, float] = (0.15, 0.4),
+        detail_jitter_range: tuple[float, float] = (0.2, 0.5),
+        max_429_retries: int = 2,
         sleep: Callable[[float], None] | None = None,
         **kwargs: Any,
     ) -> None:
         if "http_client" not in kwargs or kwargs["http_client"] is None:
-            # Canlı Trendyol isteklerinde HTTP 429 için daha esnek üstel geri çekilme.
+            # 429 yeniden denemeleri yalnızca `_get_with_rate_limit` içinde tek katmanda yönetilir;
+            # iç içe retry patlamasını önlemek için `SafeHttpClient(max_retries=0)` kullanılır.
             kwargs["http_client"] = SafeHttpClient(
                 allowed_domains=brand_config.allowed_domains,
-                max_retries=4,
-                retry_backoff_seconds=2.0,
+                timeout=12.0,
+                max_retries=0,
+                retry_backoff_seconds=1.0,
                 sleep=sleep,
             )
             created_default_http = True
@@ -296,20 +301,32 @@ class TrendyolBaseScraper(BaseScraper):
                 self._sleep_respecting_budget(remaining)
 
     def _get_with_rate_limit(self, url: str, *, is_detail: bool = False) -> Any:
-        """Canlı isteklerde rastgele jitter ve HTTP 429 Retry-After / üstel geri çekilme uygular."""
+        """Canlı isteklerde kısa jitter ve tek katmanlı sınırlı HTTP 429 geri çekilmesi uygular."""
         global _LAST_LIVE_BRAND_SLUG, _LAST_LIVE_REQUEST_MONO
         is_live = self.http._transport is None
+        min_budget_reserve = 45.0 if is_detail else 35.0
 
-        if is_live:
+        if is_live and self.budget.remaining() > min_budget_reserve:
             lo, hi = self._detail_jitter_range if is_detail else self._listing_jitter_range
             if hi > 0:
                 delay = random.uniform(max(0.0, lo), max(lo, hi))
                 self._sleep_respecting_budget(delay)
 
+        effective_max_429 = min(1, self._max_429_retries) if is_detail else self._max_429_retries
         attempt = 0
+        transport_retries = 0
         while True:
             self.budget.ensure_budget()
-            response = self.http.get(url)
+            try:
+                response = self.http.get(url)
+            except httpx.TransportError:
+                if is_detail or transport_retries >= 1:
+                    raise
+                transport_retries += 1
+                if not self._sleep_respecting_budget(1.0):
+                    raise
+                continue
+
             if is_live:
                 _LAST_LIVE_REQUEST_MONO = time.monotonic()
                 _LAST_LIVE_BRAND_SLUG = self.brand_config.slug
@@ -317,18 +334,31 @@ class TrendyolBaseScraper(BaseScraper):
             if response.status_code != 429:
                 return response
 
-            if attempt >= self._max_429_retries:
+            if attempt >= effective_max_429:
+                return response
+
+            if is_live and self.budget.remaining() < min_budget_reserve:
                 return response
 
             retry_after = _parse_retry_after_seconds(response.headers.get("retry-after"))
-            exp_wait = 2.0 * (2**attempt) + (random.uniform(0.3, 1.1) if is_live else 0.0)
-            wait_sec = max(exp_wait, min(retry_after, 25.0)) if retry_after is not None else exp_wait
+            if is_detail:
+                exp_wait = 1.0 + (random.uniform(0.1, 0.4) if is_live else 0.0)
+                wait_sec = min(
+                    max(exp_wait, retry_after) if retry_after is not None else exp_wait,
+                    2.0,
+                )
+            else:
+                exp_wait = 1.5 * (2**attempt) + (random.uniform(0.15, 0.5) if is_live else 0.0)
+                wait_sec = min(
+                    max(exp_wait, retry_after) if retry_after is not None else exp_wait,
+                    8.0,
+                )
             logger.warning(
                 "Trendyol HTTP 429 (%s, detail=%s, deneme=%d/%d) — %.1f sn bekleniyor",
                 self.brand_config.slug,
                 is_detail,
                 attempt + 1,
-                self._max_429_retries,
+                effective_max_429,
                 wait_sec,
             )
             if not self._sleep_respecting_budget(wait_sec):
@@ -586,6 +616,8 @@ class TrendyolBaseScraper(BaseScraper):
         )
         seen_ids: set[str] = set()
         visited_urls: set[str] = set()
+        is_live = self.http._transport is None
+        last_429_response: Any = None
 
         while queue:
             gender, page_url, page_num = queue.popleft()
@@ -593,16 +625,36 @@ class TrendyolBaseScraper(BaseScraper):
                 continue
             visited_urls.add(page_url)
 
-            self.budget.ensure_budget()
-            response = self._get_with_rate_limit(page_url, is_detail=False)
-            if response.status_code == 429 and seen_ids:
-                logger.warning(
-                    "Trendyol liste isteği 429 hız sınırına ulaştı (%s); toplanan %d ürün korunuyor.",
+            if is_live and seen_ids and self.budget.remaining() < 35.0:
+                logger.info(
+                    "Trendyol liste bütçe rezervine ulaşıldı (%s, kalan=%.1f sn); %d ürün korunuyor.",
                     self.brand_config.slug,
+                    self.budget.remaining(),
                     len(seen_ids),
                 )
-                self.mark_truncated("rate_limited_429")
+                self.mark_truncated("budget_reserve")
                 break
+
+            self.budget.ensure_budget()
+            response = self._get_with_rate_limit(page_url, is_detail=False)
+            if response.status_code == 429:
+                last_429_response = response
+                if seen_ids:
+                    logger.warning(
+                        "Trendyol liste isteği 429 hız sınırına ulaştı (%s); toplanan %d ürün korunuyor.",
+                        self.brand_config.slug,
+                        len(seen_ids),
+                    )
+                    self.mark_truncated("rate_limited_429")
+                    break
+                if queue:
+                    logger.warning(
+                        "Trendyol bölüm 429 döndü (%s, %s); sıradaki bölüm deneniyor.",
+                        self.brand_config.slug,
+                        gender,
+                    )
+                    continue
+                response.raise_for_status()
             response.raise_for_status()
 
             content_type = response.headers.get("content-type", "").lower()
@@ -614,14 +666,16 @@ class TrendyolBaseScraper(BaseScraper):
                 raw_items = extract_trendyol_ssr_products(body_text)
                 next_url = _set_pi_param(page_url, page_num + 1) if len(raw_items) >= 24 else None
 
+            new_in_page = 0
             for raw_item in raw_items:
                 candidate = self._build_candidate(raw_item, section_gender=gender)
                 if candidate is None or candidate.external_id in seen_ids:
                     continue
                 seen_ids.add(candidate.external_id)
+                new_in_page += 1
                 yield candidate
 
-            if next_url:
+            if next_url and new_in_page > 0:
                 resolved_next = self._safe_allowed_url(next_url, base_origin=self._api_origin)
                 if resolved_next and resolved_next not in visited_urls:
                     if page_num < self.max_pages_per_gender:
@@ -629,28 +683,41 @@ class TrendyolBaseScraper(BaseScraper):
                     else:
                         self.mark_truncated("max_pages_per_gender")
 
+        if not seen_ids and last_429_response is not None:
+            last_429_response.raise_for_status()
+
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
+        if self._detail_rate_limited:
+            return candidate
         is_live = self.http._transport is None
         if is_live:
-            if self._detail_rate_limited:
+            if self._live_detail_fetched >= self._live_detail_cap:
                 return candidate
-            has_complete_listing = (
-                candidate.current_price is not None
-                and bool(candidate.image_url)
-                and bool(candidate.product_url)
-            )
-            # Liste yanıtı fiyat/görsel/link verisini zaten içeriyorsa detay isteklerini sıkı sınırla.
-            if self._live_detail_fetched >= self._live_detail_cap and has_complete_listing:
+            if self.budget.remaining() < 45.0:
+                self._detail_rate_limited = True
                 return candidate
 
         detail_url = candidate.detail_url or self.build_detail_url(candidate.external_id)
-        response = self._get_with_rate_limit(detail_url, is_detail=True)
-        if is_live:
-            self._live_detail_fetched += 1
-        if response.status_code == 429:
+        try:
+            response = self._get_with_rate_limit(detail_url, is_detail=True)
+        except (httpx.HTTPError, BudgetExhaustedError) as exc:
+            if not is_live:
+                raise
             self._detail_rate_limited = True
             logger.warning(
-                "Trendyol detay isteği 429 döndü (%s, ürün=%s); kalan ürünler liste verisiyle korunacak.",
+                "Trendyol canlı detay isteği atlandı (%s, ürün=%s, %s); liste verisi korunuyor.",
+                self.brand_config.slug,
+                candidate.external_id,
+                type(exc).__name__,
+            )
+            return candidate
+        if is_live:
+            self._live_detail_fetched += 1
+        if response.status_code == 429 or (is_live and response.status_code == 403):
+            self._detail_rate_limited = True
+            logger.warning(
+                "Trendyol detay isteği HTTP %d döndü (%s, ürün=%s); kalan ürünler liste verisiyle korunacak.",
+                response.status_code,
                 self.brand_config.slug,
                 candidate.external_id,
             )

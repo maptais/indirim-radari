@@ -182,10 +182,10 @@ class TestAllTwentyBrandFixtures(unittest.TestCase):
         self.assertEqual(len(registry_slugs), 20)
         self.assertEqual(set(registry_slugs), set(ALL_TWENTY_BRAND_SLUGS))
         enabled_slugs = {b.slug for b in registry.resolve_brands(enabled_only=True)}
-        self.assertEqual(len(enabled_slugs), 17)
+        self.assertEqual(len(enabled_slugs), 16)
         self.assertEqual(
             set(registry_slugs) - enabled_slugs,
-            {"mango", "mango_outlet", "adidas_outlet"},
+            {"mango", "mango_outlet", "instreet", "adidas_outlet"},
         )
         for slug in registry_slugs:
             method_name = f"test_fixture_{slug}"

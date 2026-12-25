@@ -544,6 +544,61 @@ class TestLiveFormatParsers(unittest.TestCase):
         self.assertGreaterEqual(listing_calls["n"], 2)
         self.assertGreaterEqual(len(sleeps), 2)
 
+    def test_trendyol_avoids_nested_retries_and_caps_detail_waits(self) -> None:
+        reg = load_brand_registry()
+        tm_cfg = reg.get_brand("trendyolman")
+
+        # Varsayılan canlı istemci SafeHttpClient(max_retries=0) ile iç içe retry patlamasını engeller.
+        default_sc = TrendyolManScraper(tm_cfg, sleep=lambda _s: None)
+        try:
+            self.assertEqual(default_sc.http.max_retries, 0)
+            self.assertEqual(default_sc._live_detail_cap, 4)
+            self.assertLessEqual(default_sc._max_429_retries, 2)
+        finally:
+            default_sc.close()
+
+        # Çok ürünlü listede detay 429 gelince ilk hatada detaylar kapatılır, tüm liste ürünleri korunur.
+        sleeps: list[float] = []
+        detail_calls = {"n": 0}
+        products = [
+            {
+                "id": str(8000 + i),
+                "name": f"Erkek Tişört {i}",
+                "price": {"discountedPrice": 399.0 + i, "originalPrice": 599.0 + i},
+                "imageUrl": f"https://cdn.dsmcdn.com/{8000 + i}.jpg",
+                "allVariants": [{"attributeValue": "L", "inStock": True, "quantity": 5}],
+            }
+            for i in range(25)
+        ]
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if "erkek-x-g2" in request.url.path:
+                return httpx.Response(200, json={"result": {"products": products}})
+            if "urun-p-" in request.url.path:
+                detail_calls["n"] += 1
+                return httpx.Response(429, headers={"Retry-After": "30"}, text="rate limited")
+            return httpx.Response(200, json={"result": {"products": []}})
+
+        http = SafeHttpClient(
+            tm_cfg.allowed_domains,
+            transport=httpx.MockTransport(handler),
+            http2=False,
+            max_retries=0,
+            sleep=sleeps.append,
+        )
+        sc = TrendyolManScraper(tm_cfg, http_client=http, sleep=sleeps.append)
+        try:
+            res = sc.run(DryRunStorage(), section="all")
+        finally:
+            sc.close()
+            http.close()
+
+        self.assertEqual(res.run.status, "complete")
+        self.assertEqual(res.run.scraped_count, 25)
+        # Detay 429 beklemesi en fazla 2.0 sn ile sınırlandırılmış olmalı (30 sn Retry-After'a takılmaz).
+        self.assertTrue(all(s <= 2.0 for s in sleeps), f"Bekleme sınırı aşıldı: {sleeps}")
+        self.assertLessEqual(detail_calls["n"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

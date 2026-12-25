@@ -58,7 +58,7 @@ class TestBlockCIndependentShoes(unittest.TestCase):
         ]
         self.assertEqual(
             enabled_group_brands,
-            ["barcin", "sportive", "instreet", "sneaksup", "puma_outlet"],
+            ["barcin", "sportive", "sneaksup", "puma_outlet"],
         )
         for slug in BLOCK_C_SLUGS:
             self.assertIn(slug, ADAPTER_REGISTRY)
@@ -75,7 +75,7 @@ class TestBlockCIndependentShoes(unittest.TestCase):
         all_brands = registry.resolve_brands(enabled_only=False)
         self.assertEqual(len(all_brands), 20)
         enabled_brands = registry.resolve_brands(enabled_only=True)
-        self.assertEqual(len(enabled_brands), 17)
+        self.assertEqual(len(enabled_brands), 16)
         self.assertEqual(len(ADAPTER_REGISTRY), 20)
         self.assertEqual(set(ADAPTER_REGISTRY.keys()), {b.slug for b in all_brands})
         self.assertEqual(set(ALL_ADAPTER_REGISTRY.keys()), {b.slug for b in all_brands})
@@ -256,10 +256,10 @@ class TestBlockCIndependentShoes(unittest.TestCase):
                 storage=storage,
             )
         self.assertEqual(code, 1)
-        # adidas_outlet geçici olarak enabled=false olduğundan 5 etkin marka çalışır (sneaksup 503 -> 4 sağlıklı)
-        self.assertEqual(summary["brands_executed"], 5)
+        # instreet ve adidas_outlet geçici olarak enabled=false olduğundan 4 etkin marka çalışır (sneaksup 503 -> 3 sağlıklı)
+        self.assertEqual(summary["brands_executed"], 4)
         self.assertEqual(summary["totals"]["failed_runs"], 1)
-        self.assertEqual(summary["totals"]["upserted"], 12)  # 4 sağlıklı etkin marka x 3 ayakkabı
+        self.assertEqual(summary["totals"]["upserted"], 9)  # 3 sağlıklı etkin marka x 3 ayakkabı
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ import {
   createStatusConfigMissingResult,
   executeStatusQuery,
   InMemoryStatusRepository,
+  resolveBrandStatusNote,
   sanitizeSafeErrorCode,
   type StatusRepository,
 } from "../src/lib/status/repository";
@@ -161,12 +162,12 @@ describe("Faz 10 — Sistem Durumu (/status) Veri Katmanı ve Güvenlik", () => 
 
     assert.equal(result.summary.totalGroups, 5);
     assert.equal(result.summary.totalBrands, 20);
-    assert.equal(result.summary.enabledBrands, 17);
-    assert.equal(result.summary.disabledCount, 3);
+    assert.equal(result.summary.enabledBrands, 16);
+    assert.equal(result.summary.disabledCount, 4);
     assert.equal(result.summary.completeCount, 1);
     assert.equal(result.summary.partialCount, 1);
     assert.equal(result.summary.failedCount, 1);
-    assert.equal(result.summary.noDataCount, 14);
+    assert.equal(result.summary.noDataCount, 13);
     assert.equal(result.summary.budgetExhaustedCount, 1);
 
     // Eksik taramalı marka (ör. bershka) güvenli varsayılanla gelir
@@ -257,15 +258,15 @@ describe("Faz 10 — Sistem Durumu (/status) Veri Katmanı ve Güvenlik", () => 
     assert.equal(missingConfig.errorCode, "config_missing");
     assert.equal(missingConfig.groups.length, 5);
 
-    // Boş veri gruplama doğrulaması (17 aktif + 3 pasif marka)
+    // Boş veri gruplama doğrulaması (16 aktif + 4 pasif marka)
     const emptyBuilt = buildBrandGroupStatuses([]);
     assert.equal(emptyBuilt.summary.totalBrands, BRAND_CATALOG.length);
-    assert.equal(emptyBuilt.summary.enabledBrands, 17);
-    assert.equal(emptyBuilt.summary.disabledCount, 3);
-    assert.equal(emptyBuilt.summary.noDataCount, 17);
+    assert.equal(emptyBuilt.summary.enabledBrands, 16);
+    assert.equal(emptyBuilt.summary.disabledCount, 4);
+    assert.equal(emptyBuilt.summary.noDataCount, 16);
   });
 
-  it("config/brands.json enabled=false markaları (mango, mango_outlet, adidas_outlet) Başarısız saymaz ve Devre Dışı olarak ayırır", () => {
+  it("config/brands.json enabled=false markaları (mango, mango_outlet, instreet, adidas_outlet) Başarısız saymaz ve Devre Dışı olarak ayırır", () => {
     const brandsJson = JSON.parse(
       fs.readFileSync(
         path.resolve(process.cwd(), "..", "config", "brands.json"),
@@ -321,8 +322,8 @@ describe("Faz 10 — Sistem Durumu (/status) Veri Katmanı ve Güvenlik", () => 
     ];
 
     const built = buildBrandGroupStatuses(rows);
-    assert.equal(built.summary.enabledBrands, 17);
-    assert.equal(built.summary.disabledCount, 3);
+    assert.equal(built.summary.enabledBrands, 16);
+    assert.equal(built.summary.disabledCount, 4);
     assert.equal(built.summary.failedCount, 0);
 
     const mangoGroup = built.groups.find((g) => g.id === "mango/trendyol");
@@ -339,9 +340,87 @@ describe("Faz 10 — Sistem Durumu (/status) Veri Katmanı ve Güvenlik", () => 
 
     const shoesGroup = built.groups.find((g) => g.id === "independent_shoes");
     assert.ok(shoesGroup);
-    assert.equal(shoesGroup.summary.enabledBrands, 5);
-    assert.equal(shoesGroup.summary.disabledCount, 1);
+    assert.equal(shoesGroup.summary.enabledBrands, 4);
+    assert.equal(shoesGroup.summary.disabledCount, 2);
     assert.equal(shoesGroup.summary.failedCount, 0);
+  });
+
+  it("/status bilgi notu tonları: SCRAPE_TRUNCATED nötr, ürünlü SOFT_BUDGET_EXHAUSTED uyarı, yalnızca gerçek hatalar kırmızı", () => {
+    // 1. SCRAPE_TRUNCATED -> nötr bilgi notu, ham teknik kod gösterilmez
+    const truncatedNote = resolveBrandStatusNote({
+      enabled: true,
+      status: "partial",
+      budgetExhausted: false,
+      errorCode: "SCRAPE_TRUNCATED",
+      errorLabel: "Katalog sınırı aktif · Güncel veri korundu",
+      scrapedCount: 420,
+      activeProductCount: 420,
+    });
+    assert.ok(truncatedNote);
+    assert.equal(truncatedNote.tone, "neutral");
+    assert.equal(truncatedNote.isCode, false);
+    assert.ok(!truncatedNote.text.includes("SCRAPE_TRUNCATED"));
+
+    // 2. SOFT_BUDGET_EXHAUSTED (ürün çekildiyse) -> kehribar/sarı yumuşak uyarı
+    const softBudgetWarning = resolveBrandStatusNote({
+      enabled: true,
+      status: "partial",
+      budgetExhausted: true,
+      errorCode: "SOFT_BUDGET_EXHAUSTED",
+      errorLabel: "210 sn tarama bütçesi doldu",
+      scrapedCount: 150,
+      activeProductCount: 150,
+    });
+    assert.ok(softBudgetWarning);
+    assert.equal(softBudgetWarning.tone, "warning");
+    assert.equal(softBudgetWarning.isCode, false);
+    assert.ok(!softBudgetWarning.text.includes("SOFT_BUDGET_EXHAUSTED"));
+
+    // 3. SOFT_BUDGET_EXHAUSTED (0 ürün) -> kırmızı hata
+    const softBudgetZero = resolveBrandStatusNote({
+      enabled: true,
+      status: "partial",
+      budgetExhausted: true,
+      errorCode: "SOFT_BUDGET_EXHAUSTED",
+      errorLabel: "210 sn tarama bütçesi doldu",
+      scrapedCount: 0,
+      activeProductCount: 0,
+    });
+    assert.ok(softBudgetZero);
+    assert.equal(softBudgetZero.tone, "error");
+
+    // 4. Gerçek hatalar -> kırmızı hata
+    for (const [status, code] of [
+      ["failed", "HTTP_429"],
+      ["failed", "HTTP_503"],
+      ["partial", "EMPTY_SCRAPE_RESULT"],
+      ["failed", "ANTI_BOT_CHALLENGE"],
+    ] as const) {
+      const errNote = resolveBrandStatusNote({
+        enabled: true,
+        status,
+        budgetExhausted: false,
+        errorCode: code,
+        errorLabel: "Hata açıklaması",
+        scrapedCount: 0,
+        activeProductCount: 0,
+      });
+      assert.ok(errNote, `${code} için hata notu üretilmeli`);
+      assert.equal(errNote.tone, "error", `${code} kırmızı error tonunda olmalı`);
+      assert.ok(errNote.text.includes(code));
+    }
+
+    // 5. Sağlıklı complete satır -> alt not yok
+    const okNote = resolveBrandStatusNote({
+      enabled: true,
+      status: "complete",
+      budgetExhausted: false,
+      errorCode: null,
+      errorLabel: null,
+      scrapedCount: 300,
+      activeProductCount: 300,
+    });
+    assert.equal(okNote, null);
   });
 });
 

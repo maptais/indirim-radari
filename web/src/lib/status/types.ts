@@ -24,6 +24,14 @@ export type ScrapeRunStatus =
   | "no_data"
   | "disabled";
 
+export type BrandStatusNoteTone = "neutral" | "warning" | "error";
+
+export interface BrandStatusNote {
+  tone: BrandStatusNoteTone;
+  text: string;
+  isCode: boolean;
+}
+
 export interface RawPublicScrapeStatusRow {
   run_id: string | null;
   group_name: string | null;

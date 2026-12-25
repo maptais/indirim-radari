@@ -232,7 +232,7 @@
         "floimages.mncdn.com"
       ],
       "soft_budget_seconds": 210,
-      "enabled": true
+      "enabled": false
     },
     {
       "slug": "sneaksup",

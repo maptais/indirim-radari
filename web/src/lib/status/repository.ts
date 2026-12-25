@@ -10,6 +10,7 @@ import {
   PUBLIC_SCRAPE_STATUS_COLUMNS,
   STATUS_PRODUCT_COUNT_COLUMN,
   type BrandScrapeStatus,
+  type BrandStatusNote,
   type GroupScrapeStatus,
   type RawPublicScrapeStatusRow,
   type ScrapeRunStatus,
@@ -29,7 +30,8 @@ const SAFE_ERROR_CODE_LABELS: Readonly<Record<string, string>> = {
   TIMEOUT: "İstek zaman aşımına uğradı",
   BUDGET_EXHAUSTED: "210 sn tarama bütçesi doldu",
   SOFT_BUDGET_EXHAUSTED: "210 sn tarama bütçesi doldu",
-  SCRAPE_TRUNCATED: "Sayfa/kategori sınırına ulaşıldı — kısmi veri korundu",
+  SCRAPE_TRUNCATED: "Katalog sınırı aktif · Güncel veri korundu",
+  EXCESSIVE_DEACTIVATION_DROP: "Ani düşüş koruması aktif · Mevcut veri korundu",
   EMPTY_SCRAPE_RESULT: "Tarama geçerli ürün döndürmedi",
   ANTI_BOT_CHALLENGE: "Kaynak site anti-bot doğrulaması döndürdü",
   JSON_DECODE_ERROR: "Kaynak veri biçimi beklenenden farklı",
@@ -119,6 +121,99 @@ export function getSafeErrorCodeLabel(code: string | null): string | null {
     return SAFE_ERROR_CODE_LABELS.BUDGET_EXHAUSTED;
   }
   return `Güvenli hata kodu: ${code}`;
+}
+
+/**
+ * `/status` satırındaki alt bilgi notunun tonunu ve metnini belirler:
+ * - `neutral`: pasif markalar ve kasıtlı katalog/sayfa sınırı (`SCRAPE_TRUNCATED`)
+ * - `warning`: ürün çekilmiş yumuşak bütçe dolumu (`SOFT_BUDGET_EXHAUSTED`) veya ani düşüş koruması
+ * - `error`: yalnızca gerçek hatalar (`status === "failed"`, `HTTP_4xx/5xx`, `EMPTY_SCRAPE_RESULT`,
+ *   `ANTI_BOT_CHALLENGE` vb.)
+ */
+export function resolveBrandStatusNote(
+  brand: Pick<
+    BrandScrapeStatus,
+    | "enabled"
+    | "status"
+    | "budgetExhausted"
+    | "errorCode"
+    | "errorLabel"
+    | "scrapedCount"
+    | "activeProductCount"
+  >
+): BrandStatusNote | null {
+  if (!brand.enabled || brand.status === "disabled") {
+    return {
+      tone: "neutral",
+      text: "Tarama kapsamı dışında bırakıldı (pasif)",
+      isCode: false,
+    };
+  }
+
+  const upperCode = brand.errorCode ? brand.errorCode.toUpperCase() : null;
+  const hasProducts = brand.scrapedCount > 0 || brand.activeProductCount > 0;
+
+  if (brand.status !== "failed" && upperCode === "SCRAPE_TRUNCATED") {
+    return {
+      tone: "neutral",
+      text: "Katalog sınırı aktif · Güncel veri korundu",
+      isCode: false,
+    };
+  }
+
+  const isSoftBudget =
+    brand.budgetExhausted ||
+    upperCode === "SOFT_BUDGET_EXHAUSTED" ||
+    upperCode === "BUDGET_EXHAUSTED";
+
+  if (brand.status !== "failed" && isSoftBudget) {
+    if (hasProducts) {
+      return {
+        tone: "warning",
+        text: "210 sn tarama bütçesi doldu · Kısmi veri korundu",
+        isCode: false,
+      };
+    }
+    return {
+      tone: "error",
+      text: brand.errorCode
+        ? `${brand.errorCode}${brand.errorLabel ? ` · ${brand.errorLabel}` : ""}`
+        : "210 sn tarama bütçesi doldu",
+      isCode: Boolean(brand.errorCode),
+    };
+  }
+
+  if (
+    brand.status !== "failed" &&
+    upperCode === "EXCESSIVE_DEACTIVATION_DROP" &&
+    hasProducts
+  ) {
+    return {
+      tone: "warning",
+      text: "Ani düşüş koruması aktif · Mevcut veri korundu",
+      isCode: false,
+    };
+  }
+
+  if (brand.errorCode) {
+    return {
+      tone: "error",
+      text: brand.errorLabel
+        ? `${brand.errorCode} · ${brand.errorLabel}`
+        : brand.errorCode,
+      isCode: true,
+    };
+  }
+
+  if (brand.status === "failed") {
+    return {
+      tone: "error",
+      text: "Tarama başarısız oldu",
+      isCode: false,
+    };
+  }
+
+  return null;
 }
 
 function pickLatestIso(a: string | null, b: string | null): string | null {

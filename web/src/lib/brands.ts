@@ -111,7 +111,7 @@ export const BRAND_CATALOG: readonly BrandMeta[] = [
   { slug: "jackjones", name: "Jack & Jones", group: "independent_clothing", categoryType: "clothing", enabled: true },
   { slug: "barcin", name: "Barçın", group: "independent_shoes", categoryType: "shoes", enabled: true },
   { slug: "sportive", name: "Sportive", group: "independent_shoes", categoryType: "shoes", enabled: true },
-  { slug: "instreet", name: "In Street", group: "independent_shoes", categoryType: "shoes", enabled: true },
+  { slug: "instreet", name: "In Street", group: "independent_shoes", categoryType: "shoes", enabled: false },
   { slug: "sneaksup", name: "SneaksUp", group: "independent_shoes", categoryType: "shoes", enabled: true },
   { slug: "adidas_outlet", name: "Adidas Outlet", group: "independent_shoes", categoryType: "shoes", enabled: false },
   { slug: "puma_outlet", name: "Puma Outlet", group: "independent_shoes", categoryType: "shoes", enabled: true },
