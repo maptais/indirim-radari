@@ -1,10 +1,12 @@
 import Link from "next/link";
 import type { BrandCategoryType } from "@/lib/brands";
-import { resolveBrandStatusNote } from "@/lib/status/repository";
+import {
+  isHealthyOnlineBrandStatus,
+  resolveBrandStatusNote,
+} from "@/lib/status/repository";
 import type {
   BrandScrapeStatus,
   BrandStatusNote,
-  ScrapeRunStatus,
   SystemStatusResult,
 } from "@/lib/status/types";
 import { StatusRefreshButton } from "./StatusRefreshButton";
@@ -65,38 +67,48 @@ function getCategoryLabel(categoryType: BrandCategoryType): string {
   return "Giyim";
 }
 
-function getStatusIndicator(status: ScrapeRunStatus): {
+function getStatusIndicator(brand: BrandScrapeStatus): {
   label: string;
   dotClass: string;
   textClass: string;
   badgeClass?: string;
 } {
-  switch (status) {
-    case "complete":
-      return {
-        label: "Çevrimiçi",
-        dotClass: "bg-[var(--text-primary)]",
-        textClass: "text-[var(--text-primary)]",
-      };
+  if (!brand.enabled || brand.status === "disabled") {
+    return {
+      label: "Devre Dışı / Pasif",
+      dotClass: "bg-[var(--text-muted)]",
+      textClass: "text-[var(--text-muted)]",
+      badgeClass:
+        "inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.04em]",
+    };
+  }
+
+  if (isHealthyOnlineBrandStatus(brand)) {
+    return {
+      label: "Çevrimiçi",
+      dotClass: "bg-emerald-500",
+      textClass: "text-emerald-700 dark:text-emerald-400",
+      badgeClass:
+        "inline-flex items-center gap-1.5 rounded-[2px] border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.04em]",
+    };
+  }
+
+  switch (brand.status) {
     case "partial":
       return {
         label: "Kısmi",
         dotClass: "bg-amber-500",
-        textClass: "text-[var(--text-primary)]",
+        textClass: "text-[var(--status-partial-text)]",
+        badgeClass:
+          "inline-flex items-center gap-1.5 rounded-[2px] border border-amber-500/30 bg-[var(--status-partial-bg)] px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.04em]",
       };
     case "failed":
       return {
         label: "Başarısız",
         dotClass: "bg-[var(--sale-red)]",
         textClass: "text-[var(--status-failed-text)]",
-      };
-    case "disabled":
-      return {
-        label: "Devre Dışı / Pasif",
-        dotClass: "bg-[var(--text-muted)]",
-        textClass: "text-[var(--text-muted)]",
         badgeClass:
-          "inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.04em]",
+          "inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.04em]",
       };
     case "no_data":
     default:
@@ -121,7 +133,7 @@ function getStatusNoteClassName(note: BrandStatusNote): string {
 }
 
 function BrandStatusRow({ brand }: { brand: BrandScrapeStatus }) {
-  const indicator = getStatusIndicator(brand.status);
+  const indicator = getStatusIndicator(brand);
   const isDisabled = brand.status === "disabled" || !brand.enabled;
   const statusNote = resolveBrandStatusNote(brand);
 
@@ -204,7 +216,17 @@ function BrandStatusRow({ brand }: { brand: BrandScrapeStatus }) {
 
 export function StatusView({ result }: { result: SystemStatusResult }) {
   const { summary, catalog, groups } = result;
-  const activeBrandsCount = summary.completeCount + summary.partialCount;
+  const onlineCount = summary.onlineCount ?? summary.completeCount;
+  const warningPartialCount =
+    summary.warningPartialCount ??
+    Math.max(0, summary.partialCount - Math.max(0, onlineCount - summary.completeCount));
+  const activeBrandsCount = onlineCount + warningPartialCount;
+  const averageDiscountPercent = catalog.averageDiscountPercent ?? 0;
+  const discountedProductCount =
+    catalog.discountedProductCount ??
+    (catalog.verifiedDiscountCount > 0
+      ? catalog.verifiedDiscountCount
+      : catalog.totalActive);
 
   return (
     <div className="flex flex-col gap-10 pb-8 sm:gap-12">
@@ -280,7 +302,8 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
               {activeBrandsCount} / {summary.enabledBrands}
             </span>
             <span className="text-[12px] leading-[18px] text-[var(--text-muted)] sm:text-[13px]">
-              {summary.completeCount} tam · {summary.partialCount} kısmi ·{" "}
+              {onlineCount} çevrimiçi
+              {warningPartialCount > 0 ? ` · ${warningPartialCount} kısmi` : ""} ·{" "}
               {summary.failedCount} hata
               {summary.disabledCount > 0
                 ? ` · ${summary.disabledCount} pasif`
@@ -290,25 +313,29 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
 
           <div className="flex flex-col gap-2 border-b border-r border-[var(--border-subtle)] p-4 sm:p-6">
             <span className="text-[11px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[var(--text-muted)] sm:text-[12px]">
-              Aktif Ürün
+              İndirimli Ürün
             </span>
             <span className="font-editorial text-[26px] font-semibold leading-[32px] tracking-[-0.02em] text-[var(--text-primary)] tabular-nums md:text-[36px] md:leading-[42px]">
               {formatNumber(catalog.totalActive)}
             </span>
             <span className="text-[12px] leading-[18px] text-[var(--text-muted)] sm:text-[13px]">
-              Yetişkin katalog toplamı
+              Yetişkin indirim kataloğu
             </span>
           </div>
 
           <div className="flex flex-col gap-2 border-b border-r border-[var(--border-subtle)] p-4 sm:p-6">
             <span className="text-[11px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[var(--text-muted)] sm:text-[12px]">
-              Gerçek İndirim
+              {averageDiscountPercent > 0 ? "Ort. İndirim" : "İndirimli Ürün"}
             </span>
             <span className="font-editorial text-[26px] font-semibold leading-[32px] tracking-[-0.02em] text-[var(--text-primary)] tabular-nums md:text-[36px] md:leading-[42px]">
-              {formatNumber(catalog.verifiedDiscountCount)}
+              {averageDiscountPercent > 0
+                ? `-%${averageDiscountPercent}`
+                : formatNumber(discountedProductCount)}
             </span>
             <span className="text-[12px] leading-[18px] text-[var(--text-muted)] sm:text-[13px]">
-              Doğrulanmış fiyat düşüşü
+              {averageDiscountPercent > 0
+                ? `${formatNumber(discountedProductCount)} aktif indirimli ürün`
+                : "Canlı mağaza indirimi"}
             </span>
           </div>
 

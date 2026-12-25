@@ -28,7 +28,7 @@
   ],
   "responses": {
     "listings": {
-      "/kadin-x-g1?pi=1": {
+      "/kadin-x-g1?fl=indirimli-urunler&pi=1": {
         "result": {
           "products": [
             {
@@ -63,7 +63,7 @@
           ]
         }
       },
-      "/trendyolmilla-x-b101476?pi=1": {
+      "/kadin-outlet-x-g1?pi=1": {
         "result": {
           "products": [
             {
@@ -86,7 +86,7 @@
           ]
         }
       },
-      "/trendyolmilla-kadin-x-b101476-g1?pi=1": {
+      "/trendyolmilla-kadin-x-b101476-g1?fl=indirimli-urunler&pi=1": {
         "result": {
           "products": [
             {

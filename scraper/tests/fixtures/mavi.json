@@ -23,7 +23,7 @@
   ],
   "responses": {
     "listings": {
-      "/maviwebservices/v2/mavi/products/search?fields=FULL&categoryCode=2&currentPage=0&pageSize=24&query=:relevance:allCategories:2": {
+      "/maviwebservices/v2/mavi/products/search?fields=FULL&categoryCode=2&currentPage=0&pageSize=24&query=:sale:allCategories:2": {
         "results": [
           {
             "code": "MV-M-101",
@@ -51,7 +51,7 @@
           }
         ]
       },
-      "/maviwebservices/v2/mavi/products/search?fields=FULL&categoryCode=1&currentPage=0&pageSize=24&query=:relevance:allCategories:1": {
+      "/maviwebservices/v2/mavi/products/search?fields=FULL&categoryCode=1&currentPage=0&pageSize=24&query=:sale:allCategories:1": {
         "results": [
           {
             "code": "MV-W-201",

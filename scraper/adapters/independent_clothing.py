@@ -71,9 +71,9 @@ _TL_PRICE_RE = re.compile(r"\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?\s*(?:TL|₺|TRY)", 
 
 _CLOTHING_DEFAULT_MAX_PAGES: dict[str, int] = {
     "defacto": 8,
-    "hm": 6,
+    "hm": 8,
     "mavi": 8,
-    "jackjones": 4,
+    "jackjones": 8,
 }
 
 
@@ -96,8 +96,10 @@ INDEPENDENT_CLOTHING_SPECS: dict[str, ClothingBrandSpec] = {
         slug="defacto",
         cdn_host="dfcdn.defacto.com.tr",
         section_paths=(
-            ("men", "/Catalog/PartialIndexScrollResult?page=1&fx_c1=1&sortorder=0&pageSize=24"),
-            ("women", "/Catalog/PartialIndexScrollResult?page=1&fx_c1=2&sortorder=0&pageSize=24"),
+            ("men", "/Catalog/PartialIndexScrollResult?page=1&fx_c1=1&fx_sb1=280&sortorder=0&pageSize=24"),
+            ("women", "/Catalog/PartialIndexScrollResult?page=1&fx_c1=2&fx_sb1=280&sortorder=0&pageSize=24"),
+            ("men", "/Catalog/PartialIndexScrollResult?page=1&fx_c1=1&sortorder=6&pageSize=24"),
+            ("women", "/Catalog/PartialIndexScrollResult?page=1&fx_c1=2&sortorder=6&pageSize=24"),
         ),
         detail_path_template="/api/product/{external_id}",
         extra_headers=(("X-Requested-With", "XMLHttpRequest"),),
@@ -137,12 +139,12 @@ INDEPENDENT_CLOTHING_SPECS: dict[str, ClothingBrandSpec] = {
             (
                 "men",
                 "/maviwebservices/v2/mavi/products/search?fields=FULL&categoryCode=2"
-                "&currentPage=0&pageSize=24&query=:relevance:allCategories:2",
+                "&currentPage=0&pageSize=24&query=:sale:allCategories:2",
             ),
             (
                 "women",
                 "/maviwebservices/v2/mavi/products/search?fields=FULL&categoryCode=1"
-                "&currentPage=0&pageSize=24&query=:relevance:allCategories:1",
+                "&currentPage=0&pageSize=24&query=:sale:allCategories:1",
             ),
         ),
         detail_path_template="/maviwebservices/v2/mavi/products/{external_id}?fields=FULL",
@@ -902,6 +904,8 @@ class IndependentClothingBaseScraper(BaseScraper):
         seen_ids: set[str] = set()
         visited_urls: set[str] = set()
         req_headers = self._request_headers()
+        is_live = self.http._transport is None
+        yielded_count = 0
 
         while queue:
             gender, page_url, page_num = queue.popleft()
@@ -910,7 +914,6 @@ class IndependentClothingBaseScraper(BaseScraper):
             visited_urls.add(page_url)
 
             self.budget.ensure_budget()
-            is_live = self.http._transport is None
             response = self.http.request(
                 "GET",
                 page_url,
@@ -961,6 +964,9 @@ class IndependentClothingBaseScraper(BaseScraper):
                 if candidate is None or candidate.external_id in seen_ids:
                     continue
                 seen_ids.add(candidate.external_id)
+                if is_live and not self.is_qualifying_discounted_candidate(candidate):
+                    continue
+                yielded_count += 1
                 yield candidate
 
             if next_url:
@@ -970,6 +976,9 @@ class IndependentClothingBaseScraper(BaseScraper):
                         queue.append((gender, resolved_next, page_num + 1))
                     else:
                         self.mark_truncated("max_pages_per_gender")
+
+        if is_live and yielded_count == 0 and seen_ids:
+            self.mark_no_active_discounts()
 
     def _apply_detail_metadata(
         self,

@@ -100,11 +100,7 @@ _NON_APPAREL_SECTIONS: frozenset[str] = frozenset({
     "collaborations",
     "lisansli",
     "sizin icin sectiklerimiz",
-    "highlights",
-    "highlight",
     "one cikanlar",
-    "kampanya",
-    "campaign",
     "sokak stili",
     "kurk zamani",
     "kayak koleksiyonu",
@@ -406,6 +402,50 @@ def _is_skipped_category_node(
     )
 
 
+_SALE_CATEGORY_TOKENS: tuple[str, ...] = (
+    "ozel fiyat",
+    "special price",
+    "indirim",
+    "sale",
+    "promosyon",
+    "promotion",
+    "firsat",
+    "outlet",
+    "rebaja",
+    "varan",
+    "%50",
+    "%40",
+    "%30",
+    "%20",
+)
+_MULTI_BUY_EXCLUDE_TOKENS: tuple[str, ...] = (
+    "karistir ve eslestir",
+    "mix & match",
+    "mix and match",
+)
+
+
+def _is_sale_category_target(target: InditexCategoryTarget) -> bool:
+    """Hedef kategorinin gerçek mağaza indirimi / Special Prices / Promotions dalı olup olmadığını kontrol eder."""
+    combined = fold_turkish_text(f"{target.name} {target.section_path}")
+    if any(excl in combined for excl in _MULTI_BUY_EXCLUDE_TOKENS):
+        return False
+    return any(tok in combined for tok in _SALE_CATEGORY_TOKENS)
+
+
+def _sale_category_priority_key(target: InditexCategoryTarget) -> tuple[int, int]:
+    """Özel Fiyatlar / Special Prices / Promotions / Hepsi dallarını en öne alır."""
+    folded_name = fold_turkish_text(target.name)
+    folded_path = fold_turkish_text(target.section_path)
+    if any(tok in folded_name for tok in ("ozel fiyat", "special price", "promosyon", "promotion")):
+        return (0, len(target.section_path))
+    if any(tok in folded_name for tok in ("hepsi", "tumunu", "view all", "indirim", "sale")):
+        return (1, len(target.section_path))
+    if any(tok in folded_path for tok in ("ozel fiyat", "special price", "promosyon", "promotion")):
+        return (2, len(target.section_path))
+    return (3, len(target.section_path))
+
+
 def _category_priority_key(target: InditexCategoryTarget) -> tuple[int, int]:
     """Geniş yetişkin giyim/indirim kategorilerini küçük editoryal alt dalların önüne alır."""
     folded_name = fold_turkish_text(target.name)
@@ -557,8 +597,8 @@ class InditexBaseScraper(BaseScraper):
         spec: InditexBrandSpec | None = None,
         max_categories_per_gender: int = 8,
         itx_batch_size: int = 30,
-        live_max_categories_with_products: int = 5,
-        live_max_ids_per_category: int = 120,
+        live_max_categories_with_products: int = 8,
+        live_max_ids_per_category: int = 240,
         live_max_candidates: int = 600,
         **kwargs: Any,
     ) -> None:
@@ -856,6 +896,15 @@ class InditexBaseScraper(BaseScraper):
                     for color in colors:
                         if not isinstance(color, Mapping):
                             continue
+                        if current_price is None:
+                            current_price = parse_inditex_price(color.get("price"), minor_units=minor)
+                        if list_price is None:
+                            list_price = parse_inditex_price(
+                                color.get("oldPrice")
+                                or color.get("compareAtPrice")
+                                or color.get("listPrice"),
+                                minor_units=minor,
+                            )
                         if isinstance(color.get("sizes"), list):
                             for sz in color["sizes"]:
                                 if isinstance(sz, Mapping):
@@ -1055,25 +1104,37 @@ class InditexBaseScraper(BaseScraper):
         return items
 
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
-        """Yetişkin kategorilerini keşfeder ve dengeli sırada ham ürün adayları üretir."""
+        """Yetişkin indirim/özel fiyat kategorilerini keşfeder ve dengeli sırada ham ürün adayları üretir."""
         if self.spec.warmup_base:
             self.http.warmup(self.brand_config.base_url)
 
         categories_payload = self.http.get_json(self.build_categories_url())
         is_live = self.http._transport is None
+        sale_targets: list[InditexCategoryTarget] = []
+        fallback_targets_by_gender: dict[str, list[InditexCategoryTarget]] = {
+            g: [] for g in ADULT_GENDERS
+        }
+
         if is_live:
-            # Canlıda tüm yetişkin ağacını keşfet, boş/editorial dalları ele, geniş giyim
-            # kategorilerini öne al ve yalnızca ürün döndüren kategorileri kotadan düş.
+            # Canlıda tüm yetişkin ağacını keşfet; önce İndirim / Özel Fiyatlar / Promotions
+            # kategorilerini tara, kategori kotasını indirimsiz sezon ürünleriyle harcama.
             raw_targets, _ = _extract_adult_categories_with_truncation(
                 categories_payload,
                 max_per_gender=0,
             )
-            by_gender: dict[str, list[InditexCategoryTarget]] = {g: [] for g in ADULT_GENDERS}
+            sale_by_gender: dict[str, list[InditexCategoryTarget]] = {
+                g: [] for g in ADULT_GENDERS
+            }
             for t in raw_targets:
-                by_gender[t.gender].append(t)
+                if _is_sale_category_target(t):
+                    sale_by_gender[t.gender].append(t)
+                else:
+                    fallback_targets_by_gender[t.gender].append(t)
             for g in ADULT_GENDERS:
-                by_gender[g].sort(key=_category_priority_key)
-            targets = interleave_by_gender(by_gender)
+                sale_by_gender[g].sort(key=_sale_category_priority_key)
+                fallback_targets_by_gender[g].sort(key=_category_priority_key)
+            sale_targets = interleave_by_gender(sale_by_gender)
+            targets = sale_targets
         else:
             targets, categories_truncated = _extract_adult_categories_with_truncation(
                 categories_payload,
@@ -1086,61 +1147,97 @@ class InditexBaseScraper(BaseScraper):
         seen_canon_urls: set[str] = set()
         seen_title_imgs: set[tuple[str, str]] = set()
         populated_per_gender: dict[str, int] = {g: 0 for g in ADULT_GENDERS}
+        yielded_per_gender: dict[str, int] = {g: 0 for g in ADULT_GENDERS}
         yielded_total = 0
 
-        for target in targets:
-            if is_live and yielded_total >= self._live_max_candidates:
-                self.mark_truncated("live_max_candidates")
-                break
-            if is_live and populated_per_gender.get(target.gender, 0) >= self._live_max_cats_per_gender:
-                # Yalnızca diğer cinsiyetler de dolduysa döngüyü erken bitir.
-                active_genders = {t.gender for t in targets}
-                if all(
-                    populated_per_gender.get(g, 0) >= self._live_max_cats_per_gender
-                    for g in active_genders
-                ):
-                    self.mark_truncated("live_max_categories_per_gender")
-                    break
-                continue
-
-            self.budget.ensure_budget()
-            listing_url = self.build_category_products_url(target.category_id)
-            resp = self.http.request("GET", listing_url, json_mode=True)
-            if is_live and resp.status_code in (400, 404):
-                continue
-            resp.raise_for_status()
-            listing_payload = parse_json_response(resp)
-            raw_items = self._extract_listing_items(listing_payload, category_target=target)
-
-            yielded_in_cat = 0
-            for raw_item in raw_items:
-                candidate = self._build_candidate_from_raw(raw_item, category_target=target)
-                if candidate is None:
-                    continue
-                if candidate.external_id in seen_ids:
-                    continue
-                canon_url = canonicalize_product_url(candidate.product_url)
-                if canon_url and canon_url in seen_canon_urls:
-                    continue
-                title_key = canonicalize_dedupe_title(candidate.title)
-                img_key = (candidate.image_url or "").strip()
-                if title_key and img_key and (title_key, img_key) in seen_title_imgs:
-                    continue
-                seen_ids.add(candidate.external_id)
-                if canon_url:
-                    seen_canon_urls.add(canon_url)
-                if title_key and img_key:
-                    seen_title_imgs.add((title_key, img_key))
-                yielded_in_cat += 1
-                yielded_total += 1
-                yield candidate
+        def _scan_target_list(
+            target_list: Sequence[InditexCategoryTarget],
+            *,
+            enforce_cat_cap: bool,
+        ) -> Iterable[ProductCandidate]:
+            nonlocal yielded_total
+            for target in target_list:
                 if is_live and yielded_total >= self._live_max_candidates:
                     self.mark_truncated("live_max_candidates")
                     break
+                if (
+                    is_live
+                    and enforce_cat_cap
+                    and populated_per_gender.get(target.gender, 0)
+                    >= self._live_max_cats_per_gender
+                ):
+                    active_genders = {t.gender for t in target_list}
+                    if all(
+                        populated_per_gender.get(g, 0) >= self._live_max_cats_per_gender
+                        for g in active_genders
+                    ):
+                        self.mark_truncated("live_max_categories_per_gender")
+                        break
+                    continue
 
-            # Yalnızca gerçek ürün döndüren kategoriler kotadan düşülür (boş/editorial atlanır).
-            if yielded_in_cat > 0:
-                populated_per_gender[target.gender] = populated_per_gender.get(target.gender, 0) + 1
+                self.budget.ensure_budget()
+                listing_url = self.build_category_products_url(target.category_id)
+                resp = self.http.request("GET", listing_url, json_mode=True)
+                if is_live and resp.status_code in (400, 404):
+                    continue
+                resp.raise_for_status()
+                listing_payload = parse_json_response(resp)
+                raw_items = self._extract_listing_items(listing_payload, category_target=target)
+
+                yielded_in_cat = 0
+                for raw_item in raw_items:
+                    candidate = self._build_candidate_from_raw(raw_item, category_target=target)
+                    if candidate is None:
+                        continue
+                    if is_live and not self.is_qualifying_discounted_candidate(candidate):
+                        continue
+                    if candidate.external_id in seen_ids:
+                        continue
+                    canon_url = canonicalize_product_url(candidate.product_url)
+                    if canon_url and canon_url in seen_canon_urls:
+                        continue
+                    title_key = canonicalize_dedupe_title(candidate.title)
+                    img_key = (candidate.image_url or "").strip()
+                    if title_key and img_key and (title_key, img_key) in seen_title_imgs:
+                        continue
+                    seen_ids.add(candidate.external_id)
+                    if canon_url:
+                        seen_canon_urls.add(canon_url)
+                    if title_key and img_key:
+                        seen_title_imgs.add((title_key, img_key))
+                    yielded_in_cat += 1
+                    yielded_total += 1
+                    yielded_per_gender[target.gender] = (
+                        yielded_per_gender.get(target.gender, 0) + 1
+                    )
+                    yield candidate
+                    if is_live and yielded_total >= self._live_max_candidates:
+                        self.mark_truncated("live_max_candidates")
+                        break
+
+                # Yalnızca gerçek indirimli ürün döndüren kategoriler kotadan düşülür.
+                if yielded_in_cat > 0:
+                    populated_per_gender[target.gender] = (
+                        populated_per_gender.get(target.gender, 0) + 1
+                    )
+
+        yield from _scan_target_list(targets, enforce_cat_cap=True)
+
+        # Canlıda bir cinsiyette özel indirim dalı boşsa (örn. Lefties) en fazla 2 geniş
+        # kategoriyi hızlıca kontrol et; yine indirimli ürün yoksa sahte veri üretmeden 0 dön.
+        if is_live and yielded_total < self._live_max_candidates:
+            fallback_slice: dict[str, list[InditexCategoryTarget]] = {}
+            for g in ("men", "women"):
+                if yielded_per_gender.get(g, 0) == 0 and fallback_targets_by_gender.get(g):
+                    fallback_slice[g] = fallback_targets_by_gender[g][:2]
+            if fallback_slice:
+                yield from _scan_target_list(
+                    interleave_by_gender(fallback_slice),
+                    enforce_cat_cap=False,
+                )
+
+        if is_live and yielded_total == 0:
+            self.mark_no_active_discounts()
 
     def _select_detail_node(self, payload: Any, external_id: str) -> Mapping[str, Any] | None:
         if isinstance(payload, list):

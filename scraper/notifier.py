@@ -1,12 +1,17 @@
-"""İndirim Radarı — Web Push Bildirim Motoru (`python -m scraper.notifier`).
+"""İndirim Radarı — Kaydedilen Ürünler Web Push Bildirim Motoru (`python -m scraper.notifier`).
 
 Kurallar:
-- Yalnızca doğrulanmış `product_events` kayıtlarını okur (`select('*')` kullanmaz).
-- Kullanıcı cinsiyet/beden/marka/min_discount tercihleri yalnızca bildirim eşleştirmesinde
-  uygulanır (`men -> men+unisex`, `women -> women+unisex`, `all -> tüm yetişkinler`).
-- `products` tablosuna asla yazım yapılmaz (salt okunur ürün özeti).
-- `notification_deliveries` üzerinden `(event_id, subscription_id)` benzersizliğiyle
-  mükerrer bildirim %100 engellenir.
+- Yalnızca kullanıcıların kaydettiği (`public.saved_products`) ürünler için bildirim gönderir;
+  tüm kataloğa veya genel kategorilere toplu bildirim gönderilmez.
+- 1) Tekrar İndirim Bildirimi (`saved_price_drop`):
+     Kaydedilen ürünün `current_price` değeri kaydedildiği andaki (`saved_price`) veya
+     önceki taramadaki (`prev_verified_price`) fiyatın (ve varsa `last_notified_price`'ın)
+     altına düştüğünde gönderilir.
+- 2) 3 Günde Bir Hatırlatma (`saved_reminder`):
+     Kaydedilen ürün hâlâ aktif ve indirimdeyse (`list_price > current_price`) ve
+     kaydedilme / son hatırlatma zamanından en az 72 saat (3 gün) geçtiyse gönderilir;
+     `last_reminded_at` ile 72 saatten sık tekrar gönderilmesi engellenir.
+- `products` tablosuna asla yazım yapılmaz (salt okunur ürün özeti), `select('*')` kullanılmaz.
 - HTTP `404` / `410` dönen ölü abonelikler otomatik olarak `is_active = False` yapılır.
 - Log ve özet çıktılarında push `endpoint` URL'leri, anahtarlar ve gizli değerler maskelenir.
 """
@@ -16,7 +21,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import ipaddress
 import json
@@ -31,36 +36,27 @@ import requests
 
 from scraper.config import BrandRegistry, load_brand_registry
 from scraper.http_client import SSRFBlockedError, resolve_and_validate_host
-from scraper.models import ADULT_GENDERS, VALID_EVENT_TYPES
-from scraper.normalization import (
-    fold_turkish_text,
-    normalize_clothing_size,
-    normalize_https_url,
-    normalize_shoe_size,
-    normalize_size_label,
-)
+from scraper.normalization import normalize_https_url
+from scraper.rules import calculate_discount_rate
 
 logger = logging.getLogger("indirim_radari.notifier")
 
 # `02-performans-ve-hiz.mdc` gereği asla `select('*')` kullanılmaz.
-PENDING_EVENT_COLUMNS = (
-    "id,product_id,run_id,event_type,brand,gender,old_price,new_price,"
-    "discount_rate,affected_sizes,dedupe_key,notified_at,created_at"
+SAVED_PRODUCT_COLUMNS = (
+    "user_id,product_id,saved_price,last_notified_price,last_reminded_at,created_at"
 )
 PRODUCT_SNAPSHOT_COLUMNS = (
     "id,brand,title,gender,category_type,product_url,image_url,currency,"
-    "current_price,in_stock_sizes,critical_sizes,is_active"
+    "list_price,current_price,prev_verified_price,is_active"
 )
 ACTIVE_SUBSCRIPTION_COLUMNS = (
-    "id,endpoint,p256dh,auth,genders,sizes,clothing_sizes,outerwear_sizes,"
-    "pants_sizes,shoe_sizes,brands,min_discount,notify_price_drop,"
-    "notify_critical_stock,is_active"
+    "id,user_id,endpoint,p256dh,auth,notify_saved_price_drop,"
+    "notify_saved_reminder,notify_price_drop,is_active"
 )
-DELIVERY_KEY_COLUMNS = "event_id,subscription_id,status"
 
+REMINDER_COOLDOWN = timedelta(hours=72)
 DEFAULT_BATCH_SIZE = 200
 DEFAULT_PAGE_SIZE = 500
-DEFAULT_EVENT_LIMIT = 500
 DEFAULT_PUSH_TTL_SECONDS = 3600
 DEFAULT_PUSH_TIMEOUT_SECONDS = 15
 
@@ -111,18 +107,7 @@ def validate_push_endpoint(
     resolve_dns: bool = True,
     resolver: Callable[[str], Iterable[str]] | None = None,
 ) -> str:
-    """Web Push `endpoint` URL'sini SSRF ve sağlayıcı allowlist kurallarına göre doğrular.
-
-    Kurallar:
-    - Yalnızca `https://` şeması, varsayılan port (`None` veya `443`)
-    - Kimlik bilgisi (`user:pass@`), boşluk veya kontrol karakteri içeremez
-    - Doğrudan IP adresi, `localhost` veya `.local` kabul edilmez
-    - Yalnızca resmi Web Push sağlayıcı alan adları (`fcm.googleapis.com`,
-      `updates.push.services.mozilla.com`, `push.services.mozilla.com`,
-      `*.push.apple.com`, `*.notify.windows.com`, `android.googleapis.com`) kabul edilir
-    - `resolve_dns=True` veya `resolver` verildiğinde DNS çözümlemesindeki TÜM IP'ler
-      global/public olmak zorundadır (private/loopback/link-local/reserved/multicast/unspecified reddedilir)
-    """
+    """Web Push `endpoint` URL'sini SSRF ve sağlayıcı allowlist kurallarına göre doğrular."""
     if not isinstance(endpoint, str) or not endpoint.strip():
         raise PushEndpointBlockedError("Boş Web Push endpoint reddedildi.")
 
@@ -202,7 +187,6 @@ def sanitize_log_text(text: str) -> str:
 
 
 def sanitize_error_code(raw: str | None) -> str:
-    """`notification_deliveries.error_code` (`^[A-Z0-9_]{1,64}$`) kısıtına uygun kod üretir."""
     if not raw:
         return "PUSH_ERROR"
     cleaned = _ERROR_CODE_SANITIZE_RE.sub("_", raw.upper()).strip("_")
@@ -213,13 +197,24 @@ def _parse_iso_datetime(value: Any) -> datetime | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        return value
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
     if isinstance(value, str) and value.strip():
         raw = value.strip()
         if raw.endswith("Z"):
             raw = raw[:-1] + "+00:00"
-        return datetime.fromisoformat(raw)
+        dt = datetime.fromisoformat(raw)
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
     return None
+
+
+def _parse_optional_decimal(value: Any) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        dec = Decimal(str(value))
+        return dec if dec > Decimal("0") else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _utc_now() -> datetime:
@@ -232,42 +227,15 @@ def _chunked(items: Sequence[Any], size: int) -> list[Sequence[Any]]:
 
 
 @dataclass(frozen=True)
-class VerifiedProductEvent:
-    """`public.product_events` tablosundan okunan doğrulanmış fiyat/stok olayı."""
+class SavedProductRecord:
+    """`public.saved_products` tablosundan okunan kullanıcı kayıtlı ürün satırı."""
 
-    id: str
+    user_id: str
     product_id: str
-    event_type: str
-    brand: str
-    gender: str
-    dedupe_key: str
-    run_id: str | None = None
-    old_price: Decimal | None = None
-    new_price: Decimal | None = None
-    discount_rate: Decimal = Decimal("0.00")
-    affected_sizes: tuple[str, ...] = ()
-    notified_at: datetime | None = None
-    created_at: datetime | None = None
-
-    def is_valid_verified_event(self) -> bool:
-        """Faz 2 doğrulama kısıtlarını yeniden kontrol eder (sahte/eksik olay koruması)."""
-        if not self.id or not self.product_id or not self.dedupe_key:
-            return False
-        if self.event_type not in VALID_EVENT_TYPES:
-            return False
-        if self.gender not in ADULT_GENDERS:
-            return False
-        if self.event_type == "price_drop":
-            if self.old_price is None or self.new_price is None:
-                return False
-            if self.new_price <= Decimal("0") or not (self.new_price < self.old_price):
-                return False
-            if self.discount_rate <= Decimal("0"):
-                return False
-            return True
-        if self.event_type == "critical_stock":
-            return len(self.affected_sizes) > 0
-        return False
+    created_at: datetime
+    saved_price: Decimal | None = None
+    last_notified_price: Decimal | None = None
+    last_reminded_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -282,30 +250,23 @@ class ProductSnapshot:
     product_url: str
     current_price: Decimal
     currency: str = "TRY"
+    list_price: Decimal | None = None
+    prev_verified_price: Decimal | None = None
     image_url: str | None = None
-    in_stock_sizes: tuple[str, ...] = ()
-    critical_sizes: tuple[str, ...] = ()
     is_active: bool = True
 
 
 @dataclass(frozen=True)
 class PushSubscription:
-    """`public.push_subscriptions` tablosundan okunan aktif abonelik kaydı."""
+    """`public.push_subscriptions` tablosundan okunan kullanıcıya bağlı aktif abonelik."""
 
     id: str
     endpoint: str
     p256dh: str
     auth: str
-    genders: tuple[str, ...] = ADULT_GENDERS
-    sizes: tuple[str, ...] = ()
-    clothing_sizes: tuple[str, ...] = ()
-    outerwear_sizes: tuple[str, ...] = ()
-    pants_sizes: tuple[str, ...] = ()
-    shoe_sizes: tuple[str, ...] = ()
-    brands: tuple[str, ...] = ()
-    min_discount: int = 0
-    notify_price_drop: bool = True
-    notify_critical_stock: bool = True
+    user_id: str | None = None
+    notify_saved_price_drop: bool = True
+    notify_saved_reminder: bool = True
     is_active: bool = True
 
 
@@ -320,61 +281,45 @@ class PushSendResult:
 
 @dataclass(frozen=True)
 class NotificationSummary:
-    """`notify_pending_events()` çalışma özeti (gizli bilgi veya endpoint içermez)."""
+    """`notify_saved_products()` çalışma özeti (gizli bilgi veya endpoint içermez)."""
 
     dry_run: bool
-    events_scanned: int
+    saved_items_scanned: int
     active_subscriptions: int
-    matched_pairs: int
-    already_delivered_skipped: int
+    price_drop_matched: int
+    reminder_matched: int
     sent_count: int
     failed_count: int
     deactivated_count: int
     deactivated_subscription_ids: tuple[str, ...]
-    events_marked_notified: int
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "dry_run": self.dry_run,
-            "events_scanned": self.events_scanned,
+            "saved_items_scanned": self.saved_items_scanned,
             "active_subscriptions": self.active_subscriptions,
-            "matched_pairs": self.matched_pairs,
-            "already_delivered_skipped": self.already_delivered_skipped,
+            "price_drop_matched": self.price_drop_matched,
+            "reminder_matched": self.reminder_matched,
             "sent_count": self.sent_count,
             "failed_count": self.failed_count,
             "deactivated_count": self.deactivated_count,
             "deactivated_subscription_ids": list(self.deactivated_subscription_ids),
-            "events_marked_notified": self.events_marked_notified,
         }
 
 
-def parse_event_row(row: Mapping[str, Any]) -> VerifiedProductEvent:
-    old_p = row.get("old_price")
-    new_p = row.get("new_price")
-    disc = row.get("discount_rate")
-    raw_sizes = row.get("affected_sizes") or ()
-    return VerifiedProductEvent(
-        id=str(row["id"]).strip(),
-        product_id=str(row["product_id"]).strip(),
-        run_id=str(row["run_id"]).strip() if row.get("run_id") else None,
-        event_type=str(row.get("event_type") or "").strip(),
-        brand=str(row.get("brand") or "").strip().lower(),
-        gender=str(row.get("gender") or "").strip().lower(),
-        old_price=Decimal(str(old_p)) if old_p is not None else None,
-        new_price=Decimal(str(new_p)) if new_p is not None else None,
-        discount_rate=Decimal(str(disc)) if disc is not None else Decimal("0.00"),
-        affected_sizes=tuple(
-            str(s).strip() for s in raw_sizes if isinstance(s, str) and s.strip()
-        ),
-        dedupe_key=str(row.get("dedupe_key") or "").strip(),
-        notified_at=_parse_iso_datetime(row.get("notified_at")),
-        created_at=_parse_iso_datetime(row.get("created_at")),
+def parse_saved_product_row(row: Mapping[str, Any]) -> SavedProductRecord:
+    created = _parse_iso_datetime(row.get("created_at")) or _utc_now()
+    return SavedProductRecord(
+        user_id=str(row.get("user_id") or "").strip(),
+        product_id=str(row.get("product_id") or "").strip(),
+        created_at=created,
+        saved_price=_parse_optional_decimal(row.get("saved_price")),
+        last_notified_price=_parse_optional_decimal(row.get("last_notified_price")),
+        last_reminded_at=_parse_iso_datetime(row.get("last_reminded_at")),
     )
 
 
 def parse_product_snapshot_row(row: Mapping[str, Any]) -> ProductSnapshot:
-    raw_in_stock = row.get("in_stock_sizes") or ()
-    raw_critical = row.get("critical_sizes") or ()
     return ProductSnapshot(
         id=str(row["id"]).strip(),
         brand=str(row.get("brand") or "").strip().lower(),
@@ -384,429 +329,161 @@ def parse_product_snapshot_row(row: Mapping[str, Any]) -> ProductSnapshot:
         product_url=str(row.get("product_url") or "").strip(),
         image_url=str(row["image_url"]).strip() if row.get("image_url") else None,
         currency=str(row.get("currency") or "TRY").strip().upper(),
+        list_price=_parse_optional_decimal(row.get("list_price")),
         current_price=Decimal(str(row.get("current_price") or "0")),
-        in_stock_sizes=tuple(
-            str(s).strip() for s in raw_in_stock if isinstance(s, str) and s.strip()
-        ),
-        critical_sizes=tuple(
-            str(s).strip() for s in raw_critical if isinstance(s, str) and s.strip()
-        ),
+        prev_verified_price=_parse_optional_decimal(row.get("prev_verified_price")),
         is_active=bool(row.get("is_active", True)),
     )
 
 
 def parse_subscription_row(row: Mapping[str, Any]) -> PushSubscription:
-    raw_genders = row.get("genders")
-    genders = (
-        tuple(str(g).strip().lower() for g in raw_genders if isinstance(g, str) and g.strip())
-        if raw_genders is not None
-        else ADULT_GENDERS
-    )
-    raw_sizes = row.get("sizes") or ()
-    raw_clothing_sizes = row.get("clothing_sizes") or ()
-    raw_outerwear_sizes = row.get("outerwear_sizes") or ()
-    raw_pants_sizes = row.get("pants_sizes") or ()
-    raw_shoe_sizes = row.get("shoe_sizes") or ()
-    raw_brands = row.get("brands") or ()
-    raw_min_disc = row.get("min_discount", 0)
-    try:
-        min_discount = max(0, min(100, int(raw_min_disc)))
-    except (TypeError, ValueError):
-        min_discount = 0
+    raw_uid = row.get("user_id")
+    user_id = str(raw_uid).strip() if isinstance(raw_uid, str) and raw_uid.strip() else None
+    raw_drop = row.get("notify_saved_price_drop")
+    if raw_drop is None:
+        raw_drop = row.get("notify_price_drop", True)
+    raw_rem = row.get("notify_saved_reminder", True)
     return PushSubscription(
         id=str(row["id"]).strip(),
+        user_id=user_id,
         endpoint=str(row.get("endpoint") or "").strip(),
         p256dh=str(row.get("p256dh") or "").strip(),
         auth=str(row.get("auth") or "").strip(),
-        genders=genders,
-        sizes=tuple(str(s).strip() for s in raw_sizes if isinstance(s, str) and s.strip()),
-        clothing_sizes=tuple(
-            str(s).strip() for s in raw_clothing_sizes if isinstance(s, str) and s.strip()
-        ),
-        outerwear_sizes=tuple(
-            str(s).strip() for s in raw_outerwear_sizes if isinstance(s, str) and s.strip()
-        ),
-        pants_sizes=tuple(
-            str(s).strip() for s in raw_pants_sizes if isinstance(s, str) and s.strip()
-        ),
-        shoe_sizes=tuple(
-            str(s).strip() for s in raw_shoe_sizes if isinstance(s, str) and s.strip()
-        ),
-        brands=tuple(
-            str(b).strip().lower() for b in raw_brands if isinstance(b, str) and b.strip()
-        ),
-        min_discount=min_discount,
-        notify_price_drop=bool(row.get("notify_price_drop", True)),
-        notify_critical_stock=bool(row.get("notify_critical_stock", True)),
+        notify_saved_price_drop=bool(raw_drop),
+        notify_saved_reminder=bool(raw_rem),
         is_active=bool(row.get("is_active", True)),
     )
 
 
-def expand_subscription_genders(genders: Sequence[str]) -> frozenset[str]:
-    """Abonelik cinsiyet tercihine `gender + unisex` eşleşme kuralını uygular.
-
-    - `men` seçiliyse → `{"men", "unisex"}`
-    - `women` seçiliyse → `{"women", "unisex"}`
-    - `all` veya boş liste veya `men+women` → `{"men", "women", "unisex"}`
-    - Yalnız `unisex` → `{"unisex"}`
-    """
-    cleaned = {g.strip().lower() for g in genders if isinstance(g, str) and g.strip()}
-    if not cleaned or "all" in cleaned:
-        return frozenset(ADULT_GENDERS)
-
-    allowed: set[str] = set()
-    if "men" in cleaned:
-        allowed.update(("men", "unisex"))
-    if "women" in cleaned:
-        allowed.update(("women", "unisex"))
-    if "unisex" in cleaned:
-        allowed.add("unisex")
-    return frozenset(allowed)
-
-
-_SHOE_BUCKET_KEYWORDS: tuple[str, ...] = (
-    "ayakkabi",
-    "sneaker",
-    "cizme",
-    "sandalet",
-    "terlik",
-    "loafer",
-    "mokasen",
-    "stiletto",
-    "topuklu",
-    "babet",
-    "espadril",
-    "krampon",
-    "boots",
-    "footwear",
-    "shoe",
-)
-_CLOTHING_EXCLUSION_BUCKET_KEYWORDS: tuple[str, ...] = (
-    "pantolon",
-    "ceket",
-    "mont",
-    "kaban",
-    "parka",
-    "trenckot",
-    "gomlek",
-    "tisort",
-    "t-shirt",
-    "tshirt",
-    "sweatshirt",
-    "hoodie",
-    "kazak",
-    "hirka",
-    "sort",
-    "shorts",
-    " etek",
-    "skirt",
-    "elbise",
-    "dress",
-    "yelek",
-    "esofman",
-    "jean",
-    "bluz",
-    "canta",
-    "bere",
-    "sapka",
-)
-_OUTERWEAR_BUCKET_KEYWORDS: tuple[str, ...] = (
-    "mont",
-    "kaban",
-    "parka",
-    "trenckot",
-    "trench",
-    "palto",
-    "pardosu",
-    "yagmurluk",
-    "anorak",
-    "puffer",
-    "sisme",
-    "coat",
-    "ceket",
-    "blazer",
-    "yelek",
-    "bomber",
-    "jacket",
-    "vest",
-    "gilet",
-    "harrington",
-    "biker",
-    "varsity",
-    "shacket",
-)
-_PANTS_BUCKET_KEYWORDS: tuple[str, ...] = (
-    "jean",
-    "kot pantolon",
-    "denim pantolon",
-    "jegging",
-    "pantolon",
-    "trouser",
-    "pants",
-    "chino",
-    "palazzo",
-    "culotte",
-    "tayt",
-    "legging",
-    "kapri",
-    "capri",
-    "salvar",
-    "esofman",
-    "jogger",
-    "sweatpant",
-    "track pant",
-    "sort",
-    "shorts",
-    "bermuda",
-    "boardshort",
-    "etek",
-    "skirt",
-    "skort",
-)
-_PANTS_WAIST_SLASH_RE = re.compile(r"^(\d{2})/(\d{2})$")
-_PANTS_WAIST_ONLY_RE = re.compile(r"^W(\d{2})$")
-_VALID_DENIM_LENGTHS: frozenset[int] = frozenset({26, 28, 29, 30, 31, 32, 33, 34, 36, 38})
-
-
-def classify_product_size_bucket(product: ProductSnapshot) -> str:
-    """Ürünü kategoriye duyarlı beden eşleştirmesi için 4 kovadan birine ayırır."""
-    folded_title = fold_turkish_text(product.title or "")
-    cat = (product.category_type or "clothing").strip().lower()
-
-    has_clothing_excl = any(kw in folded_title for kw in _CLOTHING_EXCLUSION_BUCKET_KEYWORDS)
-    has_shoe_kw = any(kw in folded_title for kw in _SHOE_BUCKET_KEYWORDS) or (
-        cat == "mixed" and ("bot" in folded_title and "botanik" not in folded_title and "robot" not in folded_title)
-    )
-
-    if cat == "shoes" and not has_clothing_excl:
-        return "shoes"
-    if has_shoe_kw and not has_clothing_excl:
-        return "shoes"
-
-    has_pants_kw = any(kw in folded_title for kw in _PANTS_BUCKET_KEYWORDS)
-    has_outerwear_kw = any(kw in folded_title for kw in _OUTERWEAR_BUCKET_KEYWORDS)
-
-    if has_outerwear_kw and not has_pants_kw:
-        return "outerwear"
-    if has_pants_kw and not has_outerwear_kw:
-        return "pants"
-    if cat == "shoes":
-        return "shoes"
-    return "tops"
-
-
-def _normalize_size_for_bucket(raw: str, *, bucket: str, category_type: str) -> str:
-    if bucket == "shoes":
-        return normalize_shoe_size(raw)
-    if bucket in ("tops", "outerwear", "pants"):
-        return normalize_clothing_size(raw)
-    return normalize_size_label(raw, category_type=category_type)
-
-
-def _extract_pants_waist(normalized_size: str) -> str | None:
-    slash = _PANTS_WAIST_SLASH_RE.match(normalized_size)
-    if slash:
-        waist, length = int(slash.group(1)), int(slash.group(2))
-        if 22 <= waist <= 50 and length in _VALID_DENIM_LENGTHS:
-            return str(waist)
-    waist_only = _PANTS_WAIST_ONLY_RE.match(normalized_size)
-    if waist_only:
-        waist = int(waist_only.group(1))
-        if 22 <= waist <= 50:
-            return str(waist)
-    return None
-
-
-def _normalize_size_set(
-    sizes: Sequence[str],
-    *,
-    category_type: str,
-    bucket: str = "tops",
-) -> dict[str, str]:
-    """Beden etiketlerini standartlaştırıp `{anahtar: gösterim}` döner."""
-    normalized: dict[str, str] = {}
-    for raw in sizes:
-        if not isinstance(raw, str) or not raw.strip():
-            continue
-        try:
-            norm = _normalize_size_for_bucket(
-                raw, bucket=bucket, category_type=category_type
-            )
-        except ValueError:
-            norm = raw.strip().upper()
-        normalized.setdefault(norm, norm)
-        if bucket == "pants":
-            waist = _extract_pants_waist(norm)
-            if waist and waist not in normalized:
-                normalized[waist] = norm
-    return normalized
-
-
-def _resolve_subscription_sizes_for_bucket(
-    subscription: PushSubscription,
-    bucket: str,
-) -> tuple[bool, tuple[str, ...]]:
-    """Aboneliğin ilgili kategori kovasındaki hedef bedenlerini döner.
-
-    Dönüş: `(uses_size_filter, target_sizes)`
-    - Kategori bazlı sütunlardan biri doluysa kesin kova eşleşmesi uygulanır
-      (`42` pantolon ile `42` ayakkabı asla karışmaz).
-    - Tüm kategori bazlı sütunlar boşsa eski `subscription.sizes` sütunu kullanılır.
-    """
-    has_categorized = bool(
-        subscription.clothing_sizes
-        or subscription.outerwear_sizes
-        or subscription.pants_sizes
-        or subscription.shoe_sizes
-    )
-    if not has_categorized:
-        return bool(subscription.sizes), subscription.sizes
-
-    if bucket == "shoes":
-        return True, subscription.shoe_sizes
-    if bucket == "tops":
-        return True, subscription.clothing_sizes
-    if bucket == "outerwear":
-        if subscription.outerwear_sizes:
-            return True, subscription.outerwear_sizes
-        if not subscription.pants_sizes and subscription.clothing_sizes:
-            return True, subscription.clothing_sizes
-        return True, ()
-    # pants
-    if subscription.pants_sizes:
-        return True, subscription.pants_sizes
-    if not subscription.outerwear_sizes and subscription.clothing_sizes:
-        return True, subscription.clothing_sizes
-    return True, ()
-
-
-def match_event_to_subscription(
-    event: VerifiedProductEvent,
-    product: ProductSnapshot | None,
-    subscription: PushSubscription,
-) -> tuple[bool, tuple[str, ...]]:
-    """Olayın aboneliğe uyup uymadığını ve eşleşen bedenleri döndürür.
-
-    Tarama/katalog verisine asla dokunmaz; yalnızca bildirim filtrelemesi yapar.
-    """
-    if not subscription.is_active:
-        return False, ()
-    try:
-        validate_push_endpoint(subscription.endpoint, resolve_dns=False)
-    except PushEndpointBlockedError:
-        return False, ()
-    if not event.is_valid_verified_event():
-        return False, ()
-    if product is None or not product.is_active:
-        return False, ()
-    if normalize_https_url(product.product_url) is None:
-        return False, ()
-
-    # 1. Olay türü tercihi
-    if event.event_type == "price_drop" and not subscription.notify_price_drop:
-        return False, ()
-    if event.event_type == "critical_stock" and not subscription.notify_critical_stock:
-        return False, ()
-
-    # 2. Cinsiyet tercihi (`gender + unisex` kuralı)
-    allowed_genders = expand_subscription_genders(subscription.genders)
-    if event.gender not in allowed_genders:
-        return False, ()
-
-    # 3. Marka filtresi (boşsa tüm markalar)
-    if subscription.brands:
-        allowed_brands = {b.strip().lower() for b in subscription.brands if b.strip()}
-        if event.brand not in allowed_brands:
-            return False, ()
-
-    # 4. Minimum indirim ve kategoriye duyarlı beden eşleşmesi
-    category_type = product.category_type or "clothing"
-    bucket = classify_product_size_bucket(product)
-    uses_size_filter, raw_target_sizes = _resolve_subscription_sizes_for_bucket(
-        subscription, bucket
-    )
-    if uses_size_filter and not raw_target_sizes:
-        return False, ()
-
-    user_sizes = _normalize_size_set(
-        raw_target_sizes, category_type=category_type, bucket=bucket
-    )
-
-    if event.event_type == "price_drop":
-        if event.discount_rate < Decimal(subscription.min_discount):
-            return False, ()
-
-        available_sizes = _normalize_size_set(
-            product.in_stock_sizes, category_type=category_type, bucket=bucket
-        )
-        if uses_size_filter:
-            matched_keys = set(user_sizes).intersection(available_sizes)
-            if not matched_keys:
-                return False, ()
-            matched = tuple(sorted({available_sizes[k] for k in matched_keys}))
-            return True, matched
-        return True, tuple(sorted(set(available_sizes.values())))
-
-    # critical_stock
-    critical_sizes = _normalize_size_set(
-        event.affected_sizes, category_type=category_type, bucket=bucket
-    )
-    if not critical_sizes:
-        return False, ()
-    if uses_size_filter:
-        matched_keys = set(user_sizes).intersection(critical_sizes)
-        if not matched_keys:
-            return False, ()
-        matched = tuple(sorted({critical_sizes[k] for k in matched_keys}))
-        return True, matched
-    return True, tuple(sorted(set(critical_sizes.values())))
-
-
-def _format_price_tr(value: Decimal | None, currency: str) -> str:
-    if value is None:
-        return ""
+def _format_price_tr_symbol(value: Decimal, currency: str = "TRY") -> str:
     quantized = value.quantize(Decimal("0.01"))
     text = f"{quantized:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
     if text.endswith(",00"):
         text = text[:-3]
-    symbol = "TL" if currency == "TRY" else currency
-    return f"{text} {symbol}"
+    if currency == "TRY":
+        return f"₺{text}"
+    return f"{text} {currency}"
 
 
-def build_push_payload(
-    event: VerifiedProductEvent,
+def evaluate_saved_price_drop(
+    saved: SavedProductRecord,
     product: ProductSnapshot,
-    matched_sizes: Sequence[str],
+) -> tuple[Decimal, Decimal, Decimal] | None:
+    """Kaydedilen üründe yeni fiyat düşüşü varsa `(old_price, new_price, discount_percent)` döner.
+
+    Kurallar:
+    - Daha önce fiyat düşüşü bildirildiyse (`last_notified_price`), yalnızca bunun da altına
+      düşünce tekrar bildirim gider (mükerrer spam engellenir).
+    - Henüz bildirilmediyse `saved_price` veya önceki tarama (`prev_verified_price`) fiyatının
+      altına düşmesi kontrol edilir.
+    """
+    if not product.is_active or product.current_price <= Decimal("0"):
+        return None
+    if normalize_https_url(product.product_url) is None:
+        return None
+
+    new_price = product.current_price.quantize(Decimal("0.01"))
+    baseline: Decimal | None = None
+
+    if saved.last_notified_price is not None:
+        if new_price < saved.last_notified_price:
+            baseline = saved.last_notified_price.quantize(Decimal("0.01"))
+    else:
+        candidates: list[Decimal] = []
+        if saved.saved_price is not None and new_price < saved.saved_price:
+            candidates.append(saved.saved_price.quantize(Decimal("0.01")))
+        if (
+            product.prev_verified_price is not None
+            and new_price < product.prev_verified_price
+        ):
+            candidates.append(product.prev_verified_price.quantize(Decimal("0.01")))
+        if candidates:
+            # Kullanıcının kaydettiği fiyat varsa öncelikle onu, yoksa önceki tarama fiyatını göster
+            baseline = candidates[0]
+
+    if baseline is None or new_price >= baseline:
+        return None
+
+    rate = calculate_discount_rate(baseline, new_price)
+    if rate <= Decimal("0"):
+        return None
+    return baseline, new_price, rate
+
+
+def is_saved_reminder_due(
+    saved: SavedProductRecord,
+    product: ProductSnapshot,
+    *,
+    now: datetime,
+    cooldown: timedelta = REMINDER_COOLDOWN,
+) -> Decimal | None:
+    """Ürün hâlâ aktif + indirimde ve >= 72 saat geçtiyse mağaza indirim oranını döner."""
+    if not product.is_active or product.current_price <= Decimal("0"):
+        return None
+    if normalize_https_url(product.product_url) is None:
+        return None
+    if product.list_price is None or product.list_price <= product.current_price:
+        return None
+
+    anchor = saved.last_reminded_at or saved.created_at
+    if (now - anchor) < cooldown:
+        return None
+
+    rate = calculate_discount_rate(product.list_price, product.current_price)
+    if rate <= Decimal("0"):
+        return None
+    return rate
+
+
+def build_saved_price_drop_payload(
+    product: ProductSnapshot,
+    old_price: Decimal,
+    new_price: Decimal,
+    discount_rate: Decimal,
     *,
     brand_display_name: str | None = None,
 ) -> dict[str, Any]:
-    """Service Worker (`web/public/sw.js`) ile birebir uyumlu Web Push JSON yükü üretir."""
-    brand_label = brand_display_name or product.brand.replace("_", " ").title()
-    safe_url = normalize_https_url(product.product_url) or "/"
-    sizes_preview = ", ".join(list(matched_sizes)[:5])
-
-    if event.event_type == "price_drop":
-        pct = int(event.discount_rate.quantize(Decimal("1")))
-        title = f"{brand_label} · %{pct} Gerçek İndirim"
-        old_str = _format_price_tr(event.old_price, product.currency)
-        new_str = _format_price_tr(event.new_price, product.currency)
-        body = f"{product.title} — {old_str} → {new_str}"
-        if sizes_preview:
-            body = f"{body} (Beden: {sizes_preview})"
-    else:
-        title = f"{brand_label} · Kritik Stok"
-        body = f"{product.title} — Son stoklar"
-        if sizes_preview:
-            body = f"{body}: {sizes_preview}"
-
+    """Kaydedilen ürün tekrar fiyat düşüşü bildirimi JSON yükü."""
+    brand_label = (brand_display_name or product.brand.replace("_", " ")).upper()
+    safe_url = normalize_https_url(product.product_url) or "/saved"
+    pct = int(discount_rate.quantize(Decimal("1")))
+    old_str = _format_price_tr_symbol(old_price, product.currency)
+    new_str = _format_price_tr_symbol(new_price, product.currency)
+    title = f"Fiyat Düştü • {brand_label}"
+    body = f"{product.title}: {old_str} → {new_str} (-%{pct})"
     return {
         "title": title[:120],
         "body": body[:280],
         "url": safe_url,
-        "tag": f"{event.event_type}:{event.id}",
-        "type": event.event_type,
-        "brand": event.brand,
-        "event_id": event.id,
+        "tag": f"saved_price_drop:{product.id}:{new_price:.2f}",
+        "type": "saved_price_drop",
+        "brand": product.brand,
+        "product_id": product.id,
+    }
+
+
+def build_saved_reminder_payload(
+    product: ProductSnapshot,
+    discount_rate: Decimal,
+    *,
+    now: datetime,
+    brand_display_name: str | None = None,
+) -> dict[str, Any]:
+    """3 günde bir "Beğendiğiniz ürün hâlâ indirimde" hatırlatma JSON yükü."""
+    brand_label = (brand_display_name or product.brand.replace("_", " ")).upper()
+    safe_url = normalize_https_url(product.product_url) or "/saved"
+    pct = int(discount_rate.quantize(Decimal("1")))
+    cur_str = _format_price_tr_symbol(product.current_price, product.currency)
+    title = f"Beğendiğiniz ürün hâlâ indirimde • {brand_label}"
+    body = f"{product.title} şu an {cur_str} (-%{pct})"
+    return {
+        "title": title[:120],
+        "body": body[:280],
+        "url": safe_url,
+        "tag": f"saved_reminder:{product.id}:{now.date().isoformat()}",
+        "type": "saved_reminder",
+        "brand": product.brand,
+        "product_id": product.id,
     }
 
 
@@ -961,15 +638,15 @@ class PyWebPushSender:
 
 
 class NotifierStorageProtocol(Protocol):
-    """Bildirim motorunun veritabanı erişim sözleşmesi (`products` salt okunur)."""
+    """Kaydedilen ürün bildirim motorunun depolama sözleşmesi (`products` salt okunur)."""
 
-    def fetch_pending_events(
+    def fetch_active_subscriptions(self) -> list[PushSubscription]:
+        ...
+
+    def fetch_saved_products_for_users(
         self,
-        *,
-        limit: int = DEFAULT_EVENT_LIMIT,
-        run_id: str | None = None,
-        include_notified: bool = False,
-    ) -> list[VerifiedProductEvent]:
+        user_ids: Sequence[str],
+    ) -> list[SavedProductRecord]:
         ...
 
     def fetch_products_by_ids(
@@ -978,34 +655,13 @@ class NotifierStorageProtocol(Protocol):
     ) -> dict[str, ProductSnapshot]:
         ...
 
-    def fetch_active_subscriptions(self) -> list[PushSubscription]:
-        ...
-
-    def fetch_existing_delivery_keys(
+    def update_saved_notification_state(
         self,
-        event_ids: Sequence[str],
-    ) -> set[tuple[str, str]]:
-        ...
-
-    def reserve_delivery(
-        self,
-        event_id: str,
-        subscription_id: str,
+        user_id: str,
+        product_id: str,
         *,
-        sent_at: datetime,
-    ) -> bool:
-        """`(event_id, subscription_id)` benzersiz anahtarını ayırır; zaten varsa `False` döner."""
-        ...
-
-    def finalize_delivery(
-        self,
-        event_id: str,
-        subscription_id: str,
-        *,
-        status: str,
-        http_status: int | None,
-        error_code: str | None,
-        sent_at: datetime,
+        last_notified_price: Decimal | None = None,
+        last_reminded_at: datetime | None = None,
     ) -> None:
         ...
 
@@ -1025,73 +681,33 @@ class NotifierStorageProtocol(Protocol):
     ) -> None:
         ...
 
-    def mark_event_notified(
-        self,
-        event_id: str,
-        *,
-        notified_at: datetime,
-    ) -> None:
-        ...
-
 
 class InMemoryNotifierStorage:
-    """Test ve çevrimdışı simülasyon için bellek-içi bildirim deposu.
-
-    `products` tablosuna asla yazım yapmaz (`products_write_count` her zaman `0` kalır)
-    ve `notification_deliveries` üzerinde `(event_id, subscription_id)` benzersizliğini
-    PostgreSQL kısıtıyla birebir aynı biçimde uygular.
-    """
+    """Test ve çevrimdışı simülasyon için bellek-içi bildirim deposu."""
 
     def __init__(
         self,
         *,
-        events: Sequence[VerifiedProductEvent] = (),
+        saved_products: Sequence[SavedProductRecord] = (),
         products: Mapping[str, ProductSnapshot] | None = None,
         subscriptions: Sequence[PushSubscription] = (),
     ) -> None:
-        self.events: dict[str, VerifiedProductEvent] = {ev.id: ev for ev in events}
+        self.saved_products: dict[tuple[str, str], SavedProductRecord] = {
+            (sp.user_id, sp.product_id): sp for sp in saved_products
+        }
         self._products: dict[str, ProductSnapshot] = dict(products or {})
         self.subscriptions: dict[str, PushSubscription] = {
             sub.id: sub for sub in subscriptions
         }
         self.deactivated_reasons: dict[str, str] = {}
         self.last_notified_by_subscription: dict[str, datetime] = {}
-        self.deliveries: dict[tuple[str, str], dict[str, Any]] = {}
         self.products_write_count: int = 0
         self.db_write_count: int = 0
-
-    def fetch_pending_events(
-        self,
-        *,
-        limit: int = DEFAULT_EVENT_LIMIT,
-        run_id: str | None = None,
-        include_notified: bool = False,
-    ) -> list[VerifiedProductEvent]:
-        result: list[VerifiedProductEvent] = []
-        for ev in self.events.values():
-            if not include_notified and ev.notified_at is not None:
-                continue
-            if run_id is not None and ev.run_id != run_id:
-                continue
-            result.append(ev)
-        result.sort(
-            key=lambda item: (
-                item.created_at or datetime.min.replace(tzinfo=timezone.utc),
-                item.id,
-            )
-        )
-        return result[: max(1, int(limit))]
-
-    def fetch_products_by_ids(
-        self,
-        product_ids: Sequence[str],
-    ) -> dict[str, ProductSnapshot]:
-        return {pid: self._products[pid] for pid in product_ids if pid in self._products}
 
     def fetch_active_subscriptions(self) -> list[PushSubscription]:
         valid: list[PushSubscription] = []
         for sub in self.subscriptions.values():
-            if not sub.is_active:
+            if not sub.is_active or not sub.user_id:
                 continue
             try:
                 validate_push_endpoint(sub.endpoint, resolve_dns=False)
@@ -1106,53 +722,48 @@ class InMemoryNotifierStorage:
             valid.append(sub)
         return valid
 
-    def fetch_existing_delivery_keys(
+    def fetch_saved_products_for_users(
         self,
-        event_ids: Sequence[str],
-    ) -> set[tuple[str, str]]:
-        id_set = set(event_ids)
-        return {key for key in self.deliveries if key[0] in id_set}
+        user_ids: Sequence[str],
+    ) -> list[SavedProductRecord]:
+        uid_set = set(user_ids)
+        return [
+            rec
+            for rec in self.saved_products.values()
+            if rec.user_id in uid_set
+        ]
 
-    def reserve_delivery(
+    def fetch_products_by_ids(
         self,
-        event_id: str,
-        subscription_id: str,
-        *,
-        sent_at: datetime,
-    ) -> bool:
-        key = (event_id, subscription_id)
-        if key in self.deliveries:
-            return False
-        self.deliveries[key] = {
-            "event_id": event_id,
-            "subscription_id": subscription_id,
-            "status": "pending",
-            "http_status": None,
-            "error_code": None,
-            "sent_at": sent_at,
-        }
-        self.db_write_count += 1
-        return True
+        product_ids: Sequence[str],
+    ) -> dict[str, ProductSnapshot]:
+        return {pid: self._products[pid] for pid in product_ids if pid in self._products}
 
-    def finalize_delivery(
+    def update_saved_notification_state(
         self,
-        event_id: str,
-        subscription_id: str,
+        user_id: str,
+        product_id: str,
         *,
-        status: str,
-        http_status: int | None,
-        error_code: str | None,
-        sent_at: datetime,
+        last_notified_price: Decimal | None = None,
+        last_reminded_at: datetime | None = None,
     ) -> None:
-        key = (event_id, subscription_id)
-        self.deliveries[key] = {
-            "event_id": event_id,
-            "subscription_id": subscription_id,
-            "status": status,
-            "http_status": http_status,
-            "error_code": error_code,
-            "sent_at": sent_at,
-        }
+        key = (user_id, product_id)
+        existing = self.saved_products.get(key)
+        if existing is None:
+            return
+        self.saved_products[key] = replace(
+            existing,
+            last_notified_price=(
+                last_notified_price
+                if last_notified_price is not None
+                else existing.last_notified_price
+            ),
+            last_reminded_at=(
+                last_reminded_at
+                if last_reminded_at is not None
+                else existing.last_reminded_at
+            ),
+        )
         self.db_write_count += 1
 
     def deactivate_subscription(
@@ -1176,20 +787,9 @@ class InMemoryNotifierStorage:
         self.last_notified_by_subscription[subscription_id] = notified_at
         self.db_write_count += 1
 
-    def mark_event_notified(
-        self,
-        event_id: str,
-        *,
-        notified_at: datetime,
-    ) -> None:
-        ev = self.events.get(event_id)
-        if ev is not None:
-            self.events[event_id] = replace(ev, notified_at=notified_at)
-            self.db_write_count += 1
-
 
 class SupabaseNotifierStorage:
-    """Supabase PostgreSQL sunucu-tarafı bildirim deposu.
+    """Supabase PostgreSQL sunucu-tarafı kaydedilen ürün bildirim deposu.
 
     Yalnızca `SUPABASE_URL` ve `SUPABASE_SERVICE_ROLE_KEY` kullanır; asla `select('*')`
     kullanmaz ve `products` tablosuna hiçbir yazım işlemi yapmaz.
@@ -1227,28 +827,63 @@ class SupabaseNotifierStorage:
 
         return create_client(supabase_url, service_role_key)
 
-    def fetch_pending_events(
-        self,
-        *,
-        limit: int = DEFAULT_EVENT_LIMIT,
-        run_id: str | None = None,
-        include_notified: bool = False,
-    ) -> list[VerifiedProductEvent]:
-        query = (
-            self._client.table("product_events")
-            .select(PENDING_EVENT_COLUMNS)
-            .order("created_at", desc=False)
-            .order("id", desc=False)
-            .limit(max(1, int(limit)))
-        )
-        if not include_notified:
-            query = query.is_("notified_at", "null")
-        if run_id is not None:
-            query = query.eq("run_id", run_id)
+    def fetch_active_subscriptions(self) -> list[PushSubscription]:
+        subscriptions: list[PushSubscription] = []
+        offset = 0
+        while True:
+            query = (
+                self._client.table("push_subscriptions")
+                .select(ACTIVE_SUBSCRIPTION_COLUMNS)
+                .eq("is_active", True)
+                .not_.is_("user_id", "null")
+                .order("id", desc=False)
+            )
+            if hasattr(query, "range"):
+                query = query.range(offset, offset + self.page_size - 1)
+            response = query.execute()
+            rows = getattr(response, "data", None) or []
+            for row in rows:
+                sub = parse_subscription_row(row)
+                if not sub.user_id:
+                    continue
+                try:
+                    validate_push_endpoint(sub.endpoint, resolve_dns=False)
+                except PushEndpointBlockedError as exc:
+                    logger.warning(
+                        sanitize_log_text(
+                            f"Geçersiz push endpoint abonelik yüklemesinde elendi: "
+                            f"sub_id={sub.id} endpoint={mask_endpoint(sub.endpoint)} reason={exc}"
+                        )
+                    )
+                    continue
+                subscriptions.append(sub)
+            if len(rows) < self.page_size:
+                break
+            offset += self.page_size
+        return subscriptions
 
-        response = query.execute()
-        rows = getattr(response, "data", None) or []
-        return [parse_event_row(row) for row in rows]
+    def fetch_saved_products_for_users(
+        self,
+        user_ids: Sequence[str],
+    ) -> list[SavedProductRecord]:
+        unique_users = list(dict.fromkeys(uid for uid in user_ids if uid))
+        if not unique_users:
+            return []
+
+        records: list[SavedProductRecord] = []
+        for chunk in _chunked(unique_users, self.batch_size):
+            response = (
+                self._client.table("saved_products")
+                .select(SAVED_PRODUCT_COLUMNS)
+                .in_("user_id", list(chunk))
+                .execute()
+            )
+            rows = getattr(response, "data", None) or []
+            for row in rows:
+                rec = parse_saved_product_row(row)
+                if rec.user_id and rec.product_id:
+                    records.append(rec)
+        return records
 
     def fetch_products_by_ids(
         self,
@@ -1272,110 +907,26 @@ class SupabaseNotifierStorage:
                 snapshots[snap.id] = snap
         return snapshots
 
-    def fetch_active_subscriptions(self) -> list[PushSubscription]:
-        subscriptions: list[PushSubscription] = []
-        offset = 0
-        while True:
-            query = (
-                self._client.table("push_subscriptions")
-                .select(ACTIVE_SUBSCRIPTION_COLUMNS)
-                .eq("is_active", True)
-                .order("id", desc=False)
-            )
-            if hasattr(query, "range"):
-                query = query.range(offset, offset + self.page_size - 1)
-            response = query.execute()
-            rows = getattr(response, "data", None) or []
-            for row in rows:
-                sub = parse_subscription_row(row)
-                try:
-                    validate_push_endpoint(sub.endpoint, resolve_dns=False)
-                except PushEndpointBlockedError as exc:
-                    logger.warning(
-                        sanitize_log_text(
-                            f"Geçersiz push endpoint abonelik yüklemesinde elendi: "
-                            f"sub_id={sub.id} endpoint={mask_endpoint(sub.endpoint)} reason={exc}"
-                        )
-                    )
-                    continue
-                subscriptions.append(sub)
-            if len(rows) < self.page_size:
-                break
-            offset += self.page_size
-        return subscriptions
-
-    def fetch_existing_delivery_keys(
+    def update_saved_notification_state(
         self,
-        event_ids: Sequence[str],
-    ) -> set[tuple[str, str]]:
-        unique_ids = list(dict.fromkeys(eid for eid in event_ids if eid))
-        if not unique_ids:
-            return set()
-
-        keys: set[tuple[str, str]] = set()
-        for chunk in _chunked(unique_ids, self.batch_size):
-            response = (
-                self._client.table("notification_deliveries")
-                .select(DELIVERY_KEY_COLUMNS)
-                .in_("event_id", list(chunk))
-                .execute()
-            )
-            rows = getattr(response, "data", None) or []
-            for row in rows:
-                ev_id = str(row.get("event_id") or "").strip()
-                sub_id = str(row.get("subscription_id") or "").strip()
-                if ev_id and sub_id:
-                    keys.add((ev_id, sub_id))
-        return keys
-
-    def reserve_delivery(
-        self,
-        event_id: str,
-        subscription_id: str,
+        user_id: str,
+        product_id: str,
         *,
-        sent_at: datetime,
-    ) -> bool:
-        response = (
-            self._client.table("notification_deliveries")
-            .upsert(
-                {
-                    "event_id": event_id,
-                    "subscription_id": subscription_id,
-                    "status": "pending",
-                    "http_status": None,
-                    "error_code": None,
-                    "sent_at": sent_at.isoformat(),
-                },
-                on_conflict="event_id,subscription_id",
-                ignore_duplicates=True,
-            )
-            .execute()
-        )
-        rows = getattr(response, "data", None)
-        return bool(rows)
-
-    def finalize_delivery(
-        self,
-        event_id: str,
-        subscription_id: str,
-        *,
-        status: str,
-        http_status: int | None,
-        error_code: str | None,
-        sent_at: datetime,
+        last_notified_price: Decimal | None = None,
+        last_reminded_at: datetime | None = None,
     ) -> None:
+        patch: dict[str, Any] = {}
+        if last_notified_price is not None:
+            patch["last_notified_price"] = float(last_notified_price.quantize(Decimal("0.01")))
+        if last_reminded_at is not None:
+            patch["last_reminded_at"] = last_reminded_at.isoformat()
+        if not patch:
+            return
         (
-            self._client.table("notification_deliveries")
-            .update(
-                {
-                    "status": status,
-                    "http_status": http_status,
-                    "error_code": error_code,
-                    "sent_at": sent_at.isoformat(),
-                }
-            )
-            .eq("event_id", event_id)
-            .eq("subscription_id", subscription_id)
+            self._client.table("saved_products")
+            .update(patch)
+            .eq("user_id", user_id)
+            .eq("product_id", product_id)
             .execute()
         )
 
@@ -1410,36 +961,24 @@ class SupabaseNotifierStorage:
             .execute()
         )
 
-    def mark_event_notified(
-        self,
-        event_id: str,
-        *,
-        notified_at: datetime,
-    ) -> None:
-        (
-            self._client.table("product_events")
-            .update({"notified_at": notified_at.isoformat()})
-            .eq("id", event_id)
-            .execute()
-        )
 
-
-def notify_pending_events(
+def notify_saved_products(
     storage: NotifierStorageProtocol,
     sender: PushSenderProtocol | None = None,
     *,
     dry_run: bool = False,
-    limit: int = DEFAULT_EVENT_LIMIT,
-    run_id: str | None = None,
-    include_notified: bool = False,
     registry: BrandRegistry | None = None,
     now_fn: Callable[[], datetime] = _utc_now,
+    reminder_cooldown: timedelta = REMINDER_COOLDOWN,
 ) -> NotificationSummary:
-    """Doğrulanmış olayları aktif aboneliklerle eşleştirip mükerrer-korumalı gönderir.
+    """Yalnızca kullanıcıların kaydettiği (`saved_products`) ürünler için bildirim gönderir.
 
+    1) Kaydedilen ürün fiyatı kaydedildiği / önceki tarama fiyatının altına düştüyse:
+       `Fiyat Düştü • [MARKA]` bildirimi gönderir.
+    2) Ürün hâlâ aktif ve indirimdeyse ve son hatırlatmadan / kayıttan >= 72 saat geçtiyse:
+       `Beğendiğiniz ürün hâlâ indirimde • [MARKA]` bildirimi gönderir.
     - `dry_run=True` iken 0 Web Push gönderimi ve 0 veritabanı yazımı yapılır.
-    - HTTP `404` / `410` yanıtlarında ilgili abonelik anında pasifleştirilir (`is_active=False`).
-    - Log çıktılarında push `endpoint` URL'leri maskelenir.
+    - HTTP `404` / `410` yanıtlarında ilgili abonelik otomatik pasifleştirilir.
     """
     brand_names: dict[str, str] = {}
     if registry is not None:
@@ -1451,81 +990,59 @@ def notify_pending_events(
         except Exception:  # noqa: BLE001
             brand_names = {}
 
-    events = storage.fetch_pending_events(
-        limit=limit,
-        run_id=run_id,
-        include_notified=include_notified,
-    )
     subscriptions = storage.fetch_active_subscriptions()
+    subs_by_user: dict[str, list[PushSubscription]] = {}
+    for sub in subscriptions:
+        if sub.user_id:
+            subs_by_user.setdefault(sub.user_id, []).append(sub)
 
-    if not events:
+    if not subs_by_user:
         return NotificationSummary(
             dry_run=dry_run,
-            events_scanned=0,
+            saved_items_scanned=0,
             active_subscriptions=len(subscriptions),
-            matched_pairs=0,
-            already_delivered_skipped=0,
+            price_drop_matched=0,
+            reminder_matched=0,
             sent_count=0,
             failed_count=0,
             deactivated_count=0,
             deactivated_subscription_ids=(),
-            events_marked_notified=0,
         )
 
-    products_by_id = storage.fetch_products_by_ids([ev.product_id for ev in events])
-    existing_keys = storage.fetch_existing_delivery_keys([ev.id for ev in events])
+    saved_records = storage.fetch_saved_products_for_users(list(subs_by_user.keys()))
+    if not saved_records:
+        return NotificationSummary(
+            dry_run=dry_run,
+            saved_items_scanned=0,
+            active_subscriptions=len(subscriptions),
+            price_drop_matched=0,
+            reminder_matched=0,
+            sent_count=0,
+            failed_count=0,
+            deactivated_count=0,
+            deactivated_subscription_ids=(),
+        )
 
+    products_by_id = storage.fetch_products_by_ids([r.product_id for r in saved_records])
     active_sender = sender if sender is not None else PyWebPushSender()
+
     deactivated_ids: list[str] = []
     deactivated_set: set[str] = set()
-
-    matched_pairs = 0
-    already_delivered_skipped = 0
+    price_drop_matched = 0
+    reminder_matched = 0
     sent_count = 0
     failed_count = 0
-    events_marked_notified = 0
 
-    for event in events:
-        product = products_by_id.get(event.product_id)
-
-        for subscription in subscriptions:
+    def _deliver_to_user_subs(
+        target_subs: Sequence[PushSubscription],
+        payload: Mapping[str, Any],
+        now: datetime,
+    ) -> bool:
+        nonlocal sent_count, failed_count
+        any_sent = False
+        for subscription in target_subs:
             if subscription.id in deactivated_set:
                 continue
-
-            matched, matched_sizes = match_event_to_subscription(
-                event, product, subscription
-            )
-            if not matched or product is None:
-                continue
-
-            matched_pairs += 1
-            pair_key = (event.id, subscription.id)
-            if pair_key in existing_keys:
-                already_delivered_skipped += 1
-                continue
-
-            if dry_run:
-                continue
-
-            now = now_fn()
-            reserved = storage.reserve_delivery(
-                event.id,
-                subscription.id,
-                sent_at=now,
-            )
-            if not reserved:
-                existing_keys.add(pair_key)
-                already_delivered_skipped += 1
-                continue
-
-            existing_keys.add(pair_key)
-            payload = build_push_payload(
-                event,
-                product,
-                matched_sizes,
-                brand_display_name=brand_names.get(event.brand),
-            )
-
             try:
                 result = active_sender.send(subscription, payload)
             except Exception as exc:  # noqa: BLE001
@@ -1536,26 +1053,11 @@ def notify_pending_events(
                 )
 
             if result.ok:
-                storage.finalize_delivery(
-                    event.id,
-                    subscription.id,
-                    status="sent",
-                    http_status=result.http_status or 201,
-                    error_code=None,
-                    sent_at=now,
-                )
                 storage.touch_subscription_notified(subscription.id, notified_at=now)
                 sent_count += 1
+                any_sent = True
             elif result.http_status in (404, 410):
                 reason = "http_404" if result.http_status == 404 else "http_410"
-                storage.finalize_delivery(
-                    event.id,
-                    subscription.id,
-                    status="gone",
-                    http_status=result.http_status,
-                    error_code=sanitize_error_code(reason),
-                    sent_at=now,
-                )
                 storage.deactivate_subscription(subscription.id, reason=reason)
                 deactivated_set.add(subscription.id)
                 deactivated_ids.append(subscription.id)
@@ -1567,61 +1069,104 @@ def notify_pending_events(
                 )
             else:
                 safe_code = sanitize_error_code(result.error_code)
-                storage.finalize_delivery(
-                    event.id,
-                    subscription.id,
-                    status="failed",
-                    http_status=result.http_status,
-                    error_code=safe_code,
-                    sent_at=now,
-                )
                 failed_count += 1
                 logger.warning(
                     sanitize_log_text(
                         f"Push gönderimi başarısız: sub_id={subscription.id} "
-                        f"event_id={event.id} status={result.http_status} "
-                        f"code={safe_code} endpoint={mask_endpoint(subscription.endpoint)}"
+                        f"status={result.http_status} code={safe_code} "
+                        f"endpoint={mask_endpoint(subscription.endpoint)}"
                     )
                 )
+        return any_sent
 
-        if not dry_run and event.notified_at is None:
-            storage.mark_event_notified(event.id, notified_at=now_fn())
-            events_marked_notified += 1
+    for saved in saved_records:
+        product = products_by_id.get(saved.product_id)
+        if product is None or not product.is_active:
+            continue
+
+        user_subs = [
+            s for s in subs_by_user.get(saved.user_id, ()) if s.id not in deactivated_set
+        ]
+        if not user_subs:
+            continue
+
+        now = now_fn()
+
+        # 1) Önce tekrar fiyat düşüşü kontrolü
+        drop = evaluate_saved_price_drop(saved, product)
+        if drop is not None:
+            drop_subs = [s for s in user_subs if s.notify_saved_price_drop]
+            if drop_subs:
+                old_price, new_price, rate = drop
+                price_drop_matched += len(drop_subs)
+                if not dry_run:
+                    payload = build_saved_price_drop_payload(
+                        product,
+                        old_price,
+                        new_price,
+                        rate,
+                        brand_display_name=brand_names.get(product.brand),
+                    )
+                    if _deliver_to_user_subs(drop_subs, payload, now):
+                        storage.update_saved_notification_state(
+                            saved.user_id,
+                            saved.product_id,
+                            last_notified_price=new_price,
+                            last_reminded_at=now,
+                        )
+                continue
+
+        # 2) Fiyat düşüşü yoksa 3 günde bir (72 saat) hatırlatma kontrolü
+        rem_rate = is_saved_reminder_due(
+            saved,
+            product,
+            now=now,
+            cooldown=reminder_cooldown,
+        )
+        if rem_rate is not None:
+            rem_subs = [s for s in user_subs if s.notify_saved_reminder]
+            if rem_subs:
+                reminder_matched += len(rem_subs)
+                if not dry_run:
+                    payload = build_saved_reminder_payload(
+                        product,
+                        rem_rate,
+                        now=now,
+                        brand_display_name=brand_names.get(product.brand),
+                    )
+                    if _deliver_to_user_subs(rem_subs, payload, now):
+                        storage.update_saved_notification_state(
+                            saved.user_id,
+                            saved.product_id,
+                            last_reminded_at=now,
+                        )
 
     return NotificationSummary(
         dry_run=dry_run,
-        events_scanned=len(events),
+        saved_items_scanned=len(saved_records),
         active_subscriptions=len(subscriptions),
-        matched_pairs=matched_pairs,
-        already_delivered_skipped=already_delivered_skipped,
+        price_drop_matched=price_drop_matched,
+        reminder_matched=reminder_matched,
         sent_count=sent_count,
         failed_count=failed_count,
         deactivated_count=len(deactivated_ids),
         deactivated_subscription_ids=tuple(deactivated_ids),
-        events_marked_notified=events_marked_notified,
     )
+
+
+# Geriye dönük uyumluluk takma adı
+notify_pending_events = notify_saved_products
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m scraper.notifier",
-        description="İndirim Radarı Web Push bildirim motoru",
+        description="İndirim Radarı — Kaydedilen Ürünler Web Push Bildirim Motoru",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="0 push gönderimi ve 0 veritabanı yazımı ile eşleşme simülasyonu çalıştır.",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=DEFAULT_EVENT_LIMIT,
-        help="Tek çalıştırmada işlenecek maksimum doğrulanmış olay sayısı.",
-    )
-    parser.add_argument(
-        "--run-id",
-        default=None,
-        help="Yalnızca belirli bir tarama çalışmasına ait olayları işle.",
+        help="0 push gönderimi ve 0 veritabanı yazımı ile simülasyon modunda çalıştır.",
     )
     parser.add_argument(
         "--json",
@@ -1637,38 +1182,34 @@ def run_cli(
     *,
     storage: NotifierStorageProtocol | None = None,
     sender: PushSenderProtocol | None = None,
-) -> tuple[int, NotificationSummary]:
+) -> tuple[int, dict[str, Any]]:
     parser = build_argument_parser()
     args = parser.parse_args(argv)
 
-    active_storage: NotifierStorageProtocol = (
-        storage if storage is not None else SupabaseNotifierStorage()
-    )
-    summary = notify_pending_events(
+    active_storage = storage if storage is not None else SupabaseNotifierStorage()
+    summary = notify_saved_products(
         active_storage,
         sender=sender,
         dry_run=args.dry_run,
-        limit=args.limit,
-        run_id=args.run_id,
     )
+    payload = summary.to_dict()
 
     if args.json_output:
-        print(json.dumps(summary.to_dict(), ensure_ascii=False, indent=2))
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         mode = "DRY-RUN" if summary.dry_run else "LIVE"
         print(
-            f"[notifier] mode={mode} events={summary.events_scanned} "
-            f"subs={summary.active_subscriptions} matched={summary.matched_pairs} "
-            f"sent={summary.sent_count} skipped_dup={summary.already_delivered_skipped} "
-            f"deactivated={summary.deactivated_count} failed={summary.failed_count}"
+            f"[notifier] mode={mode} saved={summary.saved_items_scanned} "
+            f"subs={summary.active_subscriptions} price_drops={summary.price_drop_matched} "
+            f"reminders={summary.reminder_matched} sent={summary.sent_count} "
+            f"failed={summary.failed_count} deactivated={summary.deactivated_count}"
         )
-
-    return 0, summary
+    return 0, payload
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    exit_code, _ = run_cli(argv)
-    return exit_code
+    code, _ = run_cli(argv)
+    return code
 
 
 if __name__ == "__main__":

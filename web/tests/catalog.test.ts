@@ -230,6 +230,11 @@ describe("Faz 9 — 10.000+ Ölçek Katalog Sorgusu ve Sayfalama Öncesi Filtrel
     assert.equal(filteredDeepTarget.ok, true);
     assert.equal(filteredDeepTarget.totalMatched, 1);
     assert.equal(filteredDeepTarget.items[0].id, deepCatalogTargetId);
+    // Sayaç tutarlılığı: filtreli istatistikler tüm katalog değil yalnız eşleşen 1 ürüne göre hesaplanır
+    assert.equal(filteredDeepTarget.filteredStats.criticalStockCount, 1);
+    assert.ok(filteredDeepTarget.filteredStats.averageDiscountPercent > 0);
+    assert.ok(filteredDeepTarget.items[0].compareAtPrice !== null);
+    assert.ok(filteredDeepTarget.items[0].effectiveDiscountPercent > 0);
 
     // 5. Kararlı sıralama: Sayfa 1, 2 ve 3 arasında mükerrer veya atlanan kayıt yok
     const page3 = await executeCatalogQuery(repo, { page: 3, pageSize: 24 });

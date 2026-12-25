@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 import re
 import time
@@ -37,7 +38,11 @@ from scraper.normalization import (
     normalize_candidate,
     normalize_gender,
 )
-from scraper.rules import evaluate_product_rules
+from scraper.rules import (
+    MIN_STORE_DISCOUNT_PERCENT,
+    evaluate_product_rules,
+    has_qualifying_store_discount,
+)
 from scraper.storage import (
     DeactivationGuardTriggeredError,
     DeactivationPartialError,
@@ -114,6 +119,8 @@ class BaseScraper(ABC):
         safety_margin_seconds: float = 0.0,
         detail_request_limit: int | None = None,
         critical_stock_threshold: int = 3,
+        require_store_discount: bool = True,
+        min_store_discount_percent: Decimal = MIN_STORE_DISCOUNT_PERCENT,
     ) -> None:
         self.brand_config: BrandConfig = brand_config
         self._clock: Callable[[], float] = clock or time.monotonic
@@ -122,8 +129,11 @@ class BaseScraper(ABC):
         )
         self.detail_request_limit: int | None = detail_request_limit
         self.critical_stock_threshold: int = max(1, int(critical_stock_threshold))
+        self.require_store_discount: bool = bool(require_store_discount)
+        self.min_store_discount_percent: Decimal = Decimal(str(min_store_discount_percent))
         self._listing_truncated: bool = False
         self._truncation_reasons: list[str] = []
+        self._no_active_discounts_signal: bool = False
 
         self.budget: SoftBudgetTimer = budget or SoftBudgetTimer(
             soft_budget_seconds=float(brand_config.soft_budget_seconds),
@@ -152,6 +162,24 @@ class BaseScraper(ABC):
         self._listing_truncated = True
         if reason and reason not in self._truncation_reasons:
             self._truncation_reasons.append(reason)
+
+    def mark_no_active_discounts(self) -> None:
+        """Markada o an aktif indirim bulunmadığını işaretler (hata değil, exit code 0)."""
+        self._no_active_discounts_signal = True
+
+    def is_qualifying_discounted_candidate(self, candidate: ProductCandidate) -> bool:
+        """Adayın en az `min_store_discount_percent` mağaza indirimine sahip olup olmadığını denetler."""
+        if not self.require_store_discount:
+            return True
+        from scraper.normalization import parse_price
+
+        cur = parse_price(candidate.current_price)
+        lst = parse_price(candidate.list_price)
+        return has_qualifying_store_discount(
+            lst,
+            cur,
+            min_discount_percent=self.min_store_discount_percent,
+        )
 
     @property
     def is_truncated(self) -> bool:
@@ -226,8 +254,10 @@ class BaseScraper(ABC):
         self.budget.start()
         self._listing_truncated = False
         self._truncation_reasons = []
+        self._no_active_discounts_signal = False
 
         skipped_kids = 0
+        skipped_non_discounted = 0
         budget_exhausted = False
         truncated = False
         detail_order_genders: list[str] = []
@@ -336,6 +366,14 @@ class BaseScraper(ABC):
                 if normalized is None:
                     continue
 
+                if self.require_store_discount and not has_qualifying_store_discount(
+                    normalized.list_price,
+                    normalized.current_price,
+                    min_discount_percent=self.min_store_discount_percent,
+                ):
+                    skipped_non_discounted += 1
+                    continue
+
                 if normalized.external_id in seen_external_ids:
                     continue
                 canon_url = canonicalize_product_url(normalized.product_url)
@@ -367,7 +405,11 @@ class BaseScraper(ABC):
                 deactivated_count = 0
             elif not seen_external_ids:
                 status = "partial"
-                error_code = "EMPTY_SCRAPE_RESULT"
+                error_code = (
+                    "NO_ACTIVE_DISCOUNTS"
+                    if (skipped_non_discounted > 0 or self._no_active_discounts_signal)
+                    else "EMPTY_SCRAPE_RESULT"
+                )
                 deactivated_count = 0
             else:
                 try:

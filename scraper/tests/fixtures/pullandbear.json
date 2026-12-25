@@ -13,7 +13,11 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "M", "status": "in_stock", "qty": 7}
+        {
+          "size": "M",
+          "status": "in_stock",
+          "qty": 7
+        }
       ]
     }
   ],
@@ -25,7 +29,12 @@
           "name": "Kadın",
           "sectionName": "WOMAN",
           "subcategories": [
-            {"id": 1030204701, "name": "Denim Ceket", "sectionName": "WOMAN", "subcategories": []}
+            {
+              "id": 1030204701,
+              "name": "Denim Ceket",
+              "sectionName": "WOMAN",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -33,7 +42,12 @@
           "name": "Erkek",
           "sectionName": "MAN",
           "subcategories": [
-            {"id": 1030204702, "name": "Sweatshirt", "sectionName": "MAN", "subcategories": []}
+            {
+              "id": 1030204702,
+              "name": "Sweatshirt",
+              "sectionName": "MAN",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -41,7 +55,12 @@
           "name": "Unisex",
           "sectionName": "UNISEX",
           "subcategories": [
-            {"id": 1030204703, "name": "Şapka ve Çanta", "sectionName": "UNISEX", "subcategories": []}
+            {
+              "id": 1030204703,
+              "name": "Şapka ve Çanta",
+              "sectionName": "UNISEX",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -49,7 +68,12 @@
           "name": "Teen Kids",
           "sectionName": "KID",
           "subcategories": [
-            {"id": 1030204998, "name": "Genç Çocuk", "sectionName": "KID", "subcategories": []}
+            {
+              "id": 1030204998,
+              "name": "Genç Çocuk",
+              "sectionName": "KID",
+              "subcategories": []
+            }
           ]
         }
       ]
@@ -67,8 +91,17 @@
                 "detail": {
                   "colors": [
                     {
-                      "image": {"url": "/2/photos/610001.jpg"},
-                      "sizes": [{"name": "M", "price": "100000", "oldPrice": "125000", "availability": "in_stock"}]
+                      "image": {
+                        "url": "/2/photos/610001.jpg"
+                      },
+                      "sizes": [
+                        {
+                          "name": "M",
+                          "price": "100000",
+                          "oldPrice": "125000",
+                          "availability": "in_stock"
+                        }
+                      ]
                     }
                   ]
                 }
@@ -84,7 +117,9 @@
         ]
       },
       "1030204702": {
-        "productIds": [610002]
+        "productIds": [
+          610002
+        ]
       },
       "1030204703": {
         "products": [
@@ -92,7 +127,8 @@
             "id": 610003,
             "name": "Unisex Kanvas Tote Çanta",
             "productUrl": "/tr/unisex-kanvas-tote-l0610003",
-            "price": 45990
+            "price": 45990,
+            "oldPrice": 65990
           }
         ]
       }
@@ -109,9 +145,27 @@
                   "colors": [
                     {
                       "sizes": [
-                        {"name": "S", "price": "100000", "oldPrice": "125000", "availability": "in_stock", "stock": 5},
-                        {"name": "M", "price": "100000", "oldPrice": "125000", "availability": "low_on_stock", "stock": 1},
-                        {"name": "L", "price": "100000", "oldPrice": "125000", "availability": "out_of_stock", "stock": 0}
+                        {
+                          "name": "S",
+                          "price": "100000",
+                          "oldPrice": "125000",
+                          "availability": "in_stock",
+                          "stock": 5
+                        },
+                        {
+                          "name": "M",
+                          "price": "100000",
+                          "oldPrice": "125000",
+                          "availability": "low_on_stock",
+                          "stock": 1
+                        },
+                        {
+                          "name": "L",
+                          "price": "100000",
+                          "oldPrice": "125000",
+                          "availability": "out_of_stock",
+                          "stock": 0
+                        }
                       ]
                     }
                   ]
@@ -132,10 +186,23 @@
                 "detail": {
                   "colors": [
                     {
-                      "image": {"url": "/2/photos/610002.jpg"},
+                      "image": {
+                        "url": "/2/photos/610002.jpg"
+                      },
                       "sizes": [
-                        {"name": "M", "price": "99990", "oldPrice": "129990", "availability": "in_stock", "stock": 10},
-                        {"name": "2XL", "price": "99990", "oldPrice": "129990", "availability": null}
+                        {
+                          "name": "M",
+                          "price": "99990",
+                          "oldPrice": "129990",
+                          "availability": "in_stock",
+                          "stock": 10
+                        },
+                        {
+                          "name": "2XL",
+                          "price": "99990",
+                          "oldPrice": "129990",
+                          "availability": null
+                        }
                       ]
                     }
                   ]
@@ -154,11 +221,16 @@
               "colors": [
                 {
                   "sizes": [
-                    {"name": "Tek Beden", "price": "45990", "availability": "in_stock"}
+                    {
+                      "name": "Tek Beden",
+                      "price": "45990",
+                      "availability": "in_stock"
+                    }
                   ]
                 }
               ]
-            }
+            },
+            "oldPrice": 65990
           }
         ]
       }

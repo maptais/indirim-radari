@@ -451,6 +451,7 @@ class TestLiveFormatParsers(unittest.TestCase):
                                 "name": "Keten Ceket",
                                 "sectionName": "MAN",
                                 "price": 250000,
+                                "oldPrice": 350000,
                                 "sizes": [{"name": "M", "availability": "in_stock"}],
                             }
                         ],
@@ -467,6 +468,7 @@ class TestLiveFormatParsers(unittest.TestCase):
                                 "name": "Yün Kaban",
                                 "sectionName": "MAN",
                                 "price": 450000,
+                                "oldPrice": 600000,
                                 "sizes": [{"name": "L", "availability": "in_stock"}],
                             }
                         ]
@@ -629,6 +631,7 @@ class TestLiveFormatParsers(unittest.TestCase):
                     "name": "Suni Süet Pilot Ceket",
                     "sectionName": "MAN",
                     "price": 159900,
+                    "oldPrice": 219900,
                     "seo": {"keyword": "suni-suet-pilot-ceket", "seoProductId": "05822551"},
                     "detail": {
                         "xmedia": [
@@ -681,6 +684,7 @@ class TestLiveFormatParsers(unittest.TestCase):
                     "name": "Suni Süet Pilot Ceket",
                     "sectionName": "MAN",
                     "price": 159900,
+                    "oldPrice": 219900,
                     "seo": {"keyword": "suni-suet-pilot-ceket", "seoProductId": "05822551"},
                     "imageUrl": "https://static.lefties.com/assets/public/x/05822551507-A6.jpg",
                     "sizes": [{"name": "M", "availability": "in_stock"}],
@@ -751,6 +755,84 @@ class TestLiveFormatParsers(unittest.TestCase):
         finally:
             milla.close()
             milla_http.close()
+
+    def test_base_scraper_enforces_five_percent_store_discount_filter(self) -> None:
+        from scraper.base import BaseScraper
+        from scraper.models import ProductCandidate
+
+        reg = load_brand_registry()
+        zara_cfg = reg.get_brand("zara")
+
+        class _MixedDiscountScraper(BaseScraper):
+            def fetch_listing_candidates(self, section: str = "all"):
+                # 1. Tam fiyatlı (list_price yok) -> elenmeli
+                yield ProductCandidate(
+                    brand="zara",
+                    external_id="FULL-1",
+                    title="Normal Fiyatlı Ceket",
+                    gender="men",
+                    product_url="https://www.zara.com/tr/p/full-1",
+                    list_price=None,
+                    current_price="1000.00",
+                    sizes=[{"size": "M", "status": "in_stock"}],
+                )
+                # 2. %3 indirim (<%5) -> elenmeli
+                yield ProductCandidate(
+                    brand="zara",
+                    external_id="TINY-2",
+                    title="Düşük İndirimli Gömlek",
+                    gender="men",
+                    product_url="https://www.zara.com/tr/p/tiny-2",
+                    list_price="1000.00",
+                    current_price="970.00",
+                    sizes=[{"size": "M", "status": "in_stock"}],
+                )
+                # 3. %25 gerçek mağaza indirimi -> kabul edilmeli
+                yield ProductCandidate(
+                    brand="zara",
+                    external_id="REAL-3",
+                    title="İndirimli Kaban",
+                    gender="women",
+                    product_url="https://www.zara.com/tr/p/real-3",
+                    list_price="2000.00",
+                    current_price="1500.00",
+                    sizes=[{"size": "S", "status": "in_stock"}],
+                )
+
+        sc = _MixedDiscountScraper(zara_cfg)
+        try:
+            res = sc.run(DryRunStorage(), section="all")
+        finally:
+            sc.close()
+
+        self.assertEqual(res.run.status, "complete")
+        self.assertEqual([u.external_id for u in res.upserts], ["REAL-3"])
+        self.assertEqual(res.upserts[0].list_price, Decimal("2000.00"))
+        self.assertEqual(res.upserts[0].current_price, Decimal("1500.00"))
+
+        # Hiç indirimli ürün yoksa hata fırlatmaz (status=partial, NO_ACTIVE_DISCOUNTS)
+        class _ZeroDiscountScraper(BaseScraper):
+            def fetch_listing_candidates(self, section: str = "all"):
+                yield ProductCandidate(
+                    brand="zara",
+                    external_id="FULL-ONLY",
+                    title="Sezon Ürünü",
+                    gender="men",
+                    product_url="https://www.zara.com/tr/p/full-only",
+                    list_price=None,
+                    current_price="1200.00",
+                    sizes=[{"size": "L", "status": "in_stock"}],
+                )
+
+        sc0 = _ZeroDiscountScraper(zara_cfg)
+        try:
+            res0 = sc0.run(DryRunStorage(), section="all")
+        finally:
+            sc0.close()
+
+        self.assertEqual(res0.run.status, "partial")
+        self.assertEqual(res0.run.error_code, "NO_ACTIVE_DISCOUNTS")
+        self.assertEqual(res0.run.scraped_count, 0)
 
 
 if __name__ == "__main__":

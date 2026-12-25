@@ -37,6 +37,8 @@ export function HeaderAccountActions() {
 
   const isStatusActive =
     pathname === "/status" || pathname.startsWith("/status/");
+  const isSavedActive =
+    pathname === "/saved" || pathname.startsWith("/saved/");
   const isSettingsActive =
     pathname === "/settings" || pathname.startsWith("/settings/");
   const savedCount = session.savedProductIds.length;
@@ -68,13 +70,19 @@ export function HeaderAccountActions() {
       </Link>
 
       <Link
-        href="/?view=saved"
+        href="/saved"
+        aria-current={isSavedActive ? "page" : undefined}
         aria-label={
           session.authenticated
             ? `Kaydedilenler (${savedCount})`
             : "Kaydedilenler"
         }
-        className="inline-flex h-9 items-center gap-1.5 px-1 text-[13px] leading-[18px] text-[var(--text-primary)] transition-colors duration-[120ms] ease-out hover:text-[var(--text-muted)]"
+        className={[
+          "inline-flex h-9 items-center gap-1.5 px-1 text-[13px] leading-[18px] transition-colors duration-[120ms] ease-out",
+          isSavedActive
+            ? "text-[var(--text-primary)] underline underline-offset-4"
+            : "text-[var(--text-primary)] hover:text-[var(--text-muted)]",
+        ].join(" ")}
       >
         <svg
           aria-hidden="true"

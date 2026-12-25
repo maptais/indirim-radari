@@ -13,7 +13,11 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "M", "status": "in_stock", "qty": 6}
+        {
+          "size": "M",
+          "status": "in_stock",
+          "qty": 6
+        }
       ]
     }
   ],
@@ -25,7 +29,12 @@
           "name": "Kadın",
           "sectionName": "WOMAN",
           "subcategories": [
-            {"id": 310101, "name": "Blazer ve Takım", "sectionName": "WOMAN", "subcategories": []}
+            {
+              "id": 310101,
+              "name": "Blazer ve Takım",
+              "sectionName": "WOMAN",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -33,7 +42,12 @@
           "name": "Erkek",
           "sectionName": "MAN",
           "subcategories": [
-            {"id": 310102, "name": "Kaşmir ve Yün", "sectionName": "MAN", "subcategories": []}
+            {
+              "id": 310102,
+              "name": "Kaşmir ve Yün",
+              "sectionName": "MAN",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -41,7 +55,12 @@
           "name": "Unisex",
           "sectionName": "UNISEX",
           "subcategories": [
-            {"id": 310103, "name": "Atkı ve Şal", "sectionName": "UNISEX", "subcategories": []}
+            {
+              "id": 310103,
+              "name": "Atkı ve Şal",
+              "sectionName": "UNISEX",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -49,7 +68,12 @@
           "name": "Boys & Girls",
           "sectionName": "KID",
           "subcategories": [
-            {"id": 310998, "name": "Kids Knitwear", "sectionName": "KID", "subcategories": []}
+            {
+              "id": 310998,
+              "name": "Kids Knitwear",
+              "sectionName": "KID",
+              "subcategories": []
+            }
           ]
         }
       ]
@@ -83,7 +107,8 @@
             "id": 940003,
             "name": "Unisex Kaşmir Karışımlı Atkı",
             "productUrl": "/tr/unisex-kasmir-atki-l0940003",
-            "price": 129900
+            "price": 129900,
+            "oldPrice": 189900
           },
           {
             "id": 940999,
@@ -103,11 +128,31 @@
             "detail": {
               "colors": [
                 {
-                  "image": {"url": "/3/photos/940001.jpg"},
+                  "image": {
+                    "url": "/3/photos/940001.jpg"
+                  },
                   "sizes": [
-                    {"name": "S", "price": "320000", "oldPrice": "449900", "availability": "in_stock", "stock": 5},
-                    {"name": "M", "price": "320000", "oldPrice": "449900", "availability": "low_on_stock", "stock": 1},
-                    {"name": "L", "price": "320000", "oldPrice": "449900", "availability": "out_of_stock", "stock": 0}
+                    {
+                      "name": "S",
+                      "price": "320000",
+                      "oldPrice": "449900",
+                      "availability": "in_stock",
+                      "stock": 5
+                    },
+                    {
+                      "name": "M",
+                      "price": "320000",
+                      "oldPrice": "449900",
+                      "availability": "low_on_stock",
+                      "stock": 1
+                    },
+                    {
+                      "name": "L",
+                      "price": "320000",
+                      "oldPrice": "449900",
+                      "availability": "out_of_stock",
+                      "stock": 0
+                    }
                   ]
                 }
               ]
@@ -124,8 +169,19 @@
               "colors": [
                 {
                   "sizes": [
-                    {"name": "M", "price": "249900", "oldPrice": "299900", "availability": "in_stock", "stock": 8},
-                    {"name": "L", "price": "249900", "oldPrice": "299900", "availability": null}
+                    {
+                      "name": "M",
+                      "price": "249900",
+                      "oldPrice": "299900",
+                      "availability": "in_stock",
+                      "stock": 8
+                    },
+                    {
+                      "name": "L",
+                      "price": "249900",
+                      "oldPrice": "299900",
+                      "availability": null
+                    }
                   ]
                 }
               ]
@@ -142,11 +198,16 @@
               "colors": [
                 {
                   "sizes": [
-                    {"name": "ONE SIZE", "price": "129900", "availability": "in_stock"}
+                    {
+                      "name": "ONE SIZE",
+                      "price": "129900",
+                      "availability": "in_stock"
+                    }
                   ]
                 }
               ]
-            }
+            },
+            "oldPrice": 189900
           }
         ]
       }

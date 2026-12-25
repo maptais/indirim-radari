@@ -13,7 +13,11 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "M", "status": "in_stock", "qty": 10}
+        {
+          "size": "M",
+          "status": "in_stock",
+          "qty": 10
+        }
       ]
     }
   ],
@@ -25,7 +29,12 @@
           "name": "Kadın",
           "sectionName": "WOMAN",
           "subcategories": [
-            {"id": 910101, "name": "Triko", "sectionName": "WOMAN", "subcategories": []}
+            {
+              "id": 910101,
+              "name": "Triko",
+              "sectionName": "WOMAN",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -33,7 +42,12 @@
           "name": "Erkek",
           "sectionName": "MAN",
           "subcategories": [
-            {"id": 910102, "name": "Mont", "sectionName": "MAN", "subcategories": []}
+            {
+              "id": 910102,
+              "name": "Mont",
+              "sectionName": "MAN",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -41,7 +55,12 @@
           "name": "Unisex",
           "sectionName": "UNISEX",
           "subcategories": [
-            {"id": 910103, "name": "Temel Ürünler", "sectionName": "UNISEX", "subcategories": []}
+            {
+              "id": 910103,
+              "name": "Temel Ürünler",
+              "sectionName": "UNISEX",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -49,7 +68,12 @@
           "name": "Bebek",
           "sectionName": "BABY",
           "subcategories": [
-            {"id": 910998, "name": "Yenidoğan 0-12 Ay", "sectionName": "BABY", "subcategories": []}
+            {
+              "id": 910998,
+              "name": "Yenidoğan 0-12 Ay",
+              "sectionName": "BABY",
+              "subcategories": []
+            }
           ]
         }
       ]
@@ -89,7 +113,8 @@
             "id": 830003,
             "name": "Unisex Pamuklu Çorap Paketi",
             "productUrl": "/tr/unisex-pamuklu-corap-c0p830003.html",
-            "price": 14990
+            "price": 14990,
+            "oldPrice": 24990
           }
         ]
       }
@@ -103,11 +128,31 @@
             "detail": {
               "colors": [
                 {
-                  "image": {"url": "/9/photos/830001.jpg"},
+                  "image": {
+                    "url": "/9/photos/830001.jpg"
+                  },
                   "sizes": [
-                    {"name": "S", "price": "37500", "oldPrice": "50000", "availability": "in_stock", "stock": 12},
-                    {"name": "M", "price": "37500", "oldPrice": "50000", "availability": "low_on_stock", "stock": 3},
-                    {"name": "L", "price": "37500", "oldPrice": "50000", "availability": "out_of_stock", "stock": 0}
+                    {
+                      "name": "S",
+                      "price": "37500",
+                      "oldPrice": "50000",
+                      "availability": "in_stock",
+                      "stock": 12
+                    },
+                    {
+                      "name": "M",
+                      "price": "37500",
+                      "oldPrice": "50000",
+                      "availability": "low_on_stock",
+                      "stock": 3
+                    },
+                    {
+                      "name": "L",
+                      "price": "37500",
+                      "oldPrice": "50000",
+                      "availability": "out_of_stock",
+                      "stock": 0
+                    }
                   ]
                 }
               ]
@@ -124,8 +169,19 @@
               "colors": [
                 {
                   "sizes": [
-                    {"name": "M", "price": "89990", "oldPrice": "119990", "availability": "in_stock", "stock": 4},
-                    {"name": "XL", "price": "89990", "oldPrice": "119990", "availability": "unknown"}
+                    {
+                      "name": "M",
+                      "price": "89990",
+                      "oldPrice": "119990",
+                      "availability": "in_stock",
+                      "stock": 4
+                    },
+                    {
+                      "name": "XL",
+                      "price": "89990",
+                      "oldPrice": "119990",
+                      "availability": "unknown"
+                    }
                   ]
                 }
               ]
@@ -142,11 +198,16 @@
               "colors": [
                 {
                   "sizes": [
-                    {"name": "STD", "price": "14990", "availability": "in_stock"}
+                    {
+                      "name": "STD",
+                      "price": "14990",
+                      "availability": "in_stock"
+                    }
                   ]
                 }
               ]
-            }
+            },
+            "oldPrice": 24990
           }
         ]
       }

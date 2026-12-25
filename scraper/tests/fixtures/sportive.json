@@ -23,7 +23,7 @@
   ],
   "responses": {
     "listings": {
-      "/erkek-spor-ayakkabi/?format=json": {
+      "/erkek-spor-ayakkabi/?format=json&sorter=smart-indirim": {
         "products": [
           {
             "id": "SPT-M-101",
@@ -51,7 +51,7 @@
           }
         ]
       },
-      "/kadin-spor-ayakkabi/?format=json": {
+      "/kadin-spor-ayakkabi/?format=json&sorter=smart-indirim": {
         "products": [
           {
             "id": "SPT-W-201",

@@ -350,6 +350,7 @@ describe("Faz 11 — Gizli Anahtar Taraması, .gitignore, RLS ve Migrasyon Büt�
       "20261222000100_create_user_accounts_and_saved_products.sql",
       "20261224000100_add_category_specific_sizes.sql",
       "20261225000100_fix_public_scrape_status_ordering.sql",
+      "20261226000100_saved_product_notifications.sql",
     ]);
 
     const m1 = fs.readFileSync(path.join(migrationsDir, sqlFiles[0]), "utf8");

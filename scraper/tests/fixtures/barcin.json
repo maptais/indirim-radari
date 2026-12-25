@@ -23,7 +23,7 @@
   ],
   "responses": {
     "listings": {
-      "/erkek-ayakkabi/?format=json": {
+      "/erkek-ayakkabi/?format=json&sorter=indirim-oranina-gore": {
         "products": [
           {
             "pk": "BRC-M-101",
@@ -41,7 +41,7 @@
           }
         ]
       },
-      "/kadin-ayakkabi/?format=json": {
+      "/kadin-ayakkabi/?format=json&sorter=indirim-oranina-gore": {
         "products": [
           {
             "pk": "BRC-W-201",
@@ -67,7 +67,7 @@
           }
         ]
       },
-      "/ayakkabi/?format=json": {
+      "/ayakkabi/?format=json&sorter=indirim-oranina-gore": {
         "products": [
           {
             "pk": "BRC-U-301",

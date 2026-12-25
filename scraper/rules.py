@@ -15,6 +15,7 @@ from scraper.models import (
 
 ZERO_RATE = Decimal("0.00")
 MAX_RATE = Decimal("100.00")
+MIN_STORE_DISCOUNT_PERCENT = Decimal("5.00")
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,20 @@ def calculate_discount_rate(old_price: Decimal, new_price: Decimal) -> Decimal:
     if rounded > MAX_RATE:
         return MAX_RATE
     return rounded
+
+
+def has_qualifying_store_discount(
+    list_price: Decimal | None,
+    current_price: Decimal | None,
+    *,
+    min_discount_percent: Decimal = MIN_STORE_DISCOUNT_PERCENT,
+) -> bool:
+    """Ürünün gerçek mağaza indirimi (`list_price > current_price` ve `>= min_discount_percent`) taşıdığını doğrular."""
+    if list_price is None or current_price is None:
+        return False
+    if current_price <= Decimal("0") or list_price <= current_price:
+        return False
+    return calculate_discount_rate(list_price, current_price) >= min_discount_percent
 
 
 def build_price_drop_dedupe_key(

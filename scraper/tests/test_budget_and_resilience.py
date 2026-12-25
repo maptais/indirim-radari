@@ -49,6 +49,7 @@ class _ListingBudgetScraper(BaseScraper):
                 title=f"Liste Ürünü {idx}",
                 gender=genders[idx % 3],
                 product_url=f"https://{domain}/tr/p/lst-{idx}",
+                list_price="1000.00",
                 current_price="750.00",
                 sizes=[{"size": "M", "status": "in_stock", "qty": 4}],
             )
@@ -84,6 +85,7 @@ class _HttpJsonTestScraper(BaseScraper):
                 title=str(item["title"]),
                 gender=item.get("gender", genders[idx % 3]),
                 product_url=f"https://{domain}/tr/p/{item['id']}",
+                list_price=str(item.get("list_price", "1500.00")),
                 current_price=str(item["price"]),
                 detail_url=f"https://{domain}{item['detail_path']}",
                 sizes=[{"size": "M", "status": "in_stock", "qty": 5}],

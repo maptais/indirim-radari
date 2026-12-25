@@ -33,6 +33,7 @@ import {
   createStatusConfigMissingResult,
   executeStatusQuery,
   InMemoryStatusRepository,
+  isHealthyOnlineBrandStatus,
   resolveBrandStatusNote,
   sanitizeSafeErrorCode,
   type StatusRepository,
@@ -360,6 +361,28 @@ describe("Faz 10 — Sistem Durumu (/status) Veri Katmanı ve Güvenlik", () => 
     assert.equal(truncatedNote.tone, "neutral");
     assert.equal(truncatedNote.isCode, false);
     assert.ok(!truncatedNote.text.includes("SCRAPE_TRUNCATED"));
+    assert.equal(
+      isHealthyOnlineBrandStatus({
+        enabled: true,
+        status: "partial",
+        budgetExhausted: false,
+        errorCode: "SCRAPE_TRUNCATED",
+        scrapedCount: 420,
+        activeProductCount: 420,
+      }),
+      true
+    );
+    assert.equal(
+      isHealthyOnlineBrandStatus({
+        enabled: true,
+        status: "partial",
+        budgetExhausted: true,
+        errorCode: "SOFT_BUDGET_EXHAUSTED",
+        scrapedCount: 150,
+        activeProductCount: 150,
+      }),
+      false
+    );
 
     // 2. SOFT_BUDGET_EXHAUSTED (ürün çekildiyse) -> kehribar/sarı yumuşak uyarı
     const softBudgetWarning = resolveBrandStatusNote({
@@ -554,6 +577,8 @@ describe("Faz 10 — Ayarlar (/settings) Web Push İstemci Mantığı ve no-stor
       minDiscount: 90,
       notifyPriceDrop: true,
       notifyCriticalStock: false,
+      notifySavedPriceDrop: true,
+      notifySavedReminder: true,
     });
 
     const apiPayload = buildPreferencesApiPayload(normalized);
@@ -568,6 +593,8 @@ describe("Faz 10 — Ayarlar (/settings) Web Push İstemci Mantığı ve no-stor
       min_discount: 90,
       notify_price_drop: true,
       notify_critical_stock: false,
+      notify_saved_price_drop: true,
+      notify_saved_reminder: true,
     });
 
     const sub: ClientSubscriptionSummary = {

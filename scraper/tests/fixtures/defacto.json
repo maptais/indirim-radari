@@ -23,7 +23,7 @@
   ],
   "responses": {
     "listings": {
-      "/Catalog/PartialIndexScrollResult?page=1&fx_c1=1&sortorder=0&pageSize=24": {
+      "/Catalog/PartialIndexScrollResult?page=1&fx_c1=1&fx_sb1=280&sortorder=0&pageSize=24": {
         "Data": {
           "SearchResponse": {
             "Documents": [
@@ -51,7 +51,7 @@
           }
         }
       },
-      "/Catalog/PartialIndexScrollResult?page=1&fx_c1=2&sortorder=0&pageSize=24": {
+      "/Catalog/PartialIndexScrollResult?page=1&fx_c1=2&fx_sb1=280&sortorder=0&pageSize=24": {
         "Data": {
           "SearchResponse": {
             "Documents": [
@@ -74,6 +74,20 @@
                 "ProductPriceInclTax": 299.9
               }
             ]
+          }
+        }
+      },
+      "/Catalog/PartialIndexScrollResult?page=1&fx_c1=1&sortorder=6&pageSize=24": {
+        "Data": {
+          "SearchResponse": {
+            "Documents": []
+          }
+        }
+      },
+      "/Catalog/PartialIndexScrollResult?page=1&fx_c1=2&sortorder=6&pageSize=24": {
+        "Data": {
+          "SearchResponse": {
+            "Documents": []
           }
         }
       }

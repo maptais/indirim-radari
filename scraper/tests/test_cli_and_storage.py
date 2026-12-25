@@ -39,6 +39,7 @@ class _HealthyScraper(BaseScraper):
             title="Sağlıklı Ürün",
             gender="men",
             product_url=f"https://{self.brand_config.allowed_domains[0]}/ok-1",
+            list_price="699.00",
             current_price="450.00",
             sizes=[{"size": "M", "status": "in_stock", "qty": 4}],
         )

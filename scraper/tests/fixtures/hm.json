@@ -45,12 +45,13 @@
             "gender": "unisex",
             "categoryName": "Unisex / Aksesuar",
             "link": "/tr_tr/productpage.hm-u-301.html",
-            "price": "349,00 TL",
+            "price": "499,00 TL",
             "image": [
               {
                 "src": "//lp2.hm.com/hmgoepprod/hm-u-301.jpg"
               }
-            ]
+            ],
+            "redPrice": "349,00 TL"
           }
         ]
       },

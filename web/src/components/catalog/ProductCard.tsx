@@ -84,6 +84,24 @@ export function ProductCard({
   );
   const showLowStock =
     product.hasCriticalStock && product.criticalSizes.length > 0;
+  const displayDiscountPercent = Math.round(
+    product.effectiveDiscountPercent > 0
+      ? product.effectiveDiscountPercent
+      : product.listDiscountRate > 0
+        ? product.listDiscountRate
+        : product.discountRate
+  );
+  const compareAtPrice =
+    product.compareAtPrice ??
+    (product.listPrice !== null && product.listPrice > product.currentPrice
+      ? product.listPrice
+      : product.hasVerifiedDiscount && product.prevVerifiedPrice !== null
+        ? product.prevVerifiedPrice
+        : null);
+  const showDiscountBadge =
+    displayDiscountPercent >= 1 &&
+    compareAtPrice !== null &&
+    compareAtPrice > product.currentPrice;
 
   const mediaContent =
     showImage && product.imageUrl ? (
@@ -123,10 +141,10 @@ export function ProductCard({
           mediaContent
         )}
 
-        {/* Yalnızca doğrulanmış gerçek indirim etiketi (#DC2626) */}
-        {product.hasVerifiedDiscount ? (
-          <span className="pointer-events-none absolute left-2 top-2 rounded-none bg-[var(--sale-red)] px-2 py-1 text-[11px] font-medium leading-[14px] tracking-[0.06em] text-[var(--on-sale-red)] tabular-nums sm:text-[12px]">
-            -%{Math.round(product.discountRate)}
+        {/* İndirim oranı etiketi (#DC2626) — list_price > current_price olduğunda hemen görünür */}
+        {showDiscountBadge ? (
+          <span className="pointer-events-none absolute left-2 top-2 rounded-none bg-[var(--sale-red)] px-2 py-1 text-[11px] font-semibold leading-[14px] tracking-[0.06em] text-[var(--on-sale-red)] tabular-nums sm:text-[12px]">
+            -%{displayDiscountPercent}
           </span>
         ) : null}
 
@@ -163,18 +181,18 @@ export function ProductCard({
 
       {/* Görsel Altı Minimalist Bilgi Bloğu */}
       <div className="flex min-w-0 flex-col gap-1 pt-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-[11px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[var(--text-muted)] sm:text-[12px]">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-[11px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[var(--text-muted)] sm:text-[12px]">
             {product.brandName}
           </span>
           {showLowStock ? (
-            <span className="shrink-0 text-[11px] font-medium leading-[14px] tracking-[0.04em] text-[var(--text-muted)] sm:text-[12px]">
+            <span className="shrink-0 whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium leading-[12px] tracking-[0.04em] text-[var(--text-secondary)] sm:text-[11px]">
               Son Adet
             </span>
           ) : null}
         </div>
 
-        <h2 className="truncate text-[13px] font-medium leading-5 text-[var(--text-primary)] sm:text-[14px]">
+        <h2 className="min-w-0 truncate text-[13px] font-medium leading-5 text-[var(--text-primary)] sm:text-[14px]">
           {product.productUrl ? (
             <a
               href={product.productUrl}
@@ -189,15 +207,19 @@ export function ProductCard({
           )}
         </h2>
 
-        {/* Tabular-nums Fiyat Satırı */}
-        <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
+        {/* Tabular-nums Çift Fiyat Satırı: Üstü çizili normal fiyat + belirgin indirimli fiyat */}
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+          {compareAtPrice !== null && compareAtPrice > product.currentPrice ? (
+            <span className="text-[12px] leading-[18px] text-[var(--text-muted)] line-through sm:text-[13px]">
+              {formatPrice(compareAtPrice, product.currency)}
+            </span>
+          ) : null}
           <span className="text-[13px] font-semibold leading-5 text-[var(--text-primary)] sm:text-[14px]">
             {formatPrice(product.currentPrice, product.currency)}
           </span>
-          {product.hasVerifiedDiscount &&
-          product.prevVerifiedPrice !== null ? (
-            <span className="text-[12px] leading-[18px] text-[var(--text-muted)] line-through sm:text-[13px]">
-              {formatPrice(product.prevVerifiedPrice, product.currency)}
+          {showDiscountBadge ? (
+            <span className="text-[11px] font-semibold leading-[14px] text-[var(--sale-red)]">
+              -%{displayDiscountPercent}
             </span>
           ) : null}
         </div>
@@ -206,7 +228,7 @@ export function ProductCard({
         {visibleSizes.length > 0 ? (
           <div
             aria-label="Stokta olan bedenler"
-            className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-0.5 text-[11px] font-medium leading-[14px] tracking-[0.08em] text-[var(--text-muted)] tabular-nums sm:text-[12px]"
+            className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 overflow-hidden pt-0.5 text-[11px] font-medium leading-[14px] tracking-[0.06em] text-[var(--text-muted)] tabular-nums sm:text-[12px]"
           >
             {visibleSizes.map((size) => {
               const isCritical = criticalSet.has(size);
@@ -216,8 +238,8 @@ export function ProductCard({
                   title={isCritical ? `${size} — Son adet` : size}
                   className={
                     isCritical
-                      ? "text-[var(--text-primary)] underline underline-offset-2"
-                      : undefined
+                      ? "max-w-full truncate text-[var(--text-primary)] underline underline-offset-2"
+                      : "max-w-full truncate"
                   }
                 >
                   {size}
@@ -228,7 +250,7 @@ export function ProductCard({
               );
             })}
             {hiddenSizeCount > 0 ? (
-              <span className="text-[var(--text-muted)]">
+              <span className="shrink-0 text-[var(--text-muted)]">
                 +{hiddenSizeCount}
               </span>
             ) : null}

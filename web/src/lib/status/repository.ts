@@ -31,6 +31,7 @@ const SAFE_ERROR_CODE_LABELS: Readonly<Record<string, string>> = {
   BUDGET_EXHAUSTED: "210 sn tarama bütçesi doldu",
   SOFT_BUDGET_EXHAUSTED: "210 sn tarama bütçesi doldu",
   SCRAPE_TRUNCATED: "Katalog sınırı aktif · Güncel veri korundu",
+  NO_ACTIVE_DISCOUNTS: "Aktif indirim bulunamadı · Takip sürüyor",
   EXCESSIVE_DEACTIVATION_DROP: "Ani düşüş koruması aktif · Mevcut veri korundu",
   EMPTY_SCRAPE_RESULT: "Tarama geçerli ürün döndürmedi",
   ANTI_BOT_CHALLENGE: "Kaynak site anti-bot doğrulaması döndürdü",
@@ -130,6 +131,40 @@ export function getSafeErrorCodeLabel(code: string | null): string | null {
  * - `error`: yalnızca gerçek hatalar (`status === "failed"`, `HTTP_4xx/5xx`, `EMPTY_SCRAPE_RESULT`,
  *   `ANTI_BOT_CHALLENGE` vb.)
  */
+/**
+ * Markanın `/status` sunumunda yeşil `Çevrimiçi` olarak gösterilip gösterilmeyeceğini belirler:
+ * - `complete` taramalar,
+ * - Bilinçli katalog sınırında (`SCRAPE_TRUNCATED`) ürün çekerek hatasız tamamlanan taramalar,
+ * - Aktif indirimi bulunmayan ancak hatasız taranan markalar (`NO_ACTIVE_DISCOUNTS`).
+ */
+export function isHealthyOnlineBrandStatus(
+  brand: Pick<
+    BrandScrapeStatus,
+    "enabled" | "status" | "budgetExhausted" | "errorCode" | "scrapedCount" | "activeProductCount"
+  >
+): boolean {
+  if (!brand.enabled || brand.status === "disabled") {
+    return false;
+  }
+  if (brand.status === "complete") {
+    return true;
+  }
+  if (brand.status !== "partial" || brand.budgetExhausted) {
+    return false;
+  }
+  const upperCode = brand.errorCode ? brand.errorCode.toUpperCase() : "";
+  if (
+    upperCode === "SCRAPE_TRUNCATED" &&
+    (brand.scrapedCount > 0 || brand.activeProductCount > 0)
+  ) {
+    return true;
+  }
+  if (upperCode === "NO_ACTIVE_DISCOUNTS") {
+    return true;
+  }
+  return false;
+}
+
 export function resolveBrandStatusNote(
   brand: Pick<
     BrandScrapeStatus,
@@ -157,6 +192,14 @@ export function resolveBrandStatusNote(
     return {
       tone: "neutral",
       text: "Katalog sınırı aktif · Güncel veri korundu",
+      isCode: false,
+    };
+  }
+
+  if (brand.status !== "failed" && upperCode === "NO_ACTIVE_DISCOUNTS") {
+    return {
+      tone: "neutral",
+      text: "Aktif indirim bulunamadı · Takip sürüyor",
       isCode: false,
     };
   }
@@ -261,6 +304,8 @@ export function buildBrandGroupStatuses(
   let disabledCount = 0;
   let completeCount = 0;
   let partialCount = 0;
+  let onlineCount = 0;
+  let warningPartialCount = 0;
   let failedCount = 0;
   let noDataCount = 0;
   let budgetExhaustedCount = 0;
@@ -348,12 +393,29 @@ export function buildBrandGroupStatuses(
       const budgetExhausted = row.budget_exhausted === true;
       const safeErrorCode = sanitizeSafeErrorCode(row.error_code);
 
+      const scrapedCount = toNonNegativeInt(row.scraped_count);
+
       if (status === "complete") {
         groupComplete += 1;
         completeCount += 1;
+        onlineCount += 1;
       } else if (status === "partial") {
         groupPartial += 1;
         partialCount += 1;
+        if (
+          isHealthyOnlineBrandStatus({
+            enabled: true,
+            status,
+            budgetExhausted,
+            errorCode: safeErrorCode,
+            scrapedCount,
+            activeProductCount,
+          })
+        ) {
+          onlineCount += 1;
+        } else {
+          warningPartialCount += 1;
+        }
       } else {
         groupFailed += 1;
         failedCount += 1;
@@ -380,7 +442,7 @@ export function buildBrandGroupStatuses(
         startedAt,
         finishedAt,
         durationMs: toOptionalDurationMs(row.duration_ms),
-        scrapedCount: toNonNegativeInt(row.scraped_count),
+        scrapedCount,
         upsertedCount: toNonNegativeInt(row.upserted_count),
         deactivatedCount: toNonNegativeInt(row.deactivated_count),
         eventsCreatedCount: toNonNegativeInt(row.events_created_count),
@@ -419,6 +481,8 @@ export function buildBrandGroupStatuses(
       disabledCount,
       completeCount,
       partialCount,
+      onlineCount,
+      warningPartialCount,
       failedCount,
       noDataCount,
       budgetExhaustedCount,
@@ -458,31 +522,64 @@ export class SupabaseStatusRepository implements StatusRepository {
   }
 
   async fetchCatalogSummary(): Promise<StatusCatalogSummary> {
-    const [totalRes, discountedRes, criticalRes] = await Promise.all([
-      this.client
-        .from("products")
-        .select(STATUS_PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
-        .eq("is_active", true),
-      this.client
-        .from("products")
-        .select(STATUS_PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
-        .eq("is_active", true)
-        .gt("discount_rate", 0),
-      this.client
-        .from("products")
-        .select(STATUS_PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
-        .eq("is_active", true)
-        .eq("has_critical_stock", true),
-    ]);
+    const [totalRes, verifiedRes, storeDiscountedRes, criticalRes, ratesRes] =
+      await Promise.all([
+        this.client
+          .from("products")
+          .select(STATUS_PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
+          .eq("is_active", true),
+        this.client
+          .from("products")
+          .select(STATUS_PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
+          .eq("is_active", true)
+          .gt("discount_rate", 0),
+        this.client
+          .from("products")
+          .select(STATUS_PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
+          .eq("is_active", true)
+          .gt("list_discount_rate", 0),
+        this.client
+          .from("products")
+          .select(STATUS_PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
+          .eq("is_active", true)
+          .eq("has_critical_stock", true),
+        this.client
+          .from("products")
+          .select("list_discount_rate,discount_rate")
+          .eq("is_active", true)
+          .gt("list_discount_rate", 0)
+          .range(0, 1999),
+      ]);
 
-    if (totalRes.error || discountedRes.error || criticalRes.error) {
+    if (totalRes.error || verifiedRes.error || criticalRes.error) {
       throw new Error("STATUS_CATALOG_SUMMARY_FAILED");
     }
 
+    const rateRows = (ratesRes.data ?? []) as Array<{
+      list_discount_rate?: number | string | null;
+      discount_rate?: number | string | null;
+    }>;
+    let sum = 0;
+    let cnt = 0;
+    for (const r of rateRows) {
+      const val = Number(r.list_discount_rate) || Number(r.discount_rate) || 0;
+      if (val > 0) {
+        sum += val;
+        cnt += 1;
+      }
+    }
+
+    const totalActive = totalRes.count ?? 0;
+    const discountedProductCount = storeDiscountedRes.error
+      ? totalActive
+      : (storeDiscountedRes.count ?? 0);
+
     return {
-      totalActive: totalRes.count ?? 0,
-      verifiedDiscountCount: discountedRes.count ?? 0,
+      totalActive,
+      verifiedDiscountCount: verifiedRes.count ?? 0,
       criticalStockCount: criticalRes.count ?? 0,
+      discountedProductCount,
+      averageDiscountPercent: cnt > 0 ? Math.round(sum / cnt) : 0,
     };
   }
 }

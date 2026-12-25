@@ -489,6 +489,8 @@ const rawCreateSchema = z
     min_discount: minDiscountSchema.optional(),
     notify_price_drop: z.boolean().optional(),
     notify_critical_stock: z.boolean().optional(),
+    notify_saved_price_drop: z.boolean().optional(),
+    notify_saved_reminder: z.boolean().optional(),
   })
   .strict();
 
@@ -506,6 +508,8 @@ export interface ValidatedCreateSubscriptionInput {
   min_discount: number;
   notify_price_drop: boolean;
   notify_critical_stock: boolean;
+  notify_saved_price_drop: boolean;
+  notify_saved_reminder: boolean;
 }
 
 export function parseCreateSubscriptionPayload(
@@ -566,8 +570,10 @@ export function parseCreateSubscriptionPayload(
       shoe_sizes: shoeSizes,
       brands: v.brands ?? [],
       min_discount: v.min_discount ?? 0,
-      notify_price_drop: v.notify_price_drop ?? true,
-      notify_critical_stock: v.notify_critical_stock ?? true,
+      notify_price_drop: v.notify_price_drop ?? v.notify_saved_price_drop ?? true,
+      notify_critical_stock: v.notify_critical_stock ?? false,
+      notify_saved_price_drop: v.notify_saved_price_drop ?? v.notify_price_drop ?? true,
+      notify_saved_reminder: v.notify_saved_reminder ?? true,
     },
   };
 }
@@ -587,6 +593,8 @@ const rawPatchSchema = z
     min_discount: minDiscountSchema.optional(),
     notify_price_drop: z.boolean().optional(),
     notify_critical_stock: z.boolean().optional(),
+    notify_saved_price_drop: z.boolean().optional(),
+    notify_saved_reminder: z.boolean().optional(),
   })
   .strict();
 
@@ -603,6 +611,8 @@ export interface ValidatedPatchSubscriptionInput {
     min_discount?: number;
     notify_price_drop?: boolean;
     notify_critical_stock?: boolean;
+    notify_saved_price_drop?: boolean;
+    notify_saved_reminder?: boolean;
   };
 }
 
@@ -646,6 +656,12 @@ export function parsePatchSubscriptionPayload(
   }
   if (v.notify_critical_stock !== undefined) {
     patch.notify_critical_stock = v.notify_critical_stock;
+  }
+  if (v.notify_saved_price_drop !== undefined) {
+    patch.notify_saved_price_drop = v.notify_saved_price_drop;
+  }
+  if (v.notify_saved_reminder !== undefined) {
+    patch.notify_saved_reminder = v.notify_saved_reminder;
   }
 
   if (Object.keys(patch).length === 0) {

@@ -101,9 +101,9 @@ INDEPENDENT_SHOES_SPECS: dict[str, ShoeBrandSpec] = {
         slug="barcin",
         cdn_host="9b6e8d-barcin.akinoncloudcdn.com",
         section_paths=(
-            ("men", "/erkek-ayakkabi/?format=json"),
-            ("women", "/kadin-ayakkabi/?format=json"),
-            ("unisex", "/ayakkabi/?format=json"),
+            ("men", "/erkek-ayakkabi/?format=json&sorter=indirim-oranina-gore"),
+            ("women", "/kadin-ayakkabi/?format=json&sorter=indirim-oranina-gore"),
+            ("unisex", "/ayakkabi/?format=json&sorter=indirim-oranina-gore"),
         ),
         detail_path_template="/urun/{external_id}/?format=json",
         listing_mode="json",
@@ -112,8 +112,11 @@ INDEPENDENT_SHOES_SPECS: dict[str, ShoeBrandSpec] = {
         slug="sportive",
         cdn_host="0990b9-sportive.akinoncloudcdn.com",
         section_paths=(
-            ("men", "/erkek-spor-ayakkabi/?format=json"),
-            ("women", "/kadin-spor-ayakkabi/?format=json"),
+            ("men", "/outlet/?format=json&attributes_integration_urun_grup=1&category_ids=45"),
+            ("women", "/outlet/?format=json&attributes_integration_urun_grup=1&category_ids=2"),
+            ("unisex", "/outlet/?format=json&attributes_integration_urun_grup=1"),
+            ("men", "/erkek-spor-ayakkabi/?format=json&sorter=smart-indirim"),
+            ("women", "/kadin-spor-ayakkabi/?format=json&sorter=smart-indirim"),
         ),
         detail_path_template="/urun/{external_id}/?format=json",
         listing_mode="json",
@@ -133,9 +136,11 @@ INDEPENDENT_SHOES_SPECS: dict[str, ShoeBrandSpec] = {
         slug="sneaksup",
         cdn_host="img-phantomsneaksup.sm.mncdn.com",
         section_paths=(
+            ("men", "/sezon-sonu-indirimi-erkek"),
+            ("women", "/sezon-sonu-indirimi-kadin"),
+            ("unisex", "/unisex-ayakkabi"),
             ("men", "/erkek-ayakkabi"),
             ("women", "/kadin-ayakkabi"),
-            ("unisex", "/unisex-ayakkabi"),
         ),
         detail_path_template="/{external_id}",
         listing_mode="sneaksup_next",
@@ -661,7 +666,7 @@ class IndependentShoesBaseScraper(BaseScraper):
         brand_config: BrandConfig,
         *,
         spec: ShoeBrandSpec | None = None,
-        max_pages_per_gender: int = 6,
+        max_pages_per_gender: int = 8,
         live_detail_cap: int = 12,
         **kwargs: Any,
     ) -> None:
@@ -952,6 +957,8 @@ class IndependentShoesBaseScraper(BaseScraper):
         seen_ids: set[str] = set()
         visited_urls: set[str] = set()
         succeeded_pages = 0
+        yielded_count = 0
+        is_live = self.http._transport is None
         last_404_exc: httpx.HTTPStatusError | None = None
 
         while queue:
@@ -961,7 +968,6 @@ class IndependentShoesBaseScraper(BaseScraper):
             visited_urls.add(page_url)
 
             self.budget.ensure_budget()
-            is_live = self.http._transport is None
             response = self.http.request(
                 "GET",
                 page_url,
@@ -1019,6 +1025,9 @@ class IndependentShoesBaseScraper(BaseScraper):
                 if candidate is None or candidate.external_id in seen_ids:
                     continue
                 seen_ids.add(candidate.external_id)
+                if is_live and not self.is_qualifying_discounted_candidate(candidate):
+                    continue
+                yielded_count += 1
                 yield candidate
 
             if next_url:
@@ -1031,6 +1040,8 @@ class IndependentShoesBaseScraper(BaseScraper):
 
         if succeeded_pages == 0 and last_404_exc is not None:
             raise last_404_exc
+        if is_live and yielded_count == 0 and succeeded_pages > 0:
+            self.mark_no_active_discounts()
 
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
         is_live = self.http._transport is None

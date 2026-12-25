@@ -95,6 +95,8 @@ export interface StatusCatalogSummary {
   totalActive: number;
   verifiedDiscountCount: number;
   criticalStockCount: number;
+  discountedProductCount?: number;
+  averageDiscountPercent?: number;
 }
 
 export interface StatusOverviewSummary {
@@ -104,6 +106,8 @@ export interface StatusOverviewSummary {
   disabledCount: number;
   completeCount: number;
   partialCount: number;
+  onlineCount?: number;
+  warningPartialCount?: number;
   failedCount: number;
   noDataCount: number;
   budgetExhaustedCount: number;

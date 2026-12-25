@@ -414,6 +414,34 @@ export function sanitizeCatalogProduct(
     prevVerifiedPrice !== null &&
     prevVerifiedPrice > currentPrice;
 
+  const computedListDiscount =
+    listPrice !== null && listPrice > currentPrice
+      ? listDiscountRate > 0
+        ? listDiscountRate
+        : Math.min(
+            100,
+            Math.max(
+              0,
+              Math.round(((listPrice - currentPrice) / listPrice) * 10000) / 100
+            )
+          )
+      : 0;
+
+  const hasStoreDiscount =
+    listPrice !== null && listPrice > currentPrice && computedListDiscount > 0;
+
+  const effectiveDiscountPercent = hasStoreDiscount
+    ? computedListDiscount
+    : hasVerifiedDiscount
+      ? discountRate
+      : 0;
+
+  const compareAtPrice = hasStoreDiscount
+    ? listPrice
+    : hasVerifiedDiscount
+      ? prevVerifiedPrice
+      : null;
+
   const productBucket = classifyProductSizeBucket({
     title: typeof row.title === "string" ? row.title : "",
     category_type: row.category_type,
@@ -449,7 +477,10 @@ export function sanitizeCatalogProduct(
     currentPrice,
     prevVerifiedPrice: hasVerifiedDiscount ? prevVerifiedPrice : null,
     discountRate: hasVerifiedDiscount ? discountRate : 0,
-    listDiscountRate,
+    listDiscountRate: computedListDiscount,
+    effectiveDiscountPercent,
+    compareAtPrice,
+    hasStoreDiscount,
     hasVerifiedDiscount,
     inStockSizes,
     criticalSizes,

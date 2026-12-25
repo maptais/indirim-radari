@@ -92,19 +92,30 @@ TRENDYOL_BRAND_SPECS: dict[str, TrendyolBrandSpec] = {
         slug="trendyolmilla",
         forced_gender="women",
         section_paths=(
-            ("women", "/kadin-x-g1?pi=1"),
-            ("women", "/trendyolmilla-x-b101476?pi=1"),
-            ("women", "/trendyolmilla-kadin-x-b101476-g1?pi=1"),
+            ("women", "/kadin-x-g1?fl=indirimli-urunler&pi=1"),
+            ("women", "/trendyolmilla-kadin-x-b101476-g1?fl=indirimli-urunler&pi=1"),
+            ("women", "/kadin-outlet-x-g1?pi=1"),
         ),
     ),
     "trendyolman": TrendyolBrandSpec(
         slug="trendyolman",
         forced_gender="men",
         section_paths=(
+            ("men", "/trendyol-man-erkek-x-b103500-g2?fl=indirimli-urunler&pi=1"),
+            ("men", "/trendyol-man-x-b103500?fl=indirimli-urunler&pi=1"),
             ("men", "/erkek-x-g2?pi=1"),
-            ("men", "/trendyol-man-x-b103500?pi=1"),
-            ("men", "/trendyol-man-erkek-x-b103500-g2?pi=1"),
         ),
+    ),
+}
+
+# Canlı taramada ek indirimli SSR sayfaları (mock fixture testlerini etkilemez).
+LIVE_TRENDYOL_EXTRA_PATHS: dict[str, tuple[tuple[str, str], ...]] = {
+    "trendyolmilla": (
+        ("women", "/sr?q=indirim&pi=1"),
+        ("women", "/kadin-gomlek-x-g1-c75?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-elbise-x-g1-c56?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-tisort-x-g1-c73?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-bluz-x-g1-c1019?fl=indirimli-urunler&pi=1"),
     ),
 }
 
@@ -228,7 +239,7 @@ class TrendyolBaseScraper(BaseScraper):
         brand_config: BrandConfig,
         *,
         spec: TrendyolBrandSpec | None = None,
-        max_pages_per_gender: int = 5,
+        max_pages_per_gender: int = 8,
         live_detail_cap: int = 4,
         inter_brand_delay_seconds: float = 3.0,
         listing_jitter_range: tuple[float, float] = (0.15, 0.4),
@@ -521,6 +532,13 @@ class TrendyolBaseScraper(BaseScraper):
         if not title:
             return None
 
+        folded_brand = fold_turkish_text(brand_label)
+        if folded_brand:
+            if "home" in folded_brand or "kids" in folded_brand or "cocuk" in folded_brand:
+                return None
+            if self.spec.forced_gender == "women" and "man" in folded_brand.split():
+                return None
+
         current_price, list_price = self._extract_prices(item)
         sizes = self._extract_sizes(item)
 
@@ -618,15 +636,20 @@ class TrendyolBaseScraper(BaseScraper):
         self._live_detail_fetched = 0
         self._detail_rate_limited = False
 
+        is_live = self.http._transport is None
+        section_paths = list(self.spec.section_paths)
+        if is_live and self.brand_config.slug in LIVE_TRENDYOL_EXTRA_PATHS:
+            section_paths = list(LIVE_TRENDYOL_EXTRA_PATHS[self.brand_config.slug]) + section_paths
+
         queue: deque[tuple[str, str, int]] = deque(
             (gender, urljoin(f"{self._api_origin}/", path.lstrip("/")), 1)
-            for gender, path in self.spec.section_paths
+            for gender, path in section_paths
             if gender in ADULT_GENDERS
         )
         seen_ids: set[str] = set()
         visited_urls: set[str] = set()
-        is_live = self.http._transport is None
         last_429_response: Any = None
+        yielded_count = 0
 
         while queue:
             gender, page_url, page_num = queue.popleft()
@@ -634,12 +657,12 @@ class TrendyolBaseScraper(BaseScraper):
                 continue
             visited_urls.add(page_url)
 
-            if is_live and seen_ids and self.budget.remaining() < 35.0:
+            if is_live and yielded_count > 0 and self.budget.remaining() < 35.0:
                 logger.info(
-                    "Trendyol liste bütçe rezervine ulaşıldı (%s, kalan=%.1f sn); %d ürün korunuyor.",
+                    "Trendyol liste bütçe rezervine ulaşıldı (%s, kalan=%.1f sn); %d indirimli ürün korunuyor.",
                     self.brand_config.slug,
                     self.budget.remaining(),
-                    len(seen_ids),
+                    yielded_count,
                 )
                 self.mark_truncated("budget_reserve")
                 break
@@ -650,9 +673,9 @@ class TrendyolBaseScraper(BaseScraper):
                 last_429_response = response
                 if seen_ids:
                     logger.warning(
-                        "Trendyol liste isteği 429 hız sınırına ulaştı (%s); toplanan %d ürün korunuyor.",
+                        "Trendyol liste isteği 429 hız sınırına ulaştı (%s); toplanan %d indirimli ürün korunuyor.",
                         self.brand_config.slug,
-                        len(seen_ids),
+                        yielded_count,
                     )
                     self.mark_truncated("rate_limited_429")
                     break
@@ -675,16 +698,19 @@ class TrendyolBaseScraper(BaseScraper):
                 raw_items = extract_trendyol_ssr_products(body_text)
                 next_url = _set_pi_param(page_url, page_num + 1) if len(raw_items) >= 24 else None
 
-            new_in_page = 0
+            raw_new_in_page = 0
             for raw_item in raw_items:
                 candidate = self._build_candidate(raw_item, section_gender=gender)
                 if candidate is None or candidate.external_id in seen_ids:
                     continue
                 seen_ids.add(candidate.external_id)
-                new_in_page += 1
+                raw_new_in_page += 1
+                if is_live and not self.is_qualifying_discounted_candidate(candidate):
+                    continue
+                yielded_count += 1
                 yield candidate
 
-            if next_url and new_in_page > 0:
+            if next_url and raw_new_in_page > 0:
                 resolved_next = self._safe_allowed_url(next_url, base_origin=self._api_origin)
                 if resolved_next and resolved_next not in visited_urls:
                     if page_num < self.max_pages_per_gender:
@@ -694,6 +720,8 @@ class TrendyolBaseScraper(BaseScraper):
 
         if not seen_ids and last_429_response is not None:
             last_429_response.raise_for_status()
+        if is_live and yielded_count == 0 and seen_ids:
+            self.mark_no_active_discounts()
 
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
         if self._detail_rate_limited:

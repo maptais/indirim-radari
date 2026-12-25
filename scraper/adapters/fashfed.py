@@ -45,6 +45,14 @@ DEFAULT_FASHFED_SECTION_PATHS: tuple[tuple[str, str], ...] = (
     ("unisex", "/ayakkabi/?format=json"),
 )
 
+LIVE_FASHFED_SALE_PATHS: tuple[tuple[str, str], ...] = (
+    ("unisex", "/flash-indirim/?format=json"),
+    ("unisex", "/lacoste-indirim/?format=json"),
+    ("men", "/erkek/?format=json"),
+    ("women", "/kadin/?format=json"),
+    ("unisex", "/ayakkabi/?format=json"),
+)
+
 _SHOE_KEYWORDS_RE = re.compile(
     r"\b(?:"
     r"ayakkabi|sneaker|sneakers|bot|cizme|terlik|sandalet|loafer|espadril|krampon|"
@@ -288,7 +296,7 @@ class FashFedScraper(BaseScraper):
         brand_config: BrandConfig,
         *,
         section_paths: Sequence[tuple[str, str]] = DEFAULT_FASHFED_SECTION_PATHS,
-        max_pages_per_gender: int = 6,
+        max_pages_per_gender: int = 8,
         live_detail_cap: int = 12,
         **kwargs: Any,
     ) -> None:
@@ -545,17 +553,24 @@ class FashFedScraper(BaseScraper):
         return products, next_str
 
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
-        """Yetişkin `men`/`women`/`unisex` sayfalarını dönüşümlü (round-robin) tarar."""
+        """Yetişkin indirim/kampanya ve kategori sayfalarını dönüşümlü (round-robin) tarar."""
         self.http.warmup(self.brand_config.base_url)
         self._live_detail_fetched = 0
+        is_live = self.http._transport is None
+        active_paths = (
+            LIVE_FASHFED_SALE_PATHS
+            if (is_live and self.section_paths == DEFAULT_FASHFED_SECTION_PATHS)
+            else self.section_paths
+        )
 
         queue: deque[tuple[str, str, int]] = deque(
             (gender, urljoin(f"{self._origin}/", path.lstrip("/")), 1)
-            for gender, path in self.section_paths
+            for gender, path in active_paths
         )
         seen_ids: set[str] = set()
         visited_urls: set[str] = set()
         succeeded_pages = 0
+        yielded_count = 0
         last_404_exc: httpx.HTTPStatusError | None = None
 
         while queue:
@@ -586,6 +601,9 @@ class FashFedScraper(BaseScraper):
                 if candidate.external_id in seen_ids:
                     continue
                 seen_ids.add(candidate.external_id)
+                if is_live and not self.is_qualifying_discounted_candidate(candidate):
+                    continue
+                yielded_count += 1
                 yield candidate
 
             if next_url:
@@ -598,6 +616,8 @@ class FashFedScraper(BaseScraper):
 
         if succeeded_pages == 0 and last_404_exc is not None:
             raise last_404_exc
+        if is_live and yielded_count == 0 and succeeded_pages > 0:
+            self.mark_no_active_discounts()
 
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
         """Ürün detayından (JSON veya Akinon RSC HTML) giyim/ayakkabı beden ve stok bilgisini zenginleştirir."""

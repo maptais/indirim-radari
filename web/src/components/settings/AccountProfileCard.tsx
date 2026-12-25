@@ -227,7 +227,7 @@ function AuthenticatedProfileEditor({
           <p className="text-[13px] text-[var(--text-muted)]">
             {email ?? "Giriş yapılmış hesap"} ·{" "}
             <Link
-              href="/?view=saved"
+              href="/saved"
               className="font-medium text-[var(--text-primary)] underline underline-offset-4"
             >
               {savedCount} kaydedilen ürün

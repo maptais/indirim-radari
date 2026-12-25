@@ -285,6 +285,8 @@ export async function handleCreateSubscription(
         min_discount: input.min_discount,
         notify_price_drop: input.notify_price_drop,
         notify_critical_stock: input.notify_critical_stock,
+        notify_saved_price_drop: input.notify_saved_price_drop,
+        notify_saved_reminder: input.notify_saved_reminder,
       });
 
       return jsonNoStore(
@@ -317,6 +319,8 @@ export async function handleCreateSubscription(
       min_discount: input.min_discount,
       notify_price_drop: input.notify_price_drop,
       notify_critical_stock: input.notify_critical_stock,
+      notify_saved_price_drop: input.notify_saved_price_drop,
+      notify_saved_reminder: input.notify_saved_reminder,
     });
 
     return jsonNoStore(
@@ -645,8 +649,8 @@ export async function handleTestPush(
       },
       {
         title: "İndirim Radarı — Test Bildirimi",
-        body: "Harika! Bu cihaz doğrulanmış indirim ve kritik stok bildirimlerini almaya hazır.",
-        url: "/settings",
+        body: "Harika! Kaydettiğiniz ürünlerde tekrar fiyat düşüşü ve 3 günlük indirim hatırlatmalarını almaya hazırsınız.",
+        url: "/saved",
         tag: "indirim-radari-test",
         type: "test",
       }

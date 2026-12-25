@@ -27,6 +27,8 @@ export interface PublicSubscriptionSummary {
   min_discount: number;
   notify_price_drop: boolean;
   notify_critical_stock: boolean;
+  notify_saved_price_drop?: boolean;
+  notify_saved_reminder?: boolean;
   is_active: boolean;
   last_test_push_at: string | null;
   created_at: string;
@@ -65,6 +67,8 @@ export interface CreateSubscriptionRowInput {
   min_discount: number;
   notify_price_drop: boolean;
   notify_critical_stock: boolean;
+  notify_saved_price_drop?: boolean;
+  notify_saved_reminder?: boolean;
 }
 
 export interface UpdateSubscriptionPreferencesInput {
@@ -79,6 +83,8 @@ export interface UpdateSubscriptionPreferencesInput {
   min_discount?: number;
   notify_price_drop?: boolean;
   notify_critical_stock?: boolean;
+  notify_saved_price_drop?: boolean;
+  notify_saved_reminder?: boolean;
 }
 
 export interface ReactivateSubscriptionInput extends UpdateSubscriptionPreferencesInput {
@@ -130,6 +136,8 @@ export function toPublicSubscriptionSummary(
     min_discount: row.min_discount,
     notify_price_drop: row.notify_price_drop,
     notify_critical_stock: row.notify_critical_stock,
+    notify_saved_price_drop: row.notify_saved_price_drop ?? row.notify_price_drop ?? true,
+    notify_saved_reminder: row.notify_saved_reminder ?? true,
     is_active: row.is_active,
     last_test_push_at: row.last_test_push_at,
     created_at: row.created_at,
@@ -264,6 +272,8 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
       min_discount: input.min_discount,
       notify_price_drop: input.notify_price_drop,
       notify_critical_stock: input.notify_critical_stock,
+      notify_saved_price_drop: input.notify_saved_price_drop ?? input.notify_price_drop ?? true,
+      notify_saved_reminder: input.notify_saved_reminder ?? true,
       is_active: true,
       deactivated_reason: null,
     };
@@ -322,6 +332,12 @@ export class SupabasePushRepository implements PushSubscriptionRepository {
     }
     if (input.notify_critical_stock !== undefined) {
       updatePayload.notify_critical_stock = input.notify_critical_stock;
+    }
+    if (input.notify_saved_price_drop !== undefined) {
+      updatePayload.notify_saved_price_drop = input.notify_saved_price_drop;
+    }
+    if (input.notify_saved_reminder !== undefined) {
+      updatePayload.notify_saved_reminder = input.notify_saved_reminder;
     }
 
     const { data, error } = await this.client

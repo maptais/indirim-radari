@@ -35,6 +35,7 @@ class _MidFailDetailScraper(BaseScraper):
                 title=f"Yetişkin Ürün {idx}",
                 gender=gender,
                 product_url=f"https://{domain}/tr/p/live-{idx}",
+                list_price="800.00",
                 current_price="500.00",
                 sizes=[{"size": "M", "status": "in_stock", "qty": 5}],
             )

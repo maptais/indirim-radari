@@ -406,6 +406,7 @@ class _BudgetTestScraper(BaseScraper):
                 title=f"Ürün {i}",
                 gender=g,
                 product_url=f"https://{self.brand_config.allowed_domains[0]}/p/{i}",
+                list_price="800.00",
                 current_price="500.00",
                 sizes=[{"size": "M", "status": "in_stock", "qty": 5}],
             )

@@ -11,8 +11,16 @@
         "prev_price_at": null,
         "critical_sizes": [],
         "sizes": [
-          {"size": "S", "status": "in_stock", "qty": 10},
-          {"size": "M", "status": "in_stock", "qty": 8}
+          {
+            "size": "S",
+            "status": "in_stock",
+            "qty": 10
+          },
+          {
+            "size": "M",
+            "status": "in_stock",
+            "qty": 8
+          }
         ]
       },
       {
@@ -22,10 +30,20 @@
         "current_price": "800.00",
         "prev_verified_price": "1000.00",
         "prev_price_at": "2026-12-14T10:00:00+00:00",
-        "critical_sizes": ["M"],
+        "critical_sizes": [
+          "M"
+        ],
         "sizes": [
-          {"size": "M", "status": "critical", "qty": 2},
-          {"size": "L", "status": "out_of_stock", "qty": 0}
+          {
+            "size": "M",
+            "status": "critical",
+            "qty": 2
+          },
+          {
+            "size": "L",
+            "status": "out_of_stock",
+            "qty": 0
+          }
         ]
       }
     ],
@@ -39,8 +57,16 @@
         "prev_price_at": null,
         "critical_sizes": [],
         "sizes": [
-          {"size": "42", "status": "in_stock", "qty": 6},
-          {"size": "43", "status": "out_of_stock", "qty": 0}
+          {
+            "size": "42",
+            "status": "in_stock",
+            "qty": 6
+          },
+          {
+            "size": "43",
+            "status": "out_of_stock",
+            "qty": 0
+          }
         ]
       }
     ]
@@ -54,11 +80,19 @@
         "category": "Kadın / Kaban",
         "product_url": "https://www.zara.com/tr/tr/uzun-boy-yun-kaban-p01.html",
         "image_url": "https://static.zara.net/photos/zr-drop-001.jpg",
-        "list_price": 1200.00,
-        "current_price": 800.00,
+        "list_price": 1200.0,
+        "current_price": 800.0,
         "sizes": [
-          {"size": "S", "status": "in_stock", "qty": 5},
-          {"size": "M", "status": "unknown", "qty": null}
+          {
+            "size": "S",
+            "status": "in_stock",
+            "qty": 5
+          },
+          {
+            "size": "M",
+            "status": "unknown",
+            "qty": null
+          }
         ]
       },
       {
@@ -68,11 +102,19 @@
         "category": "Women / Shirts",
         "product_url": "https://www.zara.com/tr/tr/boyfriend-gomlek-p02.html",
         "image_url": "https://static.zara.net/photos/zr-same-002.jpg",
-        "list_price": 1000.00,
-        "current_price": 800.00,
+        "list_price": 1000.0,
+        "current_price": 800.0,
         "sizes": [
-          {"size": "M", "status": "critical", "qty": 2},
-          {"size": "L", "status": "out_of_stock", "qty": 0}
+          {
+            "size": "M",
+            "status": "critical",
+            "qty": 2
+          },
+          {
+            "size": "L",
+            "status": "out_of_stock",
+            "qty": 0
+          }
         ]
       },
       {
@@ -81,11 +123,19 @@
         "gender": "erkek",
         "category": "Erkek / Pantolon",
         "product_url": "https://www.zara.com/tr/tr/keten-pantolon-p03.html",
-        "list_price": 1500.00,
-        "current_price": 1199.90,
+        "list_price": 1500.0,
+        "current_price": 1199.9,
         "sizes": [
-          {"size": "32", "status": "critical", "qty": 1},
-          {"size": "34", "status": "in_stock", "qty": 9}
+          {
+            "size": "32",
+            "status": "critical",
+            "qty": 1
+          },
+          {
+            "size": "34",
+            "status": "in_stock",
+            "qty": 9
+          }
         ]
       },
       {
@@ -94,10 +144,14 @@
         "gender": "unisex",
         "category": "Aksesuar / Unisex",
         "product_url": "https://www.zara.com/tr/tr/unisex-bere-p04.html",
-        "current_price": 399.90,
+        "current_price": 399.9,
         "sizes": [
-          {"size": "STD", "status": "unknown"}
-        ]
+          {
+            "size": "STD",
+            "status": "unknown"
+          }
+        ],
+        "list_price": 549.9
       },
       {
         "external_id": "ZR-KIDS-999",
@@ -105,9 +159,13 @@
         "gender": "kids",
         "category": "Çocuk / Kız Çocuk",
         "product_url": "https://www.zara.com/tr/tr/kids/sweatshirt-p999.html",
-        "current_price": 499.90,
+        "current_price": 499.9,
         "sizes": [
-          {"size": "6-7 yaş", "status": "in_stock", "qty": 4}
+          {
+            "size": "6-7 yaş",
+            "status": "in_stock",
+            "qty": 4
+          }
         ]
       }
     ],
@@ -119,12 +177,25 @@
         "category_type": "shoes",
         "category": "Unisex / Ayakkabı",
         "product_url": "https://www.fashfed.com/unisex-klasik-sneaker-001",
-        "current_price": 2499.90,
+        "current_price": 2499.9,
         "sizes": [
-          {"size": "EU 42", "status": "in_stock", "qty": 2},
-          {"size": "43", "status": "out_of_stock", "qty": 0},
-          {"size": "44", "status": "unknown", "qty": null}
-        ]
+          {
+            "size": "EU 42",
+            "status": "in_stock",
+            "qty": 2
+          },
+          {
+            "size": "43",
+            "status": "out_of_stock",
+            "qty": 0
+          },
+          {
+            "size": "44",
+            "status": "unknown",
+            "qty": null
+          }
+        ],
+        "list_price": 3299.9
       },
       {
         "external_id": "FF-KIDS-002",
@@ -133,9 +204,13 @@
         "category_type": "shoes",
         "category": "Junior / Shoes",
         "product_url": "https://www.fashfed.com/junior/af1-gs-002",
-        "current_price": 2199.90,
+        "current_price": 2199.9,
         "sizes": [
-          {"size": "38", "status": "in_stock", "qty": 5}
+          {
+            "size": "38",
+            "status": "in_stock",
+            "qty": 5
+          }
         ]
       }
     ]

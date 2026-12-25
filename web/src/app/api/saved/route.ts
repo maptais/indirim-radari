@@ -133,10 +133,28 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
+  // Kaydedildiği andaki güncel fiyatı (`saved_price`) ürün tablosundan oku
+  const { data: productRow } = await supabase
+    .from("products")
+    .select("id,current_price")
+    .eq("id", parsed.data.product_id)
+    .maybeSingle();
+
+  const rawCurrentPrice = (productRow as { current_price?: number | string } | null)
+    ?.current_price;
+  const savedPrice =
+    rawCurrentPrice !== undefined &&
+    rawCurrentPrice !== null &&
+    Number.isFinite(Number(rawCurrentPrice)) &&
+    Number(rawCurrentPrice) > 0
+      ? Number(rawCurrentPrice)
+      : null;
+
   const { error } = await supabase.from("saved_products").upsert(
     {
       user_id: authData.user.id,
       product_id: parsed.data.product_id,
+      ...(savedPrice !== null ? { saved_price: savedPrice } : {}),
     },
     { onConflict: "user_id,product_id", ignoreDuplicates: true }
   );

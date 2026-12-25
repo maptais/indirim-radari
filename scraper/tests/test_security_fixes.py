@@ -60,12 +60,11 @@ from scraper.notifier import (
     PushEndpointBlockedError,
     PushSubscription,
     PyWebPushSender,
+    SavedProductRecord,
     SupabaseNotifierStorage,
-    VerifiedProductEvent,
     _SafePushSession,
     mask_endpoint,
-    match_event_to_subscription,
-    notify_pending_events,
+    notify_saved_products,
     sanitize_log_text,
     validate_push_endpoint,
 )
@@ -160,18 +159,6 @@ class TestFix1WebPushEndpointSSRF(unittest.TestCase):
                     )
 
     def test_subscription_loading_and_matching_filter_out_ssrf_endpoints(self) -> None:
-        event = VerifiedProductEvent(
-            id="ev-1",
-            product_id="p-1",
-            event_type="price_drop",
-            brand="zara",
-            gender="men",
-            old_price=Decimal("1000.00"),
-            new_price=Decimal("700.00"),
-            discount_rate=Decimal("30.00"),
-            dedupe_key="k1",
-            created_at=datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc),
-        )
         product = ProductSnapshot(
             id="p-1",
             brand="zara",
@@ -179,35 +166,41 @@ class TestFix1WebPushEndpointSSRF(unittest.TestCase):
             gender="men",
             category_type="clothing",
             product_url="https://www.zara.com/tr/tr/ceket-p1.html",
+            list_price=Decimal("1200.00"),
             current_price=Decimal("700.00"),
-            in_stock_sizes=("M",),
+            prev_verified_price=Decimal("1000.00"),
             is_active=True,
+        )
+        saved_rec = SavedProductRecord(
+            user_id="user-ssrf-test",
+            product_id="p-1",
+            created_at=datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc),
+            saved_price=Decimal("1000.00"),
         )
         bad_sub = PushSubscription(
             id="sub-ssrf",
+            user_id="user-ssrf-test",
             endpoint="http://169.254.169.254/latest/meta-data/",
             p256dh="k",
             auth="a",
         )
         good_sub = PushSubscription(
             id="sub-ok",
+            user_id="user-ssrf-test",
             endpoint="https://fcm.googleapis.com/fcm/send/ok-tok",
             p256dh="k",
             auth="a",
         )
 
-        # match_event_to_subscription katmanında engelleme
-        self.assertEqual(match_event_to_subscription(event, product, bad_sub), (False, ()))
-
         # InMemoryNotifierStorage yükleme katmanında engelleme
         storage = InMemoryNotifierStorage(
-            events=[event],
+            saved_products=[saved_rec],
             products={"p-1": product},
             subscriptions=[bad_sub, good_sub],
         )
         sender = FakePushSender()
         with self.assertLogs("indirim_radari.notifier", level=logging.WARNING):
-            summary = notify_pending_events(storage, sender)
+            summary = notify_saved_products(storage, sender)
         self.assertEqual(summary.active_subscriptions, 1)
         self.assertEqual(summary.sent_count, 1)
         self.assertEqual([s for s, _ in sender.sent_calls], ["sub-ok"])
@@ -218,6 +211,7 @@ class TestFix1WebPushEndpointSSRF(unittest.TestCase):
                 "push_subscriptions": [
                     {
                         "id": "sub-evil",
+                        "user_id": "u-1",
                         "endpoint": "https://evil.internal/hook",
                         "p256dh": "k",
                         "auth": "a",
@@ -225,6 +219,7 @@ class TestFix1WebPushEndpointSSRF(unittest.TestCase):
                     },
                     {
                         "id": "sub-good",
+                        "user_id": "u-1",
                         "endpoint": "https://updates.push.services.mozilla.com/wpush/v2/good",
                         "p256dh": "k",
                         "auth": "a",
@@ -312,6 +307,7 @@ class TestFix2And3And7DeactivationAndTruncationGuards(unittest.TestCase):
                         title=f"Yetişkin Ceket {i}",
                         gender="men",
                         product_url=f"https://shop.mango.com/tr/p/mng-{i:03d}",
+                        list_price="1499.00",
                         current_price="999.00",
                         sizes=[{"size": "M", "status": "in_stock", "qty": 5}],
                     )
@@ -396,6 +392,7 @@ class TestFix2And3And7DeactivationAndTruncationGuards(unittest.TestCase):
                         title=f"Yetişkin Ürün {idx}",
                         gender=gender,
                         product_url=f"https://shop.mango.com/tr/p/m-{idx}",
+                        list_price="750.00",
                         current_price="500.00",
                         sizes=[{"size": "M", "status": "in_stock", "qty": 5}],
                     )
@@ -686,6 +683,7 @@ class TestFix2And3And7DeactivationAndTruncationGuards(unittest.TestCase):
                         title="Yetişkin Ceket",
                         gender="men",
                         product_url=f"https://www.zara.com/tr/tr/{ext_id.lower()}.html",
+                        list_price="1499.00",
                         current_price="999.00",
                         sizes=[{"size": "M", "status": "in_stock", "qty": 5}],
                     )

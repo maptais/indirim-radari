@@ -35,7 +35,7 @@ export const CATALOG_SORT_OPTIONS = [
 export type CatalogSortOption = (typeof CATALOG_SORT_OPTIONS)[number];
 
 export const CATALOG_SORT_LABELS: Readonly<Record<CatalogSortOption, string>> = {
-  discount_desc: "En Yüksek Gerçek İndirim",
+  discount_desc: "En Yüksek İndirim",
   newest: "En Yeni Güncellenen",
   critical_first: "Kritik Stok Öncelikli",
   price_asc: "En Düşük Fiyat",
@@ -186,6 +186,9 @@ export interface CatalogProduct {
   prevVerifiedPrice: number | null;
   discountRate: number;
   listDiscountRate: number;
+  effectiveDiscountPercent: number;
+  compareAtPrice: number | null;
+  hasStoreDiscount: boolean;
   hasVerifiedDiscount: boolean;
   inStockSizes: string[];
   criticalSizes: string[];
@@ -197,6 +200,12 @@ export interface CatalogOverview {
   totalActive: number;
   verifiedDiscountCount: number;
   criticalStockCount: number;
+}
+
+export interface CatalogFilteredStats {
+  averageDiscountPercent: number;
+  criticalStockCount: number;
+  extraPriceDropCount: number;
 }
 
 export type CatalogErrorCode = "config_missing" | "fetch_failed";
@@ -211,5 +220,6 @@ export interface CatalogPageResult {
   pageSize: number;
   totalPages: number;
   overview: CatalogOverview;
+  filteredStats: CatalogFilteredStats;
   appliedQuery: CatalogQuery;
 }

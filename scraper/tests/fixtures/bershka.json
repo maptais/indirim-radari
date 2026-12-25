@@ -13,7 +13,11 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "XS", "status": "in_stock", "qty": 6}
+        {
+          "size": "XS",
+          "status": "in_stock",
+          "qty": 6
+        }
       ]
     }
   ],
@@ -25,7 +29,12 @@
           "name": "Kadın",
           "sectionName": "WOMAN",
           "subcategories": [
-            {"id": 1010193301, "name": "Ceketler", "sectionName": "WOMAN", "subcategories": []}
+            {
+              "id": 1010193301,
+              "name": "Ceketler",
+              "sectionName": "WOMAN",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -33,7 +42,12 @@
           "name": "Erkek",
           "sectionName": "MAN",
           "subcategories": [
-            {"id": 1010193302, "name": "Pantolonlar", "sectionName": "MAN", "subcategories": []}
+            {
+              "id": 1010193302,
+              "name": "Pantolonlar",
+              "sectionName": "MAN",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -41,7 +55,12 @@
           "name": "Unisex",
           "sectionName": "UNISEX",
           "subcategories": [
-            {"id": 1010193303, "name": "Unisex Koleksiyon", "sectionName": "UNISEX", "subcategories": []}
+            {
+              "id": 1010193303,
+              "name": "Unisex Koleksiyon",
+              "sectionName": "UNISEX",
+              "subcategories": []
+            }
           ]
         },
         {
@@ -49,7 +68,12 @@
           "name": "Çocuk",
           "sectionName": "KIDS",
           "subcategories": [
-            {"id": 1010193998, "name": "Bebek Koleksiyonu", "sectionName": "KIDS", "subcategories": []}
+            {
+              "id": 1010193998,
+              "name": "Bebek Koleksiyonu",
+              "sectionName": "KIDS",
+              "subcategories": []
+            }
           ]
         }
       ]
@@ -89,7 +113,8 @@
             "id": 720003,
             "name": "Unisex Oversize Bomber Ceket",
             "productUrl": "/tr/unisex-oversize-bomber-c0p720003.html",
-            "price": 159900
+            "price": 159900,
+            "oldPrice": 219900
           }
         ]
       }
@@ -103,11 +128,31 @@
             "detail": {
               "colors": [
                 {
-                  "image": {"url": "/4/photos2/720001.jpg"},
+                  "image": {
+                    "url": "/4/photos2/720001.jpg"
+                  },
                   "sizes": [
-                    {"name": "XS", "price": "72000", "oldPrice": "99900", "availability": "low_on_stock", "stock": 2},
-                    {"name": "S", "price": "72000", "oldPrice": "99900", "availability": "in_stock", "stock": 9},
-                    {"name": "M", "price": "72000", "oldPrice": "99900", "availability": "out_of_stock", "stock": 0}
+                    {
+                      "name": "XS",
+                      "price": "72000",
+                      "oldPrice": "99900",
+                      "availability": "low_on_stock",
+                      "stock": 2
+                    },
+                    {
+                      "name": "S",
+                      "price": "72000",
+                      "oldPrice": "99900",
+                      "availability": "in_stock",
+                      "stock": 9
+                    },
+                    {
+                      "name": "M",
+                      "price": "72000",
+                      "oldPrice": "99900",
+                      "availability": "out_of_stock",
+                      "stock": 0
+                    }
                   ]
                 }
               ]
@@ -124,8 +169,19 @@
               "colors": [
                 {
                   "sizes": [
-                    {"name": "32", "price": "119900", "oldPrice": "149900", "availability": "in_stock", "stock": 5},
-                    {"name": "34", "price": "119900", "oldPrice": "149900", "availability": null}
+                    {
+                      "name": "32",
+                      "price": "119900",
+                      "oldPrice": "149900",
+                      "availability": "in_stock",
+                      "stock": 5
+                    },
+                    {
+                      "name": "34",
+                      "price": "119900",
+                      "oldPrice": "149900",
+                      "availability": null
+                    }
                   ]
                 }
               ]
@@ -142,12 +198,21 @@
               "colors": [
                 {
                   "sizes": [
-                    {"name": "M", "price": "159900", "availability": "in_stock"},
-                    {"name": "L", "price": "159900", "availability": "back_soon"}
+                    {
+                      "name": "M",
+                      "price": "159900",
+                      "availability": "in_stock"
+                    },
+                    {
+                      "name": "L",
+                      "price": "159900",
+                      "availability": "back_soon"
+                    }
                   ]
                 }
               ]
-            }
+            },
+            "oldPrice": 219900
           }
         ]
       }

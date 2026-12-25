@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "@/components/account/AccountProvider";
-import { fetchSavedProductsList } from "@/lib/account/client";
 import {
   getProfileCategorizedSizes,
   mapProfileGenderToAdultGenders,
@@ -25,10 +24,10 @@ import {
 import {
   DEFAULT_FEED_FILTERS,
   type CatalogPageResult,
-  type CatalogProduct,
   type FeedFilters,
   type ProfileFilterOverrides,
 } from "@/lib/catalog/types";
+import { SavedProductsView } from "@/components/saved/SavedProductsView";
 import { CatalogFiltersBar } from "./CatalogFiltersBar";
 import { useFeedSearch } from "./FeedSearchContext";
 import { ProductCard } from "./ProductCard";
@@ -149,11 +148,6 @@ export function CatalogFeedClient({
   const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(false);
 
-  // Kaydedilenler görünümü durumu
-  const [savedItems, setSavedItems] = useState<CatalogProduct[]>([]);
-  const [isLoadingSaved, setIsLoadingSaved] = useState<boolean>(false);
-  const [savedError, setSavedError] = useState<string | null>(null);
-
   const abortRef = useRef<AbortController | null>(null);
   const hydratedRef = useRef<boolean>(false);
   const profileAppliedRef = useRef<string | null>(null);
@@ -228,42 +222,6 @@ export function CatalogFeedClient({
     },
     [initialResult.pageSize]
   );
-
-  const loadSavedProducts = useCallback(async () => {
-    if (!session.authenticated) {
-      setSavedItems([]);
-      setSavedError(null);
-      return;
-    }
-    setIsLoadingSaved(true);
-    setSavedError(null);
-    try {
-      const res = await fetchSavedProductsList();
-      if (!res.ok || !res.data) {
-        setSavedError(res.error ?? "Kaydedilen ürünler yüklenemedi.");
-        return;
-      }
-      setSavedItems(res.data.items);
-    } finally {
-      setIsLoadingSaved(false);
-    }
-  }, [session.authenticated]);
-
-  // Kaydedilenler görünümü açıldığında kullanıcının kayıtlı ürünlerini getir
-  useEffect(() => {
-    if (viewMode !== "saved" || !session.authenticated) return;
-    let cancelled = false;
-
-    queueMicrotask(() => {
-      if (!cancelled) {
-        void loadSavedProducts();
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [viewMode, session.authenticated, loadSavedProducts]);
 
   // Yalnızca yerel kişisel akış filtrelerini `localStorage`'dan güvenle yükle
   useEffect(() => {
@@ -491,19 +449,8 @@ export function CatalogFeedClient({
   );
 
   const handleRetry = useCallback(() => {
-    if (viewMode === "saved") {
-      void loadSavedProducts();
-      return;
-    }
     void fetchCatalog(filters, page, activeProfileOverrides, true);
-  }, [
-    viewMode,
-    loadSavedProducts,
-    filters,
-    page,
-    activeProfileOverrides,
-    fetchCatalog,
-  ]);
+  }, [filters, page, activeProfileOverrides, fetchCatalog]);
 
   const handleSwitchView = useCallback(
     (nextView: FeedViewMode) => {
@@ -532,12 +479,8 @@ export function CatalogFeedClient({
         );
         return;
       }
-
-      if (viewMode === "saved" && res.saved === false) {
-        setSavedItems((prev) => prev.filter((item) => item.id !== productId));
-      }
     },
-    [session.authenticated, toggleSavedProduct, router, viewMode]
+    [session.authenticated, toggleSavedProduct, router]
   );
 
   const filtersAreActive =
@@ -599,119 +542,7 @@ export function CatalogFeedClient({
       ) : null}
 
       {viewMode === "saved" ? (
-        /* KAYDEDİLEN ÜRÜNLER GÖRÜNÜMÜ */
-        <section aria-label="Kaydedilen ürünler" className="space-y-8">
-          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-            <div className="space-y-1">
-              <span className="font-mono text-[12px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                /kaydedilenler
-              </span>
-              <h2 className="font-editorial text-[26px] font-semibold leading-8 tracking-[-0.02em] text-[var(--text-primary)] md:text-[32px]">
-                Kaydedilenler
-              </h2>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleSwitchView("all")}
-              className="inline-flex h-9 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors duration-[120ms] hover:border-[var(--border-strong)]"
-            >
-              Tüm Akışa Dön
-            </button>
-          </div>
-
-          {!session.authenticated ? (
-            <div className="flex flex-col items-center justify-center gap-5 border border-[var(--border-subtle)] bg-[var(--bg-base)] px-6 py-16 text-center">
-              <div className="space-y-2">
-                <h3 className="font-editorial text-[18px] font-semibold text-[var(--text-primary)]">
-                  Kaydedilen Ürünler İçin Giriş Yapın
-                </h3>
-                <p className="max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
-                  Beğendiğiniz ürünleri yer işareti ile kaydedip telefon ve
-                  bilgisayarınızda senkronize takip etmek için hesabınıza giriş
-                  yapın.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <Link
-                  href="/login?next=/?view=saved"
-                  className="inline-flex h-11 items-center justify-center rounded-[2px] bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90"
-                >
-                  Giriş Yap
-                </Link>
-                <Link
-                  href="/register"
-                  className="inline-flex h-11 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
-                >
-                  Hesap Oluştur
-                </Link>
-              </div>
-            </div>
-          ) : isLoadingSaved ? (
-            <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-12">
-              {Array.from({ length: 4 }).map((_, idx) => (
-                <div key={idx} className="space-y-2.5">
-                  <div className="aspect-[3/4] w-full animate-pulse bg-[var(--bg-subtle)]" />
-                  <div className="h-3 w-16 animate-pulse bg-[var(--bg-subtle)]" />
-                  <div className="h-4 w-4/5 animate-pulse bg-[var(--bg-subtle)]" />
-                  <div className="h-4 w-20 animate-pulse bg-[var(--bg-subtle)]" />
-                </div>
-              ))}
-            </div>
-          ) : savedError ? (
-            <div
-              role="alert"
-              className="flex flex-col items-center justify-center gap-4 border border-[var(--status-failed-border)] bg-[var(--status-failed-bg)] px-6 py-12 text-center"
-            >
-              <p className="text-[14px] text-[var(--status-failed-text)]">
-                {savedError}
-              </p>
-              <button
-                type="button"
-                onClick={() => void loadSavedProducts()}
-                className="inline-flex h-10 items-center justify-center rounded-[2px] bg-[var(--accent)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)]"
-              >
-                Tekrar Dene
-              </button>
-            </div>
-          ) : savedItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-5 border border-[var(--border-subtle)] bg-[var(--bg-base)] px-6 py-16 text-center">
-              <div className="space-y-2">
-                <h3 className="font-editorial text-[18px] font-semibold text-[var(--text-primary)]">
-                  Henüz kaydettiğiniz ürün yok
-                </h3>
-                <p className="max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
-                  İndirim Akışındaki ürün görsellerinin sağ üstündeki yer
-                  işareti simgesine dokunarak ürünleri buraya ekleyebilirsiniz.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleSwitchView("all")}
-                className="inline-flex h-11 items-center justify-center rounded-[2px] bg-[var(--accent)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)]"
-              >
-                İndirim Akışına Göz At
-              </button>
-            </div>
-          ) : (
-            <>
-              <p className="text-[12px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)] tabular-nums">
-                {formatNumber(savedItems.length)} kaydedilen ürün
-              </p>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-12">
-                {savedItems.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    isSaved={savedIdSet.has(product.id)}
-                    isSaving={savingIds.has(product.id)}
-                    onToggleSave={(id) => void handleToggleSave(id)}
-                  />
-                ))}
-              </div>
-            </>
-          )}
-        </section>
+        <SavedProductsView onBackToFeed={() => handleSwitchView("all")} />
       ) : (
         /* TÜM AKIŞ GÖRÜNÜMÜ */
         <>
@@ -741,11 +572,19 @@ export function CatalogFeedClient({
                   : "Katalog durumu doğrulanamadı"}
             </p>
             <div className="flex items-center gap-3">
-              {result.ok ? (
+              {result.ok && result.totalMatched > 0 ? (
                 <span className="hidden sm:inline">
-                  {formatNumber(result.overview.verifiedDiscountCount)} gerçek
-                  indirim · {formatNumber(result.overview.criticalStockCount)}{" "}
-                  son adet
+                  {[
+                    result.filteredStats.averageDiscountPercent > 0
+                      ? `Ort. -%${result.filteredStats.averageDiscountPercent} indirim`
+                      : null,
+                    result.filteredStats.extraPriceDropCount > 0
+                      ? `${formatNumber(result.filteredStats.extraPriceDropCount)} ekstra fiyat düşüşü`
+                      : null,
+                    `${formatNumber(result.filteredStats.criticalStockCount)} son adet`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
               ) : null}
               {isLoading ? (

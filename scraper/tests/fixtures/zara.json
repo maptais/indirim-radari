@@ -13,8 +13,16 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "S", "status": "in_stock", "qty": 8},
-        {"size": "M", "status": "in_stock", "qty": 6}
+        {
+          "size": "S",
+          "status": "in_stock",
+          "qty": 8
+        },
+        {
+          "size": "M",
+          "status": "in_stock",
+          "qty": 6
+        }
       ]
     },
     {
@@ -26,7 +34,11 @@
       "prev_price_at": null,
       "critical_sizes": [],
       "sizes": [
-        {"size": "L", "status": "in_stock", "qty": 5}
+        {
+          "size": "L",
+          "status": "in_stock",
+          "qty": 5
+        }
       ]
     }
   ],
@@ -173,7 +185,8 @@
                     "seo": {
                       "keyword": "bebek-mavisi-unisex-yun-bere",
                       "seoProductId": "0391003"
-                    }
+                    },
+                    "oldPrice": 59990
                   }
                 ]
               }
@@ -193,9 +206,20 @@
             "colors": [
               {
                 "sizes": [
-                  {"name": "S", "availability": "in_stock", "stock": 6},
-                  {"name": "M", "availability": "out_of_stock", "stock": 0},
-                  {"name": "L", "availability": null}
+                  {
+                    "name": "S",
+                    "availability": "in_stock",
+                    "stock": 6
+                  },
+                  {
+                    "name": "M",
+                    "availability": "out_of_stock",
+                    "stock": 0
+                  },
+                  {
+                    "name": "L",
+                    "availability": null
+                  }
                 ]
               }
             ]
@@ -212,9 +236,20 @@
             "colors": [
               {
                 "sizes": [
-                  {"name": "M", "availability": "in_stock", "stock": 9},
-                  {"name": "L", "availability": "low_on_stock", "stock": 2},
-                  {"name": "XL", "availability": "back_soon"}
+                  {
+                    "name": "M",
+                    "availability": "in_stock",
+                    "stock": 9
+                  },
+                  {
+                    "name": "L",
+                    "availability": "low_on_stock",
+                    "stock": 2
+                  },
+                  {
+                    "name": "XL",
+                    "availability": "back_soon"
+                  }
                 ]
               }
             ]
@@ -230,11 +265,15 @@
             "colors": [
               {
                 "sizes": [
-                  {"name": "STD", "availability": "unknown"}
+                  {
+                    "name": "STD",
+                    "availability": "unknown"
+                  }
                 ]
               }
             ]
-          }
+          },
+          "oldPrice": 59990
         }
       ]
     }

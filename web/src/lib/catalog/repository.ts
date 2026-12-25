@@ -21,6 +21,7 @@ import {
 import {
   PRODUCT_CARD_COLUMNS,
   PRODUCT_COUNT_COLUMN,
+  type CatalogFilteredStats,
   type CatalogOverview,
   type CatalogPageResult,
   type CatalogProduct,
@@ -29,9 +30,46 @@ import {
   type RawProductRow,
 } from "./types";
 
+const PRODUCT_STATS_COLUMNS = "list_discount_rate,discount_rate,has_critical_stock";
+
 export interface CatalogPageSlice {
   rows: RawProductRow[];
   totalMatched: number;
+  filteredStats?: CatalogFilteredStats;
+}
+
+function computeFilteredStatsFromRows(
+  rows: ReadonlyArray<
+    Pick<RawProductRow, "list_discount_rate" | "discount_rate" | "has_critical_stock">
+  >
+): CatalogFilteredStats {
+  let discountSum = 0;
+  let discountCount = 0;
+  let criticalStockCount = 0;
+  let extraPriceDropCount = 0;
+
+  for (const row of rows) {
+    const listRate = Number(row.list_discount_rate) || 0;
+    const dropRate = Number(row.discount_rate) || 0;
+    const effective = listRate > 0 ? listRate : dropRate;
+    if (effective > 0) {
+      discountSum += effective;
+      discountCount += 1;
+    }
+    if (dropRate > 0) {
+      extraPriceDropCount += 1;
+    }
+    if (row.has_critical_stock === true) {
+      criticalStockCount += 1;
+    }
+  }
+
+  return {
+    averageDiscountPercent:
+      discountCount > 0 ? Math.round(discountSum / discountCount) : 0,
+    criticalStockCount,
+    extraPriceDropCount,
+  };
 }
 
 export interface CatalogRepository {
@@ -120,10 +158,14 @@ export class SupabaseCatalogRepository implements CatalogRepository {
     });
   }
 
-  private buildBaseQuery(query: CatalogQuery) {
+  private buildFilteredSelectQuery(
+    columns: string,
+    query: CatalogQuery,
+    options?: { count?: "exact"; head?: boolean }
+  ) {
     let builder = this.client
       .from("products")
-      .select(PRODUCT_CARD_COLUMNS, { count: "exact" })
+      .select(columns, options)
       .eq("is_active", true);
 
     if (query.gender !== "all") {
@@ -172,17 +214,27 @@ export class SupabaseCatalogRepository implements CatalogRepository {
       builder = builder.ilike("title", `%${escaped}%`);
     }
 
+    return builder;
+  }
+
+  private buildBaseQuery(query: CatalogQuery) {
+    let builder = this.buildFilteredSelectQuery(PRODUCT_CARD_COLUMNS, query, {
+      count: "exact",
+    });
+
     // Kararlı sıralama (her zaman `id ASC` eşitlik bozucusuyla biter)
     switch (query.sort) {
       case "newest":
         builder = builder
           .order("updated_at", { ascending: false })
+          .order("list_discount_rate", { ascending: false })
           .order("discount_rate", { ascending: false })
           .order("id", { ascending: true });
         break;
       case "critical_first":
         builder = builder
           .order("has_critical_stock", { ascending: false })
+          .order("list_discount_rate", { ascending: false })
           .order("discount_rate", { ascending: false })
           .order("updated_at", { ascending: false })
           .order("id", { ascending: true });
@@ -190,18 +242,21 @@ export class SupabaseCatalogRepository implements CatalogRepository {
       case "price_asc":
         builder = builder
           .order("current_price", { ascending: true })
+          .order("list_discount_rate", { ascending: false })
           .order("discount_rate", { ascending: false })
           .order("id", { ascending: true });
         break;
       case "price_desc":
         builder = builder
           .order("current_price", { ascending: false })
+          .order("list_discount_rate", { ascending: false })
           .order("discount_rate", { ascending: false })
           .order("id", { ascending: true });
         break;
       case "discount_desc":
       default:
         builder = builder
+          .order("list_discount_rate", { ascending: false })
           .order("discount_rate", { ascending: false })
           .order("updated_at", { ascending: false })
           .order("id", { ascending: true });
@@ -209,6 +264,44 @@ export class SupabaseCatalogRepository implements CatalogRepository {
     }
 
     return builder;
+  }
+
+  private async fetchFilteredStatsForSingleQuery(
+    query: CatalogQuery,
+    sizeOverlapCandidates: string[] | null
+  ): Promise<CatalogFilteredStats> {
+    const buildFilteredBase = (columns: string, head: boolean) => {
+      let q = this.buildFilteredSelectQuery(
+        columns,
+        query,
+        head ? { count: "exact", head: true } : undefined
+      );
+      if (sizeOverlapCandidates && sizeOverlapCandidates.length > 0) {
+        q = q.overlaps("in_stock_sizes", sizeOverlapCandidates);
+      }
+      return q;
+    };
+
+    const [criticalRes, extraDropRes, ratesRes] = await Promise.all([
+      buildFilteredBase(PRODUCT_COUNT_COLUMN, true).eq("has_critical_stock", true),
+      buildFilteredBase(PRODUCT_COUNT_COLUMN, true).gt("discount_rate", 0),
+      buildFilteredBase(PRODUCT_STATS_COLUMNS, false).range(0, 999),
+    ]);
+
+    const rateRows = (ratesRes.data ?? []) as unknown as Array<
+      Pick<RawProductRow, "list_discount_rate" | "discount_rate" | "has_critical_stock">
+    >;
+    const sampleStats = computeFilteredStatsFromRows(rateRows);
+
+    return {
+      averageDiscountPercent: sampleStats.averageDiscountPercent,
+      criticalStockCount: criticalRes.error
+        ? sampleStats.criticalStockCount
+        : (criticalRes.count ?? 0),
+      extraPriceDropCount: extraDropRes.error
+        ? sampleStats.extraPriceDropCount
+        : (extraDropRes.count ?? 0),
+    };
   }
 
   async fetchPage(query: CatalogQuery): Promise<CatalogPageSlice> {
@@ -220,37 +313,50 @@ export class SupabaseCatalogRepository implements CatalogRepository {
     // Tek kova aktifken veya tek beden / eski düz liste filtresi varken doğrudan tek SQL sorgusu
     if (!useCategorized || explicitBucket !== null) {
       let builder = this.buildBaseQuery(query);
+      let overlapCandidates: string[] | null = null;
 
       if (query.size !== "") {
-        const candidates = expandSizeCandidatesForDbOverlap(
+        overlapCandidates = expandSizeCandidatesForDbOverlap(
           [query.size],
           explicitBucket ?? undefined
         );
-        builder = builder.overlaps("in_stock_sizes", candidates);
+        builder = builder.overlaps("in_stock_sizes", overlapCandidates);
       } else if (useCategorized && explicitBucket !== null) {
         const targetSizes = resolveTargetSizesForBucket(
           categorizedPrefs,
           explicitBucket
         );
         if (targetSizes.length === 0) {
-          return { rows: [], totalMatched: 0 };
+          return {
+            rows: [],
+            totalMatched: 0,
+            filteredStats: {
+              averageDiscountPercent: 0,
+              criticalStockCount: 0,
+              extraPriceDropCount: 0,
+            },
+          };
         }
-        const candidates = expandSizeCandidatesForDbOverlap(
+        overlapCandidates = expandSizeCandidatesForDbOverlap(
           targetSizes,
           explicitBucket
         );
-        builder = builder.overlaps("in_stock_sizes", candidates);
+        builder = builder.overlaps("in_stock_sizes", overlapCandidates);
       } else if (query.sizes && query.sizes.length > 0) {
-        const candidates = expandSizeCandidatesForDbOverlap(
+        overlapCandidates = expandSizeCandidatesForDbOverlap(
           query.sizes,
           explicitBucket ?? undefined
         );
-        builder = builder.overlaps("in_stock_sizes", candidates);
+        builder = builder.overlaps("in_stock_sizes", overlapCandidates);
       }
 
       const from = (query.page - 1) * query.pageSize;
       const to = from + query.pageSize - 1;
-      const { data, count, error } = await builder.range(from, to);
+      const [pageRes, filteredStats] = await Promise.all([
+        builder.range(from, to),
+        this.fetchFilteredStatsForSingleQuery(query, overlapCandidates),
+      ]);
+      const { data, count, error } = pageRes;
 
       if (error) {
         throw new Error(`CATALOG_QUERY_FAILED:${error.code ?? "UNKNOWN"}`);
@@ -259,6 +365,7 @@ export class SupabaseCatalogRepository implements CatalogRepository {
       return {
         rows: (data ?? []) as unknown as RawProductRow[],
         totalMatched: count ?? 0,
+        filteredStats,
       };
     }
 
@@ -338,6 +445,7 @@ export class SupabaseCatalogRepository implements CatalogRepository {
     return {
       rows: matchedRows.slice(targetFrom, targetFrom + query.pageSize),
       totalMatched: matchedRows.length,
+      filteredStats: computeFilteredStatsFromRows(matchedRows),
     };
   }
 
@@ -381,6 +489,8 @@ function compareRows(
   b: RawProductRow,
   sort: CatalogSortOption
 ): number {
+  const aListDiscount = Number(a.list_discount_rate) || 0;
+  const bListDiscount = Number(b.list_discount_rate) || 0;
   const aDiscount = Number(a.discount_rate) || 0;
   const bDiscount = Number(b.discount_rate) || 0;
   const aPrice = Number(a.current_price) || 0;
@@ -393,27 +503,32 @@ function compareRows(
   switch (sort) {
     case "newest": {
       if (bUpdated !== aUpdated) return bUpdated - aUpdated;
+      if (bListDiscount !== aListDiscount) return bListDiscount - aListDiscount;
       if (bDiscount !== aDiscount) return bDiscount - aDiscount;
       return a.id.localeCompare(b.id, "en");
     }
     case "critical_first": {
       if (bCritical !== aCritical) return bCritical - aCritical;
+      if (bListDiscount !== aListDiscount) return bListDiscount - aListDiscount;
       if (bDiscount !== aDiscount) return bDiscount - aDiscount;
       if (bUpdated !== aUpdated) return bUpdated - aUpdated;
       return a.id.localeCompare(b.id, "en");
     }
     case "price_asc": {
       if (aPrice !== bPrice) return aPrice - bPrice;
+      if (bListDiscount !== aListDiscount) return bListDiscount - aListDiscount;
       if (bDiscount !== aDiscount) return bDiscount - aDiscount;
       return a.id.localeCompare(b.id, "en");
     }
     case "price_desc": {
       if (bPrice !== aPrice) return bPrice - aPrice;
+      if (bListDiscount !== aListDiscount) return bListDiscount - aListDiscount;
       if (bDiscount !== aDiscount) return bDiscount - aDiscount;
       return a.id.localeCompare(b.id, "en");
     }
     case "discount_desc":
     default: {
+      if (bListDiscount !== aListDiscount) return bListDiscount - aListDiscount;
       if (bDiscount !== aDiscount) return bDiscount - aDiscount;
       if (bUpdated !== aUpdated) return bUpdated - aUpdated;
       return a.id.localeCompare(b.id, "en");
@@ -490,6 +605,7 @@ export class InMemoryCatalogRepository implements CatalogRepository {
     return {
       rows: pageRows,
       totalMatched: filtered.length,
+      filteredStats: computeFilteredStatsFromRows(filtered),
     };
   }
 
@@ -533,6 +649,11 @@ export function createConfigMissingResult(
       verifiedDiscountCount: 0,
       criticalStockCount: 0,
     },
+    filteredStats: {
+      averageDiscountPercent: 0,
+      criticalStockCount: 0,
+      extraPriceDropCount: 0,
+    },
     appliedQuery: query,
   };
 }
@@ -554,6 +675,11 @@ export function createFetchFailedResult(
       totalActive: 0,
       verifiedDiscountCount: 0,
       criticalStockCount: 0,
+    },
+    filteredStats: {
+      averageDiscountPercent: 0,
+      criticalStockCount: 0,
+      extraPriceDropCount: 0,
     },
     appliedQuery: query,
   };
@@ -588,6 +714,9 @@ export async function executeCatalogQuery(
         ? 0
         : Math.ceil(pageSlice.totalMatched / query.pageSize);
 
+    const filteredStats =
+      pageSlice.filteredStats ?? computeFilteredStatsFromRows(pageSlice.rows);
+
     return {
       ok: true,
       errorCode: null,
@@ -598,6 +727,7 @@ export async function executeCatalogQuery(
       pageSize: query.pageSize,
       totalPages,
       overview,
+      filteredStats,
       appliedQuery: query,
     };
   } catch {

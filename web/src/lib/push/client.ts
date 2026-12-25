@@ -28,6 +28,8 @@ export interface PushPreferencesFormState {
   minDiscount: number;
   notifyPriceDrop: boolean;
   notifyCriticalStock: boolean;
+  notifySavedPriceDrop?: boolean;
+  notifySavedReminder?: boolean;
 }
 
 export const DEFAULT_PUSH_PREFERENCES: PushPreferencesFormState = {
@@ -41,6 +43,8 @@ export const DEFAULT_PUSH_PREFERENCES: PushPreferencesFormState = {
   minDiscount: 0,
   notifyPriceDrop: true,
   notifyCriticalStock: true,
+  notifySavedPriceDrop: true,
+  notifySavedReminder: true,
 };
 
 export interface ClientSubscriptionSummary {
@@ -55,6 +59,8 @@ export interface ClientSubscriptionSummary {
   min_discount: number;
   notify_price_drop: boolean;
   notify_critical_stock: boolean;
+  notify_saved_price_drop?: boolean;
+  notify_saved_reminder?: boolean;
   is_active: boolean;
   last_test_push_at: string | null;
   created_at: string;
@@ -80,6 +86,8 @@ export interface PushPreferencesApiPayload {
   min_discount: number;
   notify_price_drop: boolean;
   notify_critical_stock: boolean;
+  notify_saved_price_drop: boolean;
+  notify_saved_reminder: boolean;
 }
 
 export type PushSupportState =
@@ -301,6 +309,16 @@ export function normalizePushPreferencesForm(
       typeof input.notifyCriticalStock === "boolean"
         ? input.notifyCriticalStock
         : true,
+    notifySavedPriceDrop:
+      typeof input.notifySavedPriceDrop === "boolean"
+        ? input.notifySavedPriceDrop
+        : typeof input.notifyPriceDrop === "boolean"
+          ? input.notifyPriceDrop
+          : true,
+    notifySavedReminder:
+      typeof input.notifySavedReminder === "boolean"
+        ? input.notifySavedReminder
+        : true,
   };
 }
 
@@ -348,6 +366,9 @@ export function subscriptionToFormState(
     minDiscount: subscription.min_discount,
     notifyPriceDrop: subscription.notify_price_drop,
     notifyCriticalStock: subscription.notify_critical_stock,
+    notifySavedPriceDrop:
+      subscription.notify_saved_price_drop ?? subscription.notify_price_drop ?? true,
+    notifySavedReminder: subscription.notify_saved_reminder ?? true,
   });
 }
 
@@ -366,6 +387,8 @@ export function buildPreferencesApiPayload(
     min_discount: normalized.minDiscount,
     notify_price_drop: normalized.notifyPriceDrop,
     notify_critical_stock: normalized.notifyCriticalStock,
+    notify_saved_price_drop: normalized.notifySavedPriceDrop ?? true,
+    notify_saved_reminder: normalized.notifySavedReminder ?? true,
   };
 }
 
@@ -390,7 +413,9 @@ export function arePushPreferencesEqual(
     normA.genderFilter !== normB.genderFilter ||
     normA.minDiscount !== normB.minDiscount ||
     normA.notifyPriceDrop !== normB.notifyPriceDrop ||
-    normA.notifyCriticalStock !== normB.notifyCriticalStock
+    normA.notifyCriticalStock !== normB.notifyCriticalStock ||
+    normA.notifySavedPriceDrop !== normB.notifySavedPriceDrop ||
+    normA.notifySavedReminder !== normB.notifySavedReminder
   ) {
     return false;
   }
