@@ -18,19 +18,20 @@ export function IosPwaGuideCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-1">
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            iOS Safari 16.4+ PWA Kurulum Rehberi
+          <p className="font-mono text-[11px] font-medium tracking-[0.04em] text-[var(--text-muted)]">
+            <span lang="en">iOS Safari 16.4+ PWA</span> Kurulum Rehberi
           </p>
           <h2
             id="ios-guide-heading"
-            className="font-editorial text-[16px] font-semibold uppercase tracking-[0.04em] text-[var(--text-primary)]"
+            className="font-editorial text-[16px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]"
           >
-            iPhone ve iPad&apos;de Web Push Bildirimleri Nasıl Açılır?
+            <span lang="en">iPhone</span> ve <span lang="en">iPad</span>&apos;de{" "}
+            <span lang="en">Web Push</span> Bildirimleri Nasıl Açılır?
           </h2>
         </div>
 
         {highlightForIosBrowser ? (
-          <span className="border border-[var(--border-strong)] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+          <span className="border border-[var(--border-strong)] px-2.5 py-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--text-primary)]">
             Ana Ekrana Ekleme Gerekli
           </span>
         ) : null}

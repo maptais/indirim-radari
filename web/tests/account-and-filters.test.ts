@@ -20,12 +20,18 @@ import {
   savedProductMutationSchema,
 } from "../src/lib/account/validation";
 import {
+  extractPantsWaist,
+  normalizeClothingSizeToken,
   OUTERWEAR_EU_SIZES,
   PANTS_WAIST_EU_SIZES,
   SHOE_SIZE_OPTIONS,
   sortSizesLogically,
 } from "../src/lib/sizes";
-import { matchesCategoryRuleInMemory } from "../src/lib/catalog/categories";
+import {
+  classifyProductSizeBucket,
+  matchesCategoryRuleInMemory,
+} from "../src/lib/catalog/categories";
+import { getOptimizedCardImageUrl } from "../src/components/catalog/ProductCard";
 import { getHardenedSupabaseCookieOptions } from "../src/lib/supabase/config";
 import {
   executeCatalogQuery,
@@ -33,8 +39,16 @@ import {
   type SyntheticProductRecord,
 } from "../src/lib/catalog/repository";
 import {
+  BRAND_GROUPS,
+  ENABLED_BRAND_CATALOG,
+  ENABLED_BRAND_GROUPS,
+} from "../src/lib/brands";
+import {
   buildCatalogApiUrl,
+  buildFeedHref,
+  buildPaginationItems,
   FEED_FILTERS_STORAGE_KEY,
+  parseFeedStateFromSearchParams,
   readStoredFeedFilters,
   type StorageLike,
 } from "../src/lib/catalog/storage";
@@ -976,5 +990,269 @@ describe("Sadeleştirilmiş Ana Ekran — Kategori, Çoklu Cinsiyet ve Çoklu Be
 
     const unisexRes = await executeCatalogQuery(repo, { gender: "unisex", categoryType: "tops", subCategory: "jackets" });
     assert.deepEqual(unisexRes.items.map((i) => i.gender), ["unisex"]);
+  });
+
+  it("etekli elbise kategori dışlaması, DeFacto beden normalizasyonu ve H&M görsel CDN ölçeklemesini doğrular", () => {
+    // 1. "Kloş Etekli ve Boyundan Askılı Elbise" asla Alt Giyim veya Etek içine düşmemeli
+    const flaredDress = {
+      title: "Kloş Etekli ve Boyundan Askılı Elbise",
+      category_type: "clothing",
+    };
+    assert.equal(matchesCategoryRuleInMemory(flaredDress, "bottoms", "all"), false);
+    assert.equal(matchesCategoryRuleInMemory(flaredDress, "bottoms", "skirts"), false);
+    assert.equal(classifyProductSizeBucket(flaredDress), "tops");
+
+    // Gerçek etek ürünü hala Alt Giyim > Etek içinde yer almalı
+    const realSkirt = {
+      title: "Pileli Midi Etek",
+      category_type: "clothing",
+    };
+    assert.equal(matchesCategoryRuleInMemory(realSkirt, "bottoms", "all"), true);
+    assert.equal(matchesCategoryRuleInMemory(realSkirt, "bottoms", "skirts"), true);
+
+    // 2. DeFacto ve Zara dağınık bedenleri ("S (US S)", "40 - BOY 32", "39-42", "ONE SIZE", "Standart")
+    assert.equal(normalizeClothingSizeToken("S (US S)"), "S");
+    assert.equal(normalizeClothingSizeToken("M (US M)"), "M");
+    assert.equal(normalizeClothingSizeToken("40 - BOY 32"), "40/32");
+    assert.equal(normalizeClothingSizeToken("Beden 34 - Boy 32"), "34/32");
+    assert.equal(extractPantsWaist("40 - BOY 32"), "40");
+    assert.equal(normalizeClothingSizeToken("39-42"), "39-42");
+    assert.equal(normalizeClothingSizeToken("39 - 42"), "39-42");
+    assert.equal(normalizeClothingSizeToken("ONE SIZE"), "ONE SIZE");
+    assert.equal(normalizeClothingSizeToken("STD"), "ONE SIZE");
+    assert.equal(normalizeClothingSizeToken("Standart"), "ONE SIZE");
+
+    // 3. H&M image.hm.com kart görsel ölçekleme
+    const rawHm =
+      "https://image.hm.com/assets/hm/0e/bb/0ebbe36cfbfbab9efe5deace8ec0edb6fa1637d7.jpg";
+    assert.equal(getOptimizedCardImageUrl(rawHm), `${rawHm}?imwidth=768`);
+    assert.equal(
+      getOptimizedCardImageUrl(`${rawHm}?imwidth=657`),
+      `${rawHm}?imwidth=657`
+    );
+    assert.equal(
+      getOptimizedCardImageUrl("https://static.zara.net/photos/p1.jpg"),
+      "https://static.zara.net/photos/p1.jpg"
+    );
+  });
+
+  it("URL senkronizasyonu, fiyat/minimum-indirim/çoklu-beden/çoklu-marka filtreleri, aktif marka listesi ve sayfalama aralığını doğrular", async () => {
+    // 1. Aktif marka filtre listesi pasif markaları (mango, mango_outlet, instreet, adidas_outlet) dışlar
+    const enabledSlugs = ENABLED_BRAND_GROUPS.flatMap((g) => [...g.brands]);
+    assert.equal(enabledSlugs.length, 16);
+    assert.equal(ENABLED_BRAND_CATALOG.length, 16);
+    for (const disabled of ["mango", "mango_outlet", "instreet", "adidas_outlet"]) {
+      assert.ok(
+        !enabledSlugs.includes(disabled as never),
+        `Pasif marka filtre dropdown listesinde olmamalı: ${disabled}`
+      );
+    }
+    // /status için tam 20 markalık BRAND_GROUPS korunur
+    assert.equal(BRAND_GROUPS.flatMap((g) => [...g.brands]).length, 20);
+
+    // 2. URL sorgu senkronizasyonu: yazma -> okuma gidiş-dönüşü ve ters fiyat aralığı düzeltmesi
+    const fresh = parseFeedStateFromSearchParams(new URLSearchParams(""));
+    assert.equal(fresh.hasUrlParams, false);
+    assert.equal(fresh.page, 1);
+    assert.deepEqual(fresh.filters, DEFAULT_FEED_FILTERS);
+
+    const sharedHref = buildFeedHref(
+      {
+        ...DEFAULT_FEED_FILTERS,
+        brands: ["zara", "bershka"],
+        sizes: ["M", "L"],
+        minPrice: 500,
+        maxPrice: 1500,
+        minDiscount: 30,
+        q: "ceket",
+        sort: "price_asc",
+      },
+      4
+    );
+    assert.match(sharedHref, /^\/\?/);
+    assert.match(sharedHref, /brands=zara%2Cbershka/);
+    assert.match(sharedHref, /sizes=M%2CL/);
+    assert.match(sharedHref, /minPrice=500/);
+    assert.match(sharedHref, /maxPrice=1500/);
+    assert.match(sharedHref, /minDiscount=30/);
+    assert.match(sharedHref, /page=4/);
+
+    const parsedShared = parseFeedStateFromSearchParams(
+      new URLSearchParams(sharedHref.slice(2))
+    );
+    assert.equal(parsedShared.hasUrlParams, true);
+    assert.equal(parsedShared.page, 4);
+    assert.deepEqual(parsedShared.filters.brands, ["zara", "bershka"]);
+    assert.deepEqual(parsedShared.filters.sizes, ["M", "L"]);
+    assert.equal(parsedShared.filters.minPrice, 500);
+    assert.equal(parsedShared.filters.maxPrice, 1500);
+    assert.equal(parsedShared.filters.minDiscount, 30);
+    assert.equal(parsedShared.filters.q, "ceket");
+    assert.equal(parsedShared.filters.sort, "price_asc");
+
+    // Ters fiyat aralığı (min > max) güvenle takas edilir
+    const swappedPrices = parseFeedStateFromSearchParams(
+      new URLSearchParams("minPrice=2000&maxPrice=800&minDiscount=200")
+    );
+    assert.equal(swappedPrices.filters.minPrice, 800);
+    assert.equal(swappedPrices.filters.maxPrice, 2000);
+    assert.equal(swappedPrices.filters.minDiscount, 95);
+
+    // 3. Yeni depo filtreleri (minPrice, maxPrice, minDiscount, çoklu brands, çoklu sizes)
+    const rows: SyntheticProductRecord[] = [
+      {
+        id: "00000000-0000-4000-8000-000000000501",
+        brand: "zara",
+        title: "Keten Blazer Ceket",
+        gender: "women",
+        category_type: "clothing",
+        product_url: "https://www.zara.com/tr/501",
+        image_url: null,
+        currency: "TRY",
+        list_price: 2000,
+        current_price: 1000,
+        prev_verified_price: 1400,
+        discount_rate: 28.57,
+        list_discount_rate: 50,
+        in_stock_sizes: ["S", "M"],
+        critical_sizes: ["S"],
+        has_critical_stock: true,
+        updated_at: "2026-12-26T10:00:00.000Z",
+        is_active: true,
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000502",
+        brand: "bershka",
+        title: "Oversize Denim Ceket",
+        gender: "women",
+        category_type: "clothing",
+        product_url: "https://www.bershka.com/tr/502",
+        image_url: null,
+        currency: "TRY",
+        list_price: 1600,
+        current_price: 1200,
+        prev_verified_price: null,
+        discount_rate: 0,
+        list_discount_rate: 25,
+        in_stock_sizes: ["L"],
+        critical_sizes: [],
+        has_critical_stock: false,
+        updated_at: "2026-12-26T10:00:00.000Z",
+        is_active: true,
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000503",
+        brand: "massimodutti",
+        title: "Yün Palto",
+        gender: "women",
+        category_type: "clothing",
+        product_url: "https://www.massimodutti.com/tr/503",
+        image_url: null,
+        currency: "TRY",
+        list_price: 6000,
+        current_price: 3000,
+        prev_verified_price: 4000,
+        discount_rate: 25,
+        list_discount_rate: 50,
+        in_stock_sizes: ["M", "L"],
+        critical_sizes: [],
+        has_critical_stock: false,
+        updated_at: "2026-12-26T10:00:00.000Z",
+        is_active: true,
+      },
+    ];
+    const repo = new InMemoryCatalogRepository(rows);
+
+    const priceAndDiscountRes = await executeCatalogQuery(repo, {
+      brands: ["zara", "bershka"],
+      sizes: ["M", "L"],
+      minPrice: 900,
+      maxPrice: 1500,
+      minDiscount: 30,
+    });
+    assert.equal(priceAndDiscountRes.ok, true);
+    assert.deepEqual(
+      priceAndDiscountRes.items.map((item) => item.id),
+      ["00000000-0000-4000-8000-000000000501"]
+    );
+
+    const multiBrandRes = await executeCatalogQuery(repo, {
+      brands: ["zara", "bershka"],
+      sizes: ["M", "L"],
+      minPrice: 900,
+      maxPrice: 1500,
+      minDiscount: 20,
+    });
+    assert.deepEqual(
+      multiBrandRes.items.map((item) => item.id).sort(),
+      [
+        "00000000-0000-4000-8000-000000000501",
+        "00000000-0000-4000-8000-000000000502",
+      ]
+    );
+
+    // 4. Numaralı sayfalama + ellipsis
+    assert.deepEqual(buildPaginationItems(1, 5), [1, 2, 3, 4, 5]);
+    assert.deepEqual(buildPaginationItems(1, 518), [1, 2, 3, 4, 5, "ellipsis", 518]);
+    assert.deepEqual(buildPaginationItems(20, 518), [
+      1,
+      "ellipsis",
+      19,
+      20,
+      21,
+      "ellipsis",
+      518,
+    ]);
+    assert.deepEqual(buildPaginationItems(518, 518), [
+      1,
+      "ellipsis",
+      514,
+      515,
+      516,
+      517,
+      518,
+    ]);
+
+    // 5. UX ve güvenlik kaynak sözleşmeleri
+    const webRoot = process.cwd();
+    const filtersBarSrc = fs.readFileSync(
+      path.join(webRoot, "src/components/catalog/CatalogFiltersBar.tsx"),
+      "utf8"
+    );
+    assert.ok(filtersBarSrc.includes("ENABLED_BRAND_GROUPS"));
+    assert.ok(!/\bBRAND_GROUPS\.map\b/.test(filtersBarSrc));
+
+    const productCardSrc = fs.readFileSync(
+      path.join(webRoot, "src/components/catalog/ProductCard.tsx"),
+      "utf8"
+    );
+    assert.ok(productCardSrc.includes("line-clamp-2"));
+    assert.equal(
+      (productCardSrc.match(/-%\{displayDiscountPercent\}/g) ?? []).length,
+      1,
+      "ProductCard indirim yüzdesini yalnızca tek yerde göstermelidir"
+    );
+
+    const settingsSrc = fs.readFileSync(
+      path.join(webRoot, "src/components/settings/SettingsClient.tsx"),
+      "utf8"
+    );
+    assert.ok(settingsSrc.includes("Bildirimleri Etkinleştir"));
+    assert.ok(settingsSrc.includes("ThemePreferenceCard"));
+    assert.ok(!settingsSrc.includes("Push Bildirimlerini Aç"));
+
+    const resetRouteSrc = fs.readFileSync(
+      path.join(webRoot, "src/app/api/auth/reset-password/route.ts"),
+      "utf8"
+    );
+    assert.ok(resetRouteSrc.includes('Vary: "Cookie"'));
+    assert.ok(resetRouteSrc.includes("resolveTrustedSiteOrigin"));
+    assert.ok(resetRouteSrc.includes("passwordResetIpRateLimiter"));
+
+    const headerActionsSrc = fs.readFileSync(
+      path.join(webRoot, "src/components/account/HeaderAccountActions.tsx"),
+      "utf8"
+    );
+    assert.ok(headerActionsSrc.includes('href="/settings"'));
   });
 });

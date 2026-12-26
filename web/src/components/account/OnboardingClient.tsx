@@ -12,7 +12,11 @@ import {
   type ProfileGender,
   type UserProfile,
 } from "@/lib/account/types";
-import { BRAND_BY_SLUG, BRAND_GROUPS, type BrandSlug } from "@/lib/brands";
+import {
+  BRAND_BY_SLUG,
+  ENABLED_BRAND_GROUPS,
+  type BrandSlug,
+} from "@/lib/brands";
 import { useAccount } from "./AccountProvider";
 
 export function OnboardingClient() {
@@ -158,8 +162,8 @@ function OnboardingForm({
       className="mx-auto w-full max-w-2xl space-y-8 pb-6"
     >
       <div className="space-y-2 border-b border-[var(--border-subtle)] pb-6">
-        <span className="font-mono text-[12px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
-          /onboarding · Hızlı Kurulum
+        <span className="text-[12px] font-medium tracking-[0.04em] text-[var(--text-muted)]">
+          Hızlı Kurulum
         </span>
         <h1
           id="onboarding-heading"
@@ -285,12 +289,12 @@ function OnboardingForm({
           </div>
 
           <div className="space-y-4">
-            {BRAND_GROUPS.map((group) => (
+            {ENABLED_BRAND_GROUPS.map((group) => (
               <div
                 key={group.id}
                 className="space-y-2.5 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4"
               >
-                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                <p className="text-[12px] font-semibold tracking-[0.02em] text-[var(--text-muted)]">
                   {group.label}
                 </p>
                 <div className="flex flex-wrap gap-2">

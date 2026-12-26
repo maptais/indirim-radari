@@ -3,6 +3,7 @@ import { AccountProvider } from "@/components/account/AccountProvider";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
 import { FeedSearchProvider } from "@/components/catalog/FeedSearchContext";
+import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import {
   THEME_INIT_SCRIPT,
   ThemeProvider,
@@ -43,9 +44,6 @@ export const metadata: Metadata = {
       { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
     ],
   },
-  other: {
-    "mobile-web-app-capable": "yes",
-  },
 };
 
 export default function RootLayout({
@@ -66,12 +64,13 @@ export default function RootLayout({
           Ana içeriğe geç
         </a>
         <ThemeProvider>
+          <ServiceWorkerRegistrar />
           <AccountProvider>
             <FeedSearchProvider>
               <AppHeader />
               <main
                 id="main-content"
-                className="safe-main-padding mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 sm:px-6 lg:px-8 lg:pt-6"
+                className="safe-main-padding mx-auto w-full max-w-[1440px] flex-1 px-3.5 pt-2.5 sm:px-6 sm:pt-5 lg:px-8 lg:pt-6"
               >
                 {children}
               </main>

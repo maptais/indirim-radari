@@ -187,6 +187,17 @@ export const registerAccountRateLimiter = new FixedCapacitySlidingWindowLimiter(
   maxRequests: 5,
 });
 
+export const passwordResetIpRateLimiter = new FixedCapacitySlidingWindowLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+});
+
+export const passwordResetAccountRateLimiter =
+  new FixedCapacitySlidingWindowLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 3,
+  });
+
 export const profileUpdateRateLimiter = new FixedCapacitySlidingWindowLimiter({
   windowMs: 5 * 60 * 1000,
   maxRequests: 30,

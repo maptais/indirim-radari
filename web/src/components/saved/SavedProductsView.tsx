@@ -94,21 +94,23 @@ export function SavedProductsView({
       {/* Üst Başlık */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div className="space-y-1">
-          <span className="font-mono text-[12px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
-            /saved · Otomatik Fiyat Takibi
-          </span>
           <h1 className="font-editorial text-[26px] font-semibold leading-8 tracking-[-0.02em] text-[var(--text-primary)] md:text-[32px]">
             Kaydedilenler
           </h1>
+          <p className="text-[13px] leading-[18px] text-[var(--text-muted)]">
+            Beğendiğiniz ürünlerin fiyat düşüşlerini tek yerden takip edin.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/settings#bildirimler"
-            className="inline-flex h-9 items-center justify-center rounded-[2px] bg-[var(--accent)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity duration-[120ms] hover:opacity-90"
-          >
-            Bildirim Ayarları
-          </Link>
+          {session.authenticated ? (
+            <Link
+              href="/settings#bildirimler"
+              className="inline-flex h-9 items-center justify-center rounded-[2px] bg-[var(--accent)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity duration-[120ms] hover:opacity-90"
+            >
+              Bildirim Ayarları
+            </Link>
+          ) : null}
           {onBackToFeed ? (
             <button
               type="button"
@@ -128,10 +130,10 @@ export function SavedProductsView({
         </div>
       </div>
 
-      {/* Otomatik Fiyat Düşüşü ve 3 Günlük İndirim Hatırlatması Vurgusu (Hem misafir hem giriş yapılmış durumda) */}
+      {/* Otomatik Fiyat Düşüşü ve 3 Günlük İndirim Hatırlatması Vurgusu */}
       <div
         role="note"
-        className="flex flex-col gap-4 border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+        className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4 sm:p-5"
       >
         <div className="min-w-0 space-y-1">
           <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)]">
@@ -149,12 +151,6 @@ export function SavedProductsView({
             alırsınız.
           </p>
         </div>
-        <Link
-          href="/settings#bildirimler"
-          className="inline-flex h-10 shrink-0 items-center justify-center rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-base)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors duration-[120ms] hover:bg-[var(--bg-hover)]"
-        >
-          Bildirim Ayarları
-        </Link>
       </div>
 
       {bookmarkNotice ? (
@@ -207,12 +203,6 @@ export function SavedProductsView({
               className="inline-flex h-11 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
             >
               Hesap Oluştur
-            </Link>
-            <Link
-              href="/settings#bildirimler"
-              className="inline-flex h-11 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-            >
-              Bildirim Ayarları
             </Link>
           </div>
         </div>
@@ -271,12 +261,6 @@ export function SavedProductsView({
                 İndirim Akışına Göz At
               </Link>
             )}
-            <Link
-              href="/settings#bildirimler"
-              className="inline-flex h-11 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] px-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
-            >
-              Bildirim Ayarları
-            </Link>
           </div>
         </div>
       ) : (

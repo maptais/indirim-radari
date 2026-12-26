@@ -144,6 +144,16 @@ const CLOTHING_EXCLUSION_KEYWORDS: readonly string[] = [
   "sapka",
 ];
 
+/** Alt Giyim sonuçlarına elbise / etekli elbise / tulum sızmasını önler. */
+const DRESS_EXCLUSION_KEYWORDS: readonly string[] = [
+  "elbise",
+  "dress",
+  "tulum",
+  "jumpsuit",
+  "etekli",
+  "eteklİ",
+];
+
 /** Giyim sonuçlarına çanta, bere, atkı, çorap gibi aksesuarların sızmasını önler. */
 const ACCESSORY_EXCLUSION_KEYWORDS: readonly string[] = [
   "çanta",
@@ -279,6 +289,7 @@ const BOTTOMS_ALL_RULE: CategoryFilterRule = {
   ],
   excludeKeywords: [
     ...TOP_EXCLUSION_KEYWORDS,
+    ...DRESS_EXCLUSION_KEYWORDS,
     ...SHOE_EXCLUSION_KEYWORDS,
     ...ACCESSORY_EXCLUSION_KEYWORDS,
   ],
@@ -566,13 +577,13 @@ const SUBCATEGORY_RULES: Readonly<
       includeKeywords: ["jean", "kot pantolon", "denim pantolon", "jegging"],
       excludeKeywords: [
         ...TOP_EXCLUSION_KEYWORDS,
+        ...DRESS_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
         "şort",
         "shorts",
         "etek",
         "skirt",
-        "elbise",
-        "dress",
       ],
     },
     trousers: {
@@ -593,7 +604,9 @@ const SUBCATEGORY_RULES: Readonly<
       ],
       excludeKeywords: [
         ...TOP_EXCLUSION_KEYWORDS,
+        ...DRESS_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
         "jean",
         "kot pantolon",
         "denim pantolon",
@@ -615,7 +628,9 @@ const SUBCATEGORY_RULES: Readonly<
       ],
       excludeKeywords: [
         ...TOP_EXCLUSION_KEYWORDS,
+        ...DRESS_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
         "şort",
         "shorts",
       ],
@@ -631,13 +646,19 @@ const SUBCATEGORY_RULES: Readonly<
         "deniz sortu",
         "skort",
       ],
-      excludeKeywords: [...TOP_EXCLUSION_KEYWORDS, ...SHOE_EXCLUSION_KEYWORDS],
+      excludeKeywords: [
+        ...TOP_EXCLUSION_KEYWORDS,
+        ...DRESS_EXCLUSION_KEYWORDS,
+        ...SHOE_EXCLUSION_KEYWORDS,
+        ...ACCESSORY_EXCLUSION_KEYWORDS,
+      ],
     },
     skirts: {
       allowedCategoryTypes: ["clothing", "mixed"],
       includeKeywords: ["etek", "skirt", "skort"],
       excludeKeywords: [
         ...TOP_EXCLUSION_KEYWORDS,
+        ...DRESS_EXCLUSION_KEYWORDS,
         ...SHOE_EXCLUSION_KEYWORDS,
         ...ACCESSORY_EXCLUSION_KEYWORDS,
         "etek uc",
@@ -646,10 +667,6 @@ const SUBCATEGORY_RULES: Readonly<
         "esofman",
         "jogger",
         "pantolon",
-        "elbise",
-        "dress",
-        "tulum",
-        "jumpsuit",
       ],
     },
   },
@@ -827,6 +844,36 @@ function getLowercasedRuleKeywords(rule: CategoryFilterRule): {
   return cached;
 }
 
+/** Kısa ve alt-dize çakışmasına açık kelimelerde Türkçe kelime sınırı uygular (örn. `etek` != `etekli`/`petek`). */
+const WORD_BOUNDARY_KEYWORDS: ReadonlySet<string> = new Set([
+  "etek",
+  "bot",
+  "şort",
+  "sort",
+]);
+
+const TR_WORD_CHAR_RE = /[a-z0-9çğıöşü]/i;
+
+function matchesKeyword(haystack: string, kw: string): boolean {
+  if (!WORD_BOUNDARY_KEYWORDS.has(kw)) {
+    return haystack.includes(kw);
+  }
+  let start = 0;
+  while (start <= haystack.length - kw.length) {
+    const idx = haystack.indexOf(kw, start);
+    if (idx === -1) return false;
+    const beforeOk = idx === 0 || !TR_WORD_CHAR_RE.test(haystack[idx - 1]);
+    const afterIdx = idx + kw.length;
+    const afterOk =
+      afterIdx >= haystack.length || !TR_WORD_CHAR_RE.test(haystack[afterIdx]);
+    if (beforeOk && afterOk) {
+      return true;
+    }
+    start = idx + 1;
+  }
+  return false;
+}
+
 export function matchesCategoryRuleInMemory(
   row: { title: string; category_type: string },
   categoryType?: CatalogCategoryFilter,
@@ -849,7 +896,7 @@ export function matchesCategoryRuleInMemory(
   const { include, exclude } = getLowercasedRuleKeywords(rule);
 
   for (const kw of exclude) {
-    if (titleLower.includes(kw)) {
+    if (matchesKeyword(titleLower, kw)) {
       return false;
     }
   }
@@ -858,16 +905,15 @@ export function matchesCategoryRuleInMemory(
     return true;
   }
 
-  // "ceket görünümlü hırka", "gömlek yaka kaban", "etek uçları eşofman" gibi
-  // niteleyici öbekleri temizleyerek asıl ürün ismine öncelik ver.
-  const strippedForInclude = titleLower
-    .replace(
-      /\b(?:ceket\s+görünümlü|ceket\s+gorunumlu|ceket\s+yaka(?:lı|li)?|gömlek\s+yaka(?:lı|li)?|gomlek\s+yaka(?:lı|li)?|kazak\s+görünümlü|kazak\s+gorunumlu|etek\s+u[cç](?:u|ları|lari)?)\b/g,
-      " "
-    );
+  // "ceket görünümlü hırka", "gömlek yaka kaban", "etek uçları eşofman", "kloş etekli elbise"
+  // gibi niteleyici öbekleri temizleyerek asıl ürün ismine öncelik ver.
+  const strippedForInclude = titleLower.replace(
+    /(?:^|[^a-z0-9çğıöşü])(?:ceket\s+görünümlü|ceket\s+gorunumlu|ceket\s+yaka(?:lı|li)?|gömlek\s+yaka(?:lı|li)?|gomlek\s+yaka(?:lı|li)?|kazak\s+görünümlü|kazak\s+gorunumlu|etek\s+u[cç](?:u|ları|lari)?|etekli)(?=$|[^a-z0-9çğıöşü])/gi,
+    " "
+  );
 
   for (const kw of include) {
-    if (strippedForInclude.includes(kw)) {
+    if (matchesKeyword(strippedForInclude, kw)) {
       return true;
     }
   }

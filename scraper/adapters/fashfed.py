@@ -32,6 +32,7 @@ from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     fold_turkish_text,
+    infer_brand_locked_gender,
     infer_explicit_title_gender,
     is_kids_product,
     normalize_gender,
@@ -488,15 +489,31 @@ class FashFedScraper(BaseScraper):
                 sizes.append(parsed)
 
         raw_gender = item.get("gender")
-        if not raw_gender and isinstance(item.get("attributes"), Mapping):
-            for gk in _GENDER_ATTR_KEYS:
-                if item["attributes"].get(gk):
-                    raw_gender = item["attributes"][gk]
-                    break
+        brand_hint = ""
+        if isinstance(item.get("attributes"), Mapping):
+            attrs = item["attributes"]
+            if not raw_gender:
+                for gk in _GENDER_ATTR_KEYS:
+                    if attrs.get(gk):
+                        raw_gender = attrs[gk]
+                        break
+            brand_hint = " ".join(
+                str(attrs.get(bk) or "").strip()
+                for bk in ("brand", "integration_alt_marka", "integration_brand_link")
+                if attrs.get(bk)
+            )
         raw_gender_str = str(raw_gender).strip() if raw_gender else ""
+        brand_locked_gender = infer_brand_locked_gender(
+            title,
+            url=product_url,
+            tags=tags,
+            brand_hint=brand_hint,
+        )
         explicit_gender = infer_explicit_title_gender(title, url=product_url)
         if raw_gender_str and is_kids_product(gender=raw_gender_str):
             gender = raw_gender_str
+        elif brand_locked_gender:
+            gender = brand_locked_gender
         elif explicit_gender:
             gender = explicit_gender
         else:
@@ -680,20 +697,38 @@ class FashFedScraper(BaseScraper):
             candidate.title = detail_title.strip()
 
         detail_gender = detail_node.get("gender")
-        if not detail_gender and isinstance(detail_node.get("attributes"), Mapping):
-            for gk in _GENDER_ATTR_KEYS:
-                if detail_node["attributes"].get(gk):
-                    detail_gender = detail_node["attributes"][gk]
-                    break
+        detail_brand_hint = ""
+        if isinstance(detail_node.get("attributes"), Mapping):
+            d_attrs = detail_node["attributes"]
+            if not detail_gender:
+                for gk in _GENDER_ATTR_KEYS:
+                    if d_attrs.get(gk):
+                        detail_gender = d_attrs[gk]
+                        break
+            detail_brand_hint = " ".join(
+                str(d_attrs.get(bk) or "").strip()
+                for bk in ("brand", "integration_alt_marka", "integration_brand_link")
+                if d_attrs.get(bk)
+            )
+        brand_locked_gender = infer_brand_locked_gender(
+            candidate.title,
+            url=candidate.product_url,
+            tags=candidate.tags,
+            brand_hint=detail_brand_hint,
+        )
         if isinstance(detail_gender, str) and detail_gender.strip():
             cleaned_gender = detail_gender.strip()
             explicit_gender = infer_explicit_title_gender(candidate.title, url=candidate.product_url)
             if is_kids_product(gender=cleaned_gender):
                 candidate.gender = cleaned_gender
+            elif brand_locked_gender:
+                candidate.gender = brand_locked_gender
             elif explicit_gender:
                 candidate.gender = explicit_gender
             elif normalize_gender(cleaned_gender) in ADULT_GENDERS:
                 candidate.gender = cleaned_gender
+        elif brand_locked_gender:
+            candidate.gender = brand_locked_gender
 
         detail_price = parse_price(
             detail_node.get("price")

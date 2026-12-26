@@ -4,6 +4,28 @@ import { useState } from "react";
 import type { CatalogProduct } from "@/lib/catalog/types";
 
 const MAX_VISIBLE_SIZES = 6;
+const HM_CARD_IMAGE_WIDTH = "768";
+
+/**
+ * Mevcut DB satırlarındaki ham 2333×3500 H&M (`image.hm.com`) görsellerini
+ * güvenli CDN ölçekleme sorgusu (`imwidth=768`) ile hızlı kart boyutuna (~40 KB) indirger.
+ */
+export function getOptimizedCardImageUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      parsed.protocol === "https:" &&
+      parsed.hostname.toLowerCase() === "image.hm.com" &&
+      !parsed.searchParams.has("imwidth")
+    ) {
+      parsed.searchParams.set("imwidth", HM_CARD_IMAGE_WIDTH);
+      return parsed.toString();
+    }
+  } catch {
+    return rawUrl;
+  }
+  return rawUrl;
+}
 
 function formatPrice(amount: number, currency: string): string {
   try {
@@ -53,7 +75,10 @@ function ProductImageFallback({
           </>
         )}
       </svg>
-      <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
+      <span
+        lang="en"
+        className="text-[11px] font-medium tracking-[0.04em] text-[var(--text-muted)]"
+      >
         {brandName}
       </span>
     </div>
@@ -75,7 +100,10 @@ export function ProductCard({
 }: ProductCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
 
-  const showImage = Boolean(product.imageUrl) && !imageFailed;
+  const resolvedImageUrl = product.imageUrl
+    ? getOptimizedCardImageUrl(product.imageUrl)
+    : null;
+  const showImage = Boolean(resolvedImageUrl) && !imageFailed;
   const criticalSet = new Set(product.criticalSizes);
   const visibleSizes = product.inStockSizes.slice(0, MAX_VISIBLE_SIZES);
   const hiddenSizeCount = Math.max(
@@ -104,17 +132,17 @@ export function ProductCard({
     compareAtPrice > product.currentPrice;
 
   const mediaContent =
-    showImage && product.imageUrl ? (
+    showImage && resolvedImageUrl ? (
       // 20+ harici marka CDN'i olduğu için tembel yüklemeli standart <img> kullanılır.
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={product.imageUrl}
+        src={resolvedImageUrl}
         alt={`${product.brandName} — ${product.title}`}
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setImageFailed(true)}
-        className="h-full w-full object-cover object-center transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] group-hover:scale-[1.02]"
+        className="product-media-img h-full w-full object-cover object-center transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] group-hover:scale-[1.02]"
       />
     ) : (
       <ProductImageFallback
@@ -125,25 +153,27 @@ export function ProductCard({
 
   return (
     <article className="group flex min-w-0 flex-col gap-2 rounded-none bg-[var(--bg-base)]">
-      {/* 3:4 Stüdyo Görsel Çerçevesi */}
-      <div className="relative aspect-[3/4] w-full overflow-hidden rounded-none bg-[var(--bg-subtle)]">
-        {product.productUrl ? (
-          <a
-            href={product.productUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`${product.brandName} ${product.title} ürününe git (yeni sekmede açılır)`}
-            className="block h-full w-full"
-          >
-            {mediaContent}
-          </a>
-        ) : (
-          mediaContent
-        )}
+      {/* 3:4 Stüdyo Görsel Çerçevesi (Koyu temada yumuşatılmış yüzey çerçevesi) */}
+      <div className="product-media-frame relative aspect-[3/4] w-full overflow-hidden rounded-[2px]">
+        <div className="h-full w-full overflow-hidden dark:rounded-[2px]">
+          {product.productUrl ? (
+            <a
+              href={product.productUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${product.brandName} ${product.title} ürününe git (yeni sekmede açılır)`}
+              className="block h-full w-full"
+            >
+              {mediaContent}
+            </a>
+          ) : (
+            mediaContent
+          )}
+        </div>
 
-        {/* İndirim oranı etiketi (#DC2626) — list_price > current_price olduğunda hemen görünür */}
+        {/* Tek İndirim Oranı Rozeti (#DC2626) */}
         {showDiscountBadge ? (
-          <span className="pointer-events-none absolute left-2 top-2 rounded-none bg-[var(--sale-red)] px-2 py-1 text-[11px] font-semibold leading-[14px] tracking-[0.06em] text-[var(--on-sale-red)] tabular-nums sm:text-[12px]">
+          <span className="pointer-events-none absolute left-2 top-2 rounded-[2px] bg-[var(--sale-red)] px-2 py-1 text-[11px] font-semibold leading-[14px] tracking-[0.04em] text-[var(--on-sale-red)] tabular-nums sm:text-[12px] dark:left-2.5 dark:top-2.5">
             -%{displayDiscountPercent}
           </span>
         ) : null}
@@ -161,7 +191,7 @@ export function ProductCard({
             }
             title={isSaved ? "Kaydedilenlerden çıkar" : "Kaydet"}
             onClick={() => onToggleSave(product.id)}
-            className="absolute right-1.5 top-1.5 inline-flex h-8 w-8 items-center justify-center rounded-none bg-white/80 text-[#111111] transition-colors duration-[120ms] ease-out hover:bg-white disabled:opacity-50 dark:bg-[#0B0B0C]/75 dark:text-[#F5F5F5] dark:hover:bg-[#0B0B0C]"
+            className="absolute right-1.5 top-1.5 inline-flex h-8 w-8 items-center justify-center rounded-[2px] bg-white/85 text-[#111111] shadow-xs transition-colors duration-[120ms] ease-out hover:bg-white disabled:opacity-50 dark:right-2.5 dark:top-2.5 dark:bg-[#161618]/85 dark:text-[#F5F5F5] dark:hover:bg-[#161618]"
           >
             <svg
               aria-hidden="true"
@@ -180,19 +210,26 @@ export function ProductCard({
       </div>
 
       {/* Görsel Altı Minimalist Bilgi Bloğu */}
-      <div className="flex min-w-0 flex-col gap-1 pt-1">
+      <div className="flex min-w-0 flex-col gap-1.5 pt-0.5">
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-[11px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[var(--text-muted)] sm:text-[12px]">
+          <span
+            lang="en"
+            className="min-w-0 truncate text-[11px] font-semibold leading-[14px] tracking-[0.03em] text-[var(--text-muted)] sm:text-[12px]"
+          >
             {product.brandName}
           </span>
           {showLowStock ? (
-            <span className="shrink-0 whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium leading-[12px] tracking-[0.04em] text-[var(--text-secondary)] sm:text-[11px]">
-              Son Adet
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium leading-[12px] text-[var(--text-secondary)] sm:text-[11px]">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full bg-amber-500"
+              />
+              <span>Son Adet</span>
             </span>
           ) : null}
         </div>
 
-        <h2 className="min-w-0 truncate text-[13px] font-medium leading-5 text-[var(--text-primary)] sm:text-[14px]">
+        <h2 className="min-w-0 line-clamp-2 text-[13px] font-medium leading-[18px] text-[var(--text-primary)] sm:text-[14px] sm:leading-5">
           {product.productUrl ? (
             <a
               href={product.productUrl}
@@ -207,28 +244,23 @@ export function ProductCard({
           )}
         </h2>
 
-        {/* Tabular-nums Çift Fiyat Satırı: Üstü çizili normal fiyat + belirgin indirimli fiyat */}
+        {/* Tabular-nums Fiyat Satırı: Belirgin güncel fiyat + üstü çizili önceki fiyat */}
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+          <span className="text-[14px] font-semibold leading-5 text-[var(--text-primary)] sm:text-[15px]">
+            {formatPrice(product.currentPrice, product.currency)}
+          </span>
           {compareAtPrice !== null && compareAtPrice > product.currentPrice ? (
             <span className="text-[12px] leading-[18px] text-[var(--text-muted)] line-through sm:text-[13px]">
               {formatPrice(compareAtPrice, product.currency)}
             </span>
           ) : null}
-          <span className="text-[13px] font-semibold leading-5 text-[var(--text-primary)] sm:text-[14px]">
-            {formatPrice(product.currentPrice, product.currency)}
-          </span>
-          {showDiscountBadge ? (
-            <span className="text-[11px] font-semibold leading-[14px] text-[var(--sale-red)]">
-              -%{displayDiscountPercent}
-            </span>
-          ) : null}
         </div>
 
-        {/* Stoktaki Bedenler */}
+        {/* Stoktaki Bedenler (Kompakt Çipler + Son Adet Vurgusu) */}
         {visibleSizes.length > 0 ? (
           <div
             aria-label="Stokta olan bedenler"
-            className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 overflow-hidden pt-0.5 text-[11px] font-medium leading-[14px] tracking-[0.06em] text-[var(--text-muted)] tabular-nums sm:text-[12px]"
+            className="flex min-w-0 flex-wrap items-center gap-1 pt-0.5 tabular-nums"
           >
             {visibleSizes.map((size) => {
               const isCritical = criticalSet.has(size);
@@ -236,13 +268,20 @@ export function ProductCard({
                 <span
                   key={size}
                   title={isCritical ? `${size} — Son adet` : size}
-                  className={
+                  className={[
+                    "inline-flex max-w-full items-center gap-1 rounded-[2px] border px-1.5 py-[3px] text-[10px] leading-none sm:text-[11px]",
                     isCritical
-                      ? "max-w-full truncate text-[var(--text-primary)] underline underline-offset-2"
-                      : "max-w-full truncate"
-                  }
+                      ? "border-[var(--border-strong)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-base)] font-medium text-[var(--text-secondary)]",
+                  ].join(" ")}
                 >
-                  {size}
+                  {isCritical ? (
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                    />
+                  ) : null}
+                  <span className="truncate">{size}</span>
                   {isCritical ? (
                     <span className="sr-only"> (son adet)</span>
                   ) : null}
@@ -250,7 +289,7 @@ export function ProductCard({
               );
             })}
             {hiddenSizeCount > 0 ? (
-              <span className="shrink-0 text-[var(--text-muted)]">
+              <span className="inline-flex items-center px-1 text-[10px] font-medium text-[var(--text-muted)] sm:text-[11px]">
                 +{hiddenSizeCount}
               </span>
             ) : null}

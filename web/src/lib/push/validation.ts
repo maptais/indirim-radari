@@ -1,5 +1,8 @@
 import net from "node:net";
 import { z } from "zod";
+
+// Sıkı üretim CSP (`'unsafe-eval'` yok) altında Zod v4 JIT `new Function` yoklamasını kapat
+z.config({ jitless: true });
 import {
   normalizeSizeToken as normalizeSharedSizeToken,
   type ProductSizeBucket,

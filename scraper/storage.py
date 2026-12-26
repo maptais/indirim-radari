@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
+import logging
 import os
 from typing import Any, Protocol
 import uuid
@@ -15,6 +16,9 @@ from scraper.models import (
     ProductUpsertRecord,
     ScrapeRunRecord,
 )
+from scraper.normalization import canonicalize_product_url
+
+logger = logging.getLogger("indirim_radari.storage")
 
 # `02-performans-ve-hiz.mdc` gereği asla `select('*')` kullanılmaz.
 EXISTING_PRODUCT_COLUMNS = (
@@ -22,10 +26,12 @@ EXISTING_PRODUCT_COLUMNS = (
     "prev_price_at,critical_sizes,sizes,is_active,last_seen_run_id"
 )
 DEACTIVATE_LOOKUP_COLUMNS = "id,external_id,last_seen_run_id"
+RECENT_SCRAPE_RUNS_COLUMNS = "status,error_code,scraped_count"
 DEFAULT_BATCH_SIZE = 200
 DEACTIVATE_PAGE_SIZE = 1000
 DEFAULT_DEACTIVATION_MIN_ACTIVE_COUNT = 10
 DEFAULT_DEACTIVATION_MAX_DROP_RATIO = 0.50
+CONFIRMED_DROP_MIN_PRIOR_RUNS = 2
 
 
 class DeactivationGuardTriggeredError(RuntimeError):
@@ -83,11 +89,15 @@ def _check_deactivation_guards(
     unseen_count: int,
     min_active_for_drop_guard: int,
     max_drop_ratio: float,
+    allow_confirmed_drop: bool = False,
+    allow_empty_confirmed: bool = False,
 ) -> None:
     """Boş sonuç ve olağandışı büyük düşüş korumalarını pasifleştirme öncesi uygular."""
     if unseen_count <= 0:
         return
     if not seen_set and seen_in_run_count == 0:
+        if allow_empty_confirmed:
+            return
         raise DeactivationGuardTriggeredError(
             brand=brand,
             active_count=effective_active_count,
@@ -95,7 +105,8 @@ def _check_deactivation_guards(
             reason_code="EMPTY_SCRAPE_RESULT",
         )
     if (
-        min_active_for_drop_guard > 0
+        not allow_confirmed_drop
+        and min_active_for_drop_guard > 0
         and effective_active_count >= min_active_for_drop_guard
         and (unseen_count / effective_active_count) > max_drop_ratio
     ):
@@ -105,6 +116,75 @@ def _check_deactivation_guards(
             unseen_count=unseen_count,
             reason_code="EXCESSIVE_DEACTIVATION_DROP",
         )
+
+
+def deduplicate_upsert_records(
+    records: Sequence[ProductUpsertRecord],
+) -> list[ProductUpsertRecord]:
+    """Upsert yığınını `(brand, external_id)` ve `(brand, canonical_url)` bazında deterministik tekilleştirir."""
+    if len(records) <= 1:
+        return list(records)
+
+    by_ext_key: dict[tuple[str, str], ProductUpsertRecord] = {}
+    for rec in records:
+        key = (rec.brand.strip().lower(), rec.external_id.strip())
+        if key not in by_ext_key:
+            by_ext_key[key] = rec
+
+    deduped: list[ProductUpsertRecord] = []
+    seen_urls: set[tuple[str, str]] = set()
+    for rec in by_ext_key.values():
+        canon_url = canonicalize_product_url(rec.product_url)
+        if canon_url:
+            url_key = (rec.brand.strip().lower(), canon_url)
+            if url_key in seen_urls:
+                continue
+            seen_urls.add(url_key)
+        deduped.append(rec)
+    return deduped
+
+
+def is_confirmed_catalog_drop_from_runs(
+    recent_runs: Sequence[Mapping[str, Any]],
+    current_seen_count: int,
+    *,
+    min_prior_runs: int = CONFIRMED_DROP_MIN_PRIOR_RUNS,
+) -> bool:
+    """Ardışık önceki taramalar aynı düşük ürün bandında ani düşüş korumasına takıldıysa düşüşü doğrular.
+
+    Tekil geçici ağ/API hatalarında koruma devrede kalır; ancak sezon indirimi bitişi gibi
+    kalıcı katalog daralmalarında 3. ardışık sağlıklı taramada kilitlenmeyi çözer.
+    """
+    if current_seen_count <= 0 or len(recent_runs) < min_prior_runs:
+        return False
+
+    for row in recent_runs[:min_prior_runs]:
+        if str(row.get("error_code") or "").strip().upper() != "EXCESSIVE_DEACTIVATION_DROP":
+            return False
+        raw_scraped = row.get("scraped_count")
+        if not isinstance(raw_scraped, int) or raw_scraped <= 0:
+            return False
+        tolerance = max(10, int(round(max(raw_scraped, current_seen_count) * 0.40)))
+        if abs(raw_scraped - current_seen_count) > tolerance:
+            return False
+    return True
+
+
+def is_confirmed_no_discounts_from_runs(
+    recent_runs: Sequence[Mapping[str, Any]],
+    *,
+    min_prior_runs: int = CONFIRMED_DROP_MIN_PRIOR_RUNS,
+) -> bool:
+    """Ardışık önceki taramalar `NO_ACTIVE_DISCOUNTS` (0 ürün) doğruladıysa eski aktiflerin temizlenmesine izin verir."""
+    if len(recent_runs) < min_prior_runs:
+        return False
+    for row in recent_runs[:min_prior_runs]:
+        if str(row.get("error_code") or "").strip().upper() != "NO_ACTIVE_DISCOUNTS":
+            return False
+        raw_scraped = row.get("scraped_count")
+        if not isinstance(raw_scraped, int) or raw_scraped != 0:
+            return False
+    return True
 
 
 def _chunked(items: Sequence[Any], batch_size: int) -> Iterable[Sequence[Any]]:
@@ -233,8 +313,9 @@ class DryRunStorage:
         records: Sequence[ProductUpsertRecord],
     ) -> dict[str, str]:
         # Dry-run modunda asla gerçek DB yazımı yapılmaz (db_write_count = 0 kalır).
+        deduped_records = deduplicate_upsert_records(records)
         id_map: dict[str, str] = {}
-        for record in records:
+        for record in deduped_records:
             self.planned_upserts.append(record)
             existing = self._existing_by_brand.get(record.brand, {}).get(record.external_id)
             if existing is not None and existing.id:
@@ -244,6 +325,23 @@ class DryRunStorage:
                     uuid.uuid5(uuid.NAMESPACE_URL, f"{record.brand}:{record.external_id}")
                 )
         return id_map
+
+    def fetch_recent_scrape_runs(
+        self,
+        brand: str,
+        *,
+        limit: int = 3,
+    ) -> list[dict[str, Any]]:
+        slug = brand.strip().lower()
+        matching = [r for r in reversed(self.planned_runs) if r.brand.strip().lower() == slug]
+        return [
+            {
+                "status": r.status,
+                "error_code": r.error_code,
+                "scraped_count": r.scraped_count,
+            }
+            for r in matching[: max(1, int(limit))]
+        ]
 
     def insert_product_events(
         self,
@@ -268,6 +366,8 @@ class DryRunStorage:
         *,
         min_active_for_drop_guard: int = DEFAULT_DEACTIVATION_MIN_ACTIVE_COUNT,
         max_drop_ratio: float = DEFAULT_DEACTIVATION_MAX_DROP_RATIO,
+        allow_confirmed_drop: bool = False,
+        allow_empty_confirmed: bool = False,
     ) -> int:
         # Dry-run modunda gerçek DB yazımı yapılmaz (db_write_count = 0 kalır);
         # yalnızca pasifleştirilmesi planlanan görülmeyen aktif ürünler kaydedilir.
@@ -296,6 +396,8 @@ class DryRunStorage:
             unseen_count=len(to_deactivate),
             min_active_for_drop_guard=min_active_for_drop_guard,
             max_drop_ratio=max_drop_ratio,
+            allow_confirmed_drop=allow_confirmed_drop,
+            allow_empty_confirmed=allow_empty_confirmed,
         )
 
         if to_deactivate:
@@ -385,8 +487,9 @@ class SupabaseStorage:
         if not records:
             return {}
 
+        deduped_records = deduplicate_upsert_records(records)
         id_map: dict[str, str] = {}
-        for chunk in _chunked(list(records), self.batch_size):
+        for chunk in _chunked(deduped_records, self.batch_size):
             payload = [record.to_db_row() for record in chunk]
             response = (
                 self._client.table("products")
@@ -401,6 +504,32 @@ class SupabaseStorage:
                 if ext_id is not None and prod_id is not None:
                     id_map[str(ext_id)] = str(prod_id)
         return id_map
+
+    def fetch_recent_scrape_runs(
+        self,
+        brand: str,
+        *,
+        limit: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Son birkaç `scrape_runs` kaydını yalnızca 3 sütunla okur (asla `select('*')` yok)."""
+        slug = brand.strip().lower()
+        try:
+            query = (
+                self._client.table("scrape_runs")
+                .select(RECENT_SCRAPE_RUNS_COLUMNS)
+                .eq("brand", slug)
+                .order("started_at", desc=True)
+            )
+            if hasattr(query, "limit"):
+                query = query.limit(max(1, int(limit)))
+            elif hasattr(query, "range"):
+                query = query.range(0, max(0, int(limit) - 1))
+            response = query.execute()
+            rows = getattr(response, "data", None) or []
+            return [dict(r) for r in rows if isinstance(r, Mapping)]
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Son scrape_runs okunamadı (%s): %s", slug, type(exc).__name__)
+            return []
 
     def insert_product_events(
         self,
@@ -438,6 +567,8 @@ class SupabaseStorage:
         *,
         min_active_for_drop_guard: int = DEFAULT_DEACTIVATION_MIN_ACTIVE_COUNT,
         max_drop_ratio: float = DEFAULT_DEACTIVATION_MAX_DROP_RATIO,
+        allow_confirmed_drop: bool = False,
+        allow_empty_confirmed: bool = False,
     ) -> int:
         """Yalnızca `complete` tarama sonrası ilgili markanın görülmeyen aktif ürünlerini pasifleştirir.
 
@@ -496,6 +627,8 @@ class SupabaseStorage:
             unseen_count=len(unseen_ids),
             min_active_for_drop_guard=min_active_for_drop_guard,
             max_drop_ratio=max_drop_ratio,
+            allow_confirmed_drop=allow_confirmed_drop,
+            allow_empty_confirmed=allow_empty_confirmed,
         )
 
         deactivated = 0

@@ -4,7 +4,7 @@
 **Program:** Yapay Zekâ Operatörlüğü / Robotik ve Yapay Zekâ Programı (2026–2027)  
 **Ders:** Yapay Zekâ Destekli Yazılım Geliştirme Süreçleri (Final Projesi)  
 **Danışman:** Öğr. Gör. Celal DEMİR  
-**Canlı URL:** Vercel + SSL (Faz 12'de eklenecek)  
+**Canlı URL:** [https://indirim.pratikisler.com.tr](https://indirim.pratikisler.com.tr) (Vercel + SSL)  
 **GitHub Deposu:** [https://github.com/maptais/indirim-radari](https://github.com/maptais/indirim-radari)
 
 ---
@@ -15,10 +15,10 @@
 | :---: | :--- | :--- |
 | **A** | Proje dosyası, kapak sayfası, klasör hiyerarşisi ve dokümantasyon yapısı | **Tamamlandı** |
 | **B** | `PROJE_MAKALESI.md` (problem tanımı, çözüm mimarisi, hedef kitle, kazanımlar) | **Tamamlandı** |
-| **C** | Yol Haritası (`ROADMAP.md`, `roadmap/faz-1..12.md`, `.cursor/rules/*`) ve GitHub akışı | **Devam Ediyor (C-a..d hazır, C-e Adım 1 tamamlandı)** |
-| **D** | Fazların ayrı sohbetlerde sırayla çalıştırılması, yerel kurulum ve fonksiyonel testler | **Sırada (Faz 1–11)** |
-| **E** | Production build, `.env`, temiz kurulum ve veritabanı geçişlerinin sunucuya hazırlanması | **Planlandı (Faz 11)** |
-| **F** | Canlı sunucu dağıtımı (Vercel + SSL), alan adı, gerçek cihaz PWA testi ve künye eşleme | **Planlandı (Faz 12)** |
+| **C** | Yol Haritası (`ROADMAP.md`, `roadmap/faz-1..12.md`, `.cursor/rules/*`) ve GitHub akışı | **Tamamlandı (C-a..e aktif, düzenli faz commit geçmişi işlendi)** |
+| **D** | Fazların sırayla çalıştırılması, yerel kurulum, hesap/UI iyileştirmeleri ve fonksiyonel testler | **Tamamlandı (Faz 1–11)** |
+| **E** | Production build, `.env`, güvenlik/WCAG 2.2 AA/performans kapıları ve DB migrasyonları | **Tamamlandı (Faz 11)** |
+| **F** | Canlı sunucu dağıtımı (Vercel + SSL), alan adı, gerçek cihaz iOS PWA testi ve künye eşleme | **Devam Ediyor (Canlı dağıtım & SSL aktif; gerçek iPhone iOS 16.4+ push testi ve final commit SHA kaydı kaldı)** |
 
 ---
 
@@ -45,10 +45,10 @@ Tüm paket, çalışma zamanı, GitHub Actions SHA/tag, Vercel runtime ve Web Pu
 | **Web Çatısı** | Next.js (App Router) | Paket | `16.5.1` (`web/package.json`) | Sunucu/istemci bileşenleri, `loading.tsx`, `<Suspense>`, API rotaları |
 | **UI Kütüphanesi** | React | Paket | `19.3.1` (`react`, `react-dom` — `web/package.json`) | Modüler bileşen mimarisi ve reaktif filtreleme |
 | **Dil (Web)** | TypeScript | Paket | `5.9.3` (`"strict": true` — `web/tsconfig.json`) | Uçtan uca tip güvenliği |
-| **Stil** | Tailwind CSS | Paket | `4.3.3` (`tailwindcss`, `@tailwindcss/turbopack` — `web/package.json`) | Koyu tema, responsive ve mobil-öncelikli arayüz |
+| **Stil** | Tailwind CSS | Paket | `4.3.3` (`tailwindcss`, `@tailwindcss/turbopack` — `web/package.json`) | Açık/koyu tema, responsive ve mobil-öncelikli editoryal arayüz |
 | **Çalışma Zamanı (Web)** | Node.js / npm | Çalışma Zamanı | Node.js `v24.22.1` (`engines.node: "24.x"`), npm `11.19.1` | Yerel geliştirme, `npm ci` ve Vercel uyumu |
 | **Tarayıcı Dili** | Python (`unittest` stdlib) | Çalışma Zamanı | Python `3.14.0` (`scraper/venv`, stdlib `unittest`) | Modüler scraper, `notifier.py` ve 66+ testlik `unittest` paketi |
-| **HTTP İstemcisi (Scraper)** | `httpx` | Paket | `httpx[http2]==0.28.1` (`scraper/requirements.txt`, `h2==4.4.1`) | 20+ marka API/HTTP istekleri ve oturum yönetimi |
+| **HTTP & Tarayıcı Motoru (Scraper)** | `httpx`, `curl_cffi`, `playwright` | Paket | `httpx[http2]==0.28.1`, `curl_cffi==0.17.1`, `playwright==1.66.1`, `beautifulsoup4==4.15.0` (`scraper/requirements.txt`) | 20+ marka API/HTTP istekleri, TLS uyumlu oturum ve dinamik sayfa taraması |
 | **Veritabanı** | Supabase (PostgreSQL) | Yönetilen Hizmet | PostgreSQL `17.x` (Supabase varsayılan) · `@supabase/supabase-js@2.120.1` · `supabase==2.34.2` | 5.000–10.000+ ürün kataloğu, fiyat geçmişi, abonelikler ve durum özeti |
 | **Otomasyon (CI/CD)** | GitHub Actions | Yönetilen Hizmet | `actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd` (`v6.0.2`) · `actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1` (`v6.3.0`) | `.github/workflows/scrape.yml` — 5 paralel grup, marka başı 210 sn bütçe |
 | **Bildirim & PWA** | Web Push API (VAPID) + SW | Standart & Paket | RFC 8291 / RFC 8292 · `pywebpush==2.5.0` (`scraper/requirements.txt`) · `web-push@4.0.0` (`web/package.json`) · Hedef iOS Safari `16.4+` (gerçek cihaz sürümü Faz 12'de işlenir) | iOS Safari "Ana Ekrana Ekle" destekli anlık bildirimler |
@@ -66,7 +66,7 @@ Tüm paket, çalışma zamanı, GitHub Actions SHA/tag, Vercel runtime ve Web Pu
    - `independent_shoes` (6): Barçın, Sportive, In Street, SneaksUp, Adidas Outlet, Puma Outlet
 2. **Tarama ve Bildirim Ayrımı:** Scraper (`--section all`) her zaman yetişkin `men`, `women`, `unisex` ürünlerini tarar; `is_kids_product()` çocuk ürünlerini eler. `interleave_by_gender()` detay istek bütçesini cinsiyetler arasında eşit dağıtır (3 kategori doluyken ilk N istekte fark en çok 1; tükenen kategorinin bütçesi dolulara aktarılır). `/settings` üzerindeki cinsiyet seçimi yalnızca `notifier.py` bildirimlerini filtreler.
 3. **Veri Doğruluğu ve İdempotensi:** Her marka çalışması `run_id` ve `complete|partial|failed` durumu alır; görülmeyen ürünler yalnızca ilgili markanın `complete` taraması sonrası pasifleştirilir. Gerçek indirim (önceki gözlenen fiyata göre doğrulanmış düşüş) ile mağaza liste fiyatı ayrılır; gönderilen bildirimler olay + abonelik anahtarıyla tekilleştirilir.
-4. **3 Sekmeli Arayüz ve Token Dostu Akış (D-a):** Alt gezinme çubuğunda `/`, `/status` ve `/settings` bulunur. Her faz yeni bir AI sohbetinde yalnızca ilgili `roadmap/faz-N.md` ve önceki fazın kısa çıkış kaydı verilerek yürütülür; `01-guvenlik.mdc` her zaman, diğer 3 Cursor kuralı ise ilgili dosya bağlama girdiğinde otomatik uygulanır.
+4. **Uygulama Rotaları, Kişisel Hesap ve Token Dostu Akış (D-a):** Mobil alt gezinme çubuğunda `/`, `/status` ve `/settings` bulunur; masaüstü üst çubuğu ve uygulama rotaları buna ek olarak `/saved` (kaydedilen ürünler), `/login`, `/register` ve `/onboarding` (kategori bazlı beden ve favori marka profil kurulumu) ekranlarını sunar. Her faz yeni bir AI sohbetinde yalnızca ilgili `roadmap/faz-N.md` ve önceki fazın kısa çıkış kaydı verilerek yürütülür; `01-guvenlik.mdc` her zaman, diğer 3 Cursor kuralı ise ilgili dosya bağlama girdiğinde otomatik uygulanır.
 
 ---
 

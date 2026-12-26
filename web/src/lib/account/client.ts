@@ -173,6 +173,49 @@ export async function logoutAccount(): Promise<ApiActionResult<{ ok: true }>> {
   }
 }
 
+export async function requestPasswordReset(
+  email: string
+): Promise<ApiActionResult<{ message: string }>> {
+  try {
+    const response = await fetch("/api/auth/reset-password", {
+      ...NO_STORE_INIT,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ email }),
+    });
+    const body = await safeParseJson(response);
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        error:
+          typeof body.error === "string"
+            ? body.error
+            : "Şifre sıfırlama bağlantısı gönderilemedi. Lütfen tekrar deneyin.",
+      };
+    }
+    return {
+      ok: true,
+      status: response.status,
+      data: {
+        message:
+          typeof body.message === "string"
+            ? body.message
+            : "E-posta adresiniz kayıtlıysa şifre sıfırlama bağlantısı gönderildi.",
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: "Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.",
+    };
+  }
+}
+
 export async function updateUserProfile(
   payload: ProfileUpdatePayload
 ): Promise<ApiActionResult<{ profile: UserProfile; pushSynced: boolean }>> {

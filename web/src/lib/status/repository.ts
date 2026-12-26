@@ -7,6 +7,13 @@ import {
   type BrandSlug,
 } from "../brands";
 import {
+  CATALOG_STATS_COLUMNS,
+  CATALOG_STATS_SAMPLE_RANGE_END,
+  computeDiscountStatsFromRows,
+  type DiscountRateRow,
+} from "../catalog/stats";
+import { parseUtcIsoDate } from "./format";
+import {
   PUBLIC_SCRAPE_STATUS_COLUMNS,
   STATUS_PRODUCT_COUNT_COLUMN,
   type BrandScrapeStatus,
@@ -66,18 +73,8 @@ function toOptionalDurationMs(value: unknown): number | null {
 }
 
 function normalizeIsoTimestamp(value: unknown): string | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return null;
-  }
-  const parsed = Date.parse(trimmed);
-  if (Number.isNaN(parsed)) {
-    return null;
-  }
-  return new Date(parsed).toISOString();
+  const parsed = parseUtcIsoDate(typeof value === "string" ? value : null);
+  return parsed ? parsed.toISOString() : null;
 }
 
 function normalizeStatus(
@@ -197,6 +194,13 @@ export function resolveBrandStatusNote(
   }
 
   if (brand.status !== "failed" && upperCode === "NO_ACTIVE_DISCOUNTS") {
+    if (brand.activeProductCount > 0) {
+      return {
+        tone: "neutral",
+        text: "Son taramada yeni indirim bulunamadı · Mevcut indeks korundu",
+        isCode: false,
+      };
+    }
     return {
       tone: "neutral",
       text: "Aktif indirim bulunamadı · Takip sürüyor",
@@ -522,7 +526,7 @@ export class SupabaseStatusRepository implements StatusRepository {
   }
 
   async fetchCatalogSummary(): Promise<StatusCatalogSummary> {
-    const [totalRes, verifiedRes, storeDiscountedRes, criticalRes, ratesRes] =
+    const [totalRes, verifiedRes, activeDiscountedRes, criticalRes, ratesRes] =
       await Promise.all([
         this.client
           .from("products")
@@ -537,7 +541,7 @@ export class SupabaseStatusRepository implements StatusRepository {
           .from("products")
           .select(STATUS_PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
           .eq("is_active", true)
-          .gt("list_discount_rate", 0),
+          .or("list_discount_rate.gt.0,discount_rate.gt.0"),
         this.client
           .from("products")
           .select(STATUS_PRODUCT_COUNT_COLUMN, { count: "exact", head: true })
@@ -545,41 +549,30 @@ export class SupabaseStatusRepository implements StatusRepository {
           .eq("has_critical_stock", true),
         this.client
           .from("products")
-          .select("list_discount_rate,discount_rate")
+          .select(CATALOG_STATS_COLUMNS)
           .eq("is_active", true)
-          .gt("list_discount_rate", 0)
-          .range(0, 1999),
+          .order("id", { ascending: true })
+          .range(0, CATALOG_STATS_SAMPLE_RANGE_END),
       ]);
 
     if (totalRes.error || verifiedRes.error || criticalRes.error) {
       throw new Error("STATUS_CATALOG_SUMMARY_FAILED");
     }
 
-    const rateRows = (ratesRes.data ?? []) as Array<{
-      list_discount_rate?: number | string | null;
-      discount_rate?: number | string | null;
-    }>;
-    let sum = 0;
-    let cnt = 0;
-    for (const r of rateRows) {
-      const val = Number(r.list_discount_rate) || Number(r.discount_rate) || 0;
-      if (val > 0) {
-        sum += val;
-        cnt += 1;
-      }
-    }
+    const rateRows = (ratesRes.data ?? []) as unknown as DiscountRateRow[];
+    const sampleStats = computeDiscountStatsFromRows(rateRows);
 
     const totalActive = totalRes.count ?? 0;
-    const discountedProductCount = storeDiscountedRes.error
+    const discountedProductCount = activeDiscountedRes.error
       ? totalActive
-      : (storeDiscountedRes.count ?? 0);
+      : (activeDiscountedRes.count ?? 0);
 
     return {
       totalActive,
       verifiedDiscountCount: verifiedRes.count ?? 0,
       criticalStockCount: criticalRes.count ?? 0,
       discountedProductCount,
-      averageDiscountPercent: cnt > 0 ? Math.round(sum / cnt) : 0,
+      averageDiscountPercent: sampleStats.averageDiscountPercent,
     };
   }
 }

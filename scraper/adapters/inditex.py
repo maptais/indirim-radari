@@ -22,13 +22,19 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import logging
 import re
 from typing import Any
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
+
+import httpx
 
 from scraper.base import BaseScraper
+from scraper.budget import BudgetExhaustedError
 from scraper.config import BrandConfig
 from scraper.http_client import SSRFBlockedError, parse_json_response
+
+logger = logging.getLogger("indirim_radari.inditex")
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
     canonicalize_dedupe_title,
@@ -42,6 +48,7 @@ from scraper.normalization import (
 )
 
 _DIGITS_ONLY_RE = re.compile(r"^\d+$")
+_ITX_LOOK_CODE_URL_RE = re.compile(r"-l(\d{6,})(?:[./?#]|$)", re.IGNORECASE)
 _INDITEX_SWATCH_ORIG_RE = re.compile(r"^r\d*$", re.IGNORECASE)
 _INDITEX_SWATCH_URL_RE = re.compile(
     r"(?:swatch|/color[_-][^/]*\.(?:jpe?g|png|webp)|[-_]r\.(?:jpe?g|png|webp)(?:\?|$)|_3_1\.(?:jpe?g|png|webp)(?:\?|$))",
@@ -405,13 +412,19 @@ def _is_skipped_category_node(
 _SALE_CATEGORY_TOKENS: tuple[str, ...] = (
     "ozel fiyat",
     "special price",
+    "special offer",
+    "ozel teklif",
     "indirim",
     "sale",
     "promosyon",
     "promotion",
     "firsat",
+    "kampanya",
     "outlet",
     "rebaja",
+    "son sans",
+    "last chance",
+    "mid season",
     "varan",
     "%50",
     "%40",
@@ -597,7 +610,7 @@ class InditexBaseScraper(BaseScraper):
         spec: InditexBrandSpec | None = None,
         max_categories_per_gender: int = 8,
         itx_batch_size: int = 30,
-        live_max_categories_with_products: int = 8,
+        live_max_categories_with_products: int = 12,
         live_max_ids_per_category: int = 240,
         live_max_candidates: int = 600,
         **kwargs: Any,
@@ -612,6 +625,7 @@ class InditexBaseScraper(BaseScraper):
         self._live_max_cats_per_gender: int = max(1, int(live_max_categories_with_products))
         self._live_max_ids_per_category: int = max(10, int(live_max_ids_per_category))
         self._live_max_candidates: int = max(50, int(live_max_candidates))
+        self._zara_pdp_cache: dict[str, Any] = {}
 
         parsed_base = urlsplit(brand_config.base_url)
         self._origin: str = f"https://{parsed_base.hostname}"
@@ -944,6 +958,103 @@ class InditexBaseScraper(BaseScraper):
 
         return current_price, list_price, parsed_sizes
 
+    def _resolve_canonical_external_id(
+        self,
+        raw_external_id: str,
+        product_url: str,
+    ) -> str:
+        """ITXREST ürünlerinde kategoriye göre değişen `ccId` yerine kararlı `-l{kod}` ürün kimliğini kullanır."""
+        if self.spec.api_mode == "itxrest" and product_url:
+            match = _ITX_LOOK_CODE_URL_RE.search(product_url)
+            if match:
+                look_digits = match.group(1)
+                if raw_external_id.isdigit() and int(raw_external_id) == int(look_digits):
+                    return raw_external_id
+                return f"l{look_digits}"
+        return raw_external_id
+
+    @staticmethod
+    def _extract_primary_color_id(item: Mapping[str, Any]) -> str | None:
+        detail = item.get("detail")
+        if isinstance(detail, Mapping):
+            colors = detail.get("colors")
+            if isinstance(colors, list):
+                for color in colors:
+                    if isinstance(color, Mapping) and color.get("id") is not None:
+                        cid = str(color["id"]).strip()
+                        if cid:
+                            return cid
+        return None
+
+    @staticmethod
+    def _append_ajax_query(url: str) -> str:
+        parts = urlsplit(url)
+        query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
+        query_items["ajax"] = "true"
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query_items), ""))
+
+    def _extract_zara_pdp_color_data(
+        self,
+        payload: Any,
+        *,
+        external_id: str,
+        color_id: str | None = None,
+    ) -> tuple[Decimal | None, Decimal | None, list[SizeStock]]:
+        """Zara `{product_url}?ajax=true` yanıtından yalnızca eşleşen rengin beden ve fiyatlarını çıkarır."""
+        if not isinstance(payload, Mapping):
+            return None, None, []
+
+        product_node = payload.get("product")
+        if not isinstance(product_node, Mapping):
+            product_node = payload
+
+        detail = product_node.get("detail")
+        colors = detail.get("colors") if isinstance(detail, Mapping) else None
+        if not isinstance(colors, list) or not colors:
+            return self._extract_prices_and_sizes(product_node)
+
+        selected_color: Mapping[str, Any] | None = None
+        # 1. Önce birebir productId eşleşmesi
+        for color in colors:
+            if not isinstance(color, Mapping):
+                continue
+            if str(color.get("productId") or "").strip() == external_id:
+                selected_color = color
+                break
+        # 2. Sonra liste öğesindeki renk kimliği (`detail.colors[0].id`)
+        if selected_color is None and color_id:
+            for color in colors:
+                if not isinstance(color, Mapping):
+                    continue
+                if str(color.get("id") or "").strip() == color_id:
+                    selected_color = color
+                    break
+        # 3. Yedek: indirimli ve bedenli ilk renk, yoksa bedenli ilk renk
+        if selected_color is None:
+            for color in colors:
+                if (
+                    isinstance(color, Mapping)
+                    and isinstance(color.get("sizes"), list)
+                    and color["sizes"]
+                    and color.get("oldPrice")
+                ):
+                    selected_color = color
+                    break
+        if selected_color is None:
+            for color in colors:
+                if (
+                    isinstance(color, Mapping)
+                    and isinstance(color.get("sizes"), list)
+                    and color["sizes"]
+                ):
+                    selected_color = color
+                    break
+
+        if selected_color is None:
+            return None, None, []
+
+        return self._extract_prices_and_sizes({"detail": {"colors": [selected_color]}})
+
     def _build_candidate_from_raw(
         self,
         item: Mapping[str, Any],
@@ -953,8 +1064,8 @@ class InditexBaseScraper(BaseScraper):
         raw_id = item.get("id") or item.get("productId") or item.get("reference")
         if raw_id is None:
             return None
-        external_id = str(raw_id).strip()
-        if not external_id:
+        raw_external_id = str(raw_id).strip()
+        if not raw_external_id:
             return None
 
         title = str(item.get("name") or item.get("title") or "").strip()
@@ -967,7 +1078,8 @@ class InditexBaseScraper(BaseScraper):
             return None
 
         current_price, list_price, sizes = self._extract_prices_and_sizes(item)
-        product_url = self._extract_product_url(item, external_id)
+        product_url = self._extract_product_url(item, raw_external_id)
+        external_id = self._resolve_canonical_external_id(raw_external_id, product_url)
         image_url = self._resolve_image_url(item)
         if image_url is None and isinstance(item.get("bundleProductSummaries"), list):
             for bundle in item["bundleProductSummaries"]:
@@ -996,7 +1108,15 @@ class InditexBaseScraper(BaseScraper):
                 else cleaned_detail
             )
         else:
-            detail_url = self.build_product_detail_url(external_id)
+            detail_url = self.build_product_detail_url(raw_external_id)
+
+        metadata: dict[str, Any] = {
+            "category_id": category_target.category_id,
+            "raw_product_id": raw_external_id,
+        }
+        primary_color_id = self._extract_primary_color_id(item)
+        if primary_color_id:
+            metadata["zara_color_id"] = primary_color_id
 
         return ProductCandidate(
             brand=self.brand_config.slug,
@@ -1013,7 +1133,7 @@ class InditexBaseScraper(BaseScraper):
             category=category_target.section_path,
             tags=tags,
             detail_url=detail_url,
-            metadata={"category_id": category_target.category_id},
+            metadata=metadata,
         )
 
     def _extract_listing_items(
@@ -1105,6 +1225,7 @@ class InditexBaseScraper(BaseScraper):
 
     def fetch_listing_candidates(self, section: str = "all") -> Iterable[ProductCandidate]:
         """Yetişkin indirim/özel fiyat kategorilerini keşfeder ve dengeli sırada ham ürün adayları üretir."""
+        self._zara_pdp_cache.clear()
         if self.spec.warmup_base:
             self.http.warmup(self.brand_config.base_url)
 
@@ -1265,8 +1386,58 @@ class InditexBaseScraper(BaseScraper):
         # ITXREST v3 canlı kategori listesi beden/fiyat/görsel verisini zaten tam döndürür.
         if is_live and self.spec.api_mode == "itxrest" and candidate.sizes:
             return candidate
-        # Zara canlı products-details uç noktası 403 döndürdüğünden liste verisini koru.
+        # Zara canlı `/products-details` uç noktası 403 döndürürken `{product_url}?ajax=true`
+        # PDP uç noktası tüm beden ve stok durumlarını (in_stock / low_on_stock / out_of_stock)
+        # hızlı (~0.2 sn/ürün) ve güvenilir biçimde döndürür.
         if is_live and self.spec.api_mode == "zara_ajax":
+            if candidate.sizes or not candidate.product_url:
+                return candidate
+            if not self.budget.can_start_request(estimated_seconds=12.0):
+                return candidate
+            pdp_url = self._append_ajax_query(candidate.product_url)
+            cache_key = canonicalize_product_url(candidate.product_url) or pdp_url
+            payload = self._zara_pdp_cache.get(cache_key)
+            if payload is None:
+                try:
+                    resp = self.http.request("GET", pdp_url, json_mode=True)
+                except BudgetExhaustedError:
+                    raise
+                except (httpx.HTTPError, SSRFBlockedError) as exc:
+                    logger.warning(
+                        "Zara PDP beden isteği atlandı (ürün=%s, %s); liste verisi korunuyor.",
+                        candidate.external_id,
+                        type(exc).__name__,
+                    )
+                    return candidate
+                if resp.status_code != 200:
+                    return candidate
+                try:
+                    payload = parse_json_response(resp)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "Zara PDP JSON ayrıştırılamadı (ürün=%s, %s).",
+                        candidate.external_id,
+                        type(exc).__name__,
+                    )
+                    return candidate
+                self._zara_pdp_cache[cache_key] = payload
+
+            color_id = (
+                str(candidate.metadata.get("zara_color_id") or "").strip()
+                if isinstance(candidate.metadata, Mapping)
+                else ""
+            ) or None
+            pdp_cur, pdp_list, pdp_sizes = self._extract_zara_pdp_color_data(
+                payload,
+                external_id=candidate.external_id,
+                color_id=color_id,
+            )
+            if pdp_sizes:
+                candidate.sizes = pdp_sizes
+            if candidate.current_price is None and pdp_cur is not None:
+                candidate.current_price = pdp_cur
+            if candidate.list_price is None and pdp_list is not None:
+                candidate.list_price = pdp_list
             return candidate
 
         detail_url = candidate.detail_url or self.build_product_detail_url(candidate.external_id)
@@ -1276,7 +1447,10 @@ class InditexBaseScraper(BaseScraper):
         response.raise_for_status()
         payload = parse_json_response(response)
 
-        detail_node = self._select_detail_node(payload, candidate.external_id)
+        lookup_id = str(
+            (candidate.metadata or {}).get("raw_product_id") or candidate.external_id
+        ).strip()
+        detail_node = self._select_detail_node(payload, lookup_id)
         if detail_node is None:
             return candidate
 

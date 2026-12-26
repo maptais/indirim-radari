@@ -126,6 +126,29 @@ const LETTER_ALIASES: Readonly<Record<string, string>> = {
   "3XL": "3XL",
   XXXL: "3XL",
   "3X": "3XL",
+  STD: "ONE SIZE",
+  STANDART: "ONE SIZE",
+  STANDARD: "ONE SIZE",
+  "STANDART BEDEN": "ONE SIZE",
+  "TEK BEDEN": "ONE SIZE",
+  TEKBEDEN: "ONE SIZE",
+  "TEK EBAT": "ONE SIZE",
+  TEK: "ONE SIZE",
+  ONESIZE: "ONE SIZE",
+  "ONE SIZE": "ONE SIZE",
+  "ONE-SIZE": "ONE SIZE",
+  OS: "ONE SIZE",
+  "O/S": "ONE SIZE",
+  TU: "ONE SIZE",
+  "T.U.": "ONE SIZE",
+  "FREE SIZE": "ONE SIZE",
+  FREESIZE: "ONE SIZE",
+  FREE: "ONE SIZE",
+  UNI: "ONE SIZE",
+  UNISIZE: "ONE SIZE",
+  "NO SIZE": "ONE SIZE",
+  NOSIZE: "ONE SIZE",
+  "NO-SIZE": "ONE SIZE",
 };
 
 const SIZE_PREFIX_RE = /^(?:BEDEN|SIZE|NUMARA|NO)\s*[:\-]?\s*/i;
@@ -133,7 +156,7 @@ const SIZE_SUFFIX_RE = /\s*(?:BEDEN|NUMARA)$/i;
 const EU_PREFIX_RE = /^(?:EUR|EU|TR|FR)\s*[:\-]?\s*/;
 const EU_SUFFIX_RE = /\s*(?:EUR|EU|TR|FR)$/;
 const LETTER_WITH_PAREN_RE =
-  /^(?:(?:EUR|EU|TR)\s*)?(3XS|2XS|XXXS|XXS|XS|S|M|L|XL|XXL|2XL|3XL|XXXL)\s*\(\s*(?:(?:EUR|EU|TR)\s*)?\d{2}(?:\s*[-/]\s*\d{2})?\s*\)$/;
+  /^(?:(?:EUR|EU|TR)\s*)?(3XS|2XS|XXXS|XXS|XS|S|M|L|XL|XXL|2XL|3XL|XXXL)\s*\(\s*(?:(?:EUR|EU|TR|US|UK|IT|FR)\s*)?(?:\d{1,2}(?:\s*[-/]\s*\d{1,2})?|3XS|2XS|XXXS|XXS|XS|S|M|L|XL|XXL|2XL|3XL|XXXL)\s*\)$/;
 const PREF_SUFF_LETTER_RE =
   /^(?:(?:EUR|EU|TR)\s+)(3XS|2XS|XXXS|XXS|XS|S|M|L|XL|XXL|2XL|3XL|XXXL)$|^(3XS|2XS|XXXS|XXS|XS|S|M|L|XL|XXL|2XL|3XL|XXXL)(?:\s+(?:EUR|EU|TR))$/;
 
@@ -145,11 +168,15 @@ const SHOE_LIKE_RE =
 
 const DENIM_EXPLICIT_RE =
   /^W\s*(\d{2})\s*[/\-X\s]\s*L\s*(\d{2})$|^(\d{2})\s*W\s*[/\-X\s]\s*(\d{2})\s*L$/;
+const DENIM_WAIST_BOY_RE =
+  /^(?:W\s*)?(\d{2})\s*(?:[-/\s]+)\s*BOY\s*[:\-]?\s*(\d{2})$/;
 const DENIM_WAIST_ONLY_RE = /^W\s*(\d{2})$|^(\d{2})\s*W$/;
 const DENIM_NUMERIC_SLASH_RE = /^(\d{2})\s*[/X]\s*(\d{2})$/;
 const DENIM_NUMERIC_DASH_RE = /^(\d{2})\s*-\s*(\d{2})$/;
+const CLOTHING_NUMERIC_RANGE_RE =
+  /^(?:(?:EUR|EU|TR)\s*[:\-]?\s*)?(\d{2})\s*[-/]\s*(\d{2})(?:\s*(?:EUR|EU|TR))?$/;
 const NUMERIC_EU_RE =
-  /^(?:(?:EUR|EU|TR|FR)(?:\s*\/\s*(?:EUR|EU|TR|FR))?\s*[:\-]?\s*)?(\d{2})(?:\s*(?:EUR|EU|TR|FR))?$/;
+  /^(?:(?:EUR|EU|TR|FR)(?:\s*\/\s*(?:EUR|EU|TR|FR))?\s*[:\-]?\s*)?(\d{2})(?:\s*(?:EUR|EU|TR|FR))?(?:\s*\(\s*(?:(?:EUR|EU|TR|US|UK|IT|FR)\s*)?\d{1,2}\s*\))?$/;
 
 function prepareSizeText(raw: string): string {
   const replaced = raw
@@ -160,6 +187,10 @@ function prepareSizeText(raw: string): string {
     .trim()
     .replace(/\s+/g, " ")
     .toUpperCase();
+
+  if (LETTER_ALIASES[replaced]) {
+    return replaced;
+  }
 
   return replaced
     .replace(SIZE_PREFIX_RE, "")
@@ -270,6 +301,15 @@ export function normalizeClothingSizeToken(raw: string): string {
     return `${waist}/${length}`;
   }
 
+  const denimBoy = DENIM_WAIST_BOY_RE.exec(upper);
+  if (denimBoy) {
+    const waist = Number.parseInt(denimBoy[1], 10);
+    const length = Number.parseInt(denimBoy[2], 10);
+    if (waist >= 22 && waist <= 54 && VALID_DENIM_LENGTHS.has(length)) {
+      return `${waist}/${length}`;
+    }
+  }
+
   const denimWaistOnly = DENIM_WAIST_ONLY_RE.exec(upper);
   if (denimWaistOnly) {
     const waist = Number.parseInt(denimWaistOnly[1] ?? denimWaistOnly[2], 10);
@@ -296,6 +336,15 @@ export function normalizeClothingSizeToken(raw: string): string {
       (a === b || b < a || (a < 34 && b !== a + 2))
     ) {
       return `${a}/${b}`;
+    }
+  }
+
+  const numericRange = CLOTHING_NUMERIC_RANGE_RE.exec(upper);
+  if (numericRange) {
+    const left = Number.parseInt(numericRange[1], 10);
+    const right = Number.parseInt(numericRange[2], 10);
+    if (left >= 30 && left <= 62 && left < right && right <= 66) {
+      return `${left}-${right}`;
     }
   }
 
@@ -566,6 +615,7 @@ export function expandSizeCandidatesForDbOverlap(
           }
           for (const len of [30, 32, 34] as const) {
             out.add(`${norm}-${len}`);
+            out.add(`${norm} - BOY ${len}`);
             out.add(`W${norm} L${len}`);
             out.add(`W${norm}/L${len}`);
             out.add(`${norm}W/${len}L`);

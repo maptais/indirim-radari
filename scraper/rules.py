@@ -12,10 +12,43 @@ from scraper.models import (
     ProductEventRecord,
     ProductUpsertRecord,
 )
+from scraper.normalization import is_excluded_hosiery_or_socks, is_kids_product
 
 ZERO_RATE = Decimal("0.00")
 MAX_RATE = Decimal("100.00")
 MIN_STORE_DISCOUNT_PERCENT = Decimal("5.00")
+
+
+def is_excluded_catalog_product(
+    title: str = "",
+    *,
+    category: str | None = None,
+    url: str | None = None,
+    detail_url: str | None = None,
+    gender: str | None = None,
+    tags: tuple[str, ...] | list[str] | None = None,
+    sizes: tuple[object, ...] | list[object] | None = None,
+    category_type: str | None = None,
+) -> bool:
+    """Çocuk veya çorap/külotlu çorap ürünlerini katalog kapsamı dışında bırakır."""
+    if is_kids_product(
+        title,
+        category=category,
+        url=url,
+        detail_url=detail_url,
+        gender=gender,
+        tags=tags,
+        sizes=sizes,
+        category_type=category_type,
+    ):
+        return True
+    return is_excluded_hosiery_or_socks(
+        title,
+        category=category,
+        url=url,
+        detail_url=detail_url,
+        tags=tags,
+    )
 
 
 @dataclass(frozen=True)

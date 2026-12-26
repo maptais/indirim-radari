@@ -1,12 +1,18 @@
 import { z } from "zod";
 import { VALID_BRAND_SET, type BrandSlug } from "../brands";
 import { normalizeSizeToken, type ProductSizeBucket } from "../sizes";
+import { sanitizeInternalNextPath } from "./redirect";
 import {
   PROFILE_GENDERS,
   type ProfileGender,
   type RawUserProfileRow,
   type UserProfile,
 } from "./types";
+
+// Sıkı üretim CSP (`'unsafe-eval'` yok) altında Zod v4 JIT `new Function` yoklamasını kapat
+z.config({ jitless: true });
+
+export { sanitizeInternalNextPath };
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -15,25 +21,6 @@ const PROFILE_GENDER_SET: ReadonlySet<string> = new Set(PROFILE_GENDERS);
 
 export function isValidAccountUuid(value: string): boolean {
   return UUID_RE.test(value.trim());
-}
-
-/**
- * Açık yönlendirme (open redirect) saldırılarını önlemek için yalnızca
- * güvenli uygulama içi yol (`/path`) kabul edilir.
- */
-export function sanitizeInternalNextPath(
-  raw: string | null | undefined,
-  fallback = "/"
-): string {
-  if (typeof raw !== "string") return fallback;
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
-    return fallback;
-  }
-  if (/[\u0000-\u001f\\]/.test(trimmed)) {
-    return fallback;
-  }
-  return trimmed;
 }
 
 function parseTrustedOriginCandidate(
@@ -180,6 +167,16 @@ export const registerCredentialsSchema = z
       .min(8, "Şifre en az 8 karakter olmalıdır.")
       .max(128, "Şifre en fazla 128 karakter olabilir."),
     display_name: displayNameSchema,
+  })
+  .strict();
+
+export const resetPasswordSchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .email("Geçerli bir e-posta adresi girin.")
+      .max(160, "E-posta adresi çok uzun."),
   })
   .strict();
 

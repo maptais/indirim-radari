@@ -7,6 +7,7 @@ import {
   BRAND_GROUPS,
   VALID_BRAND_SLUGS,
 } from "../src/lib/brands";
+import { computeDiscountStatsFromRows } from "../src/lib/catalog/stats";
 import { FEED_FILTERS_STORAGE_KEY } from "../src/lib/catalog/storage";
 import {
   arePushPreferencesEqual,
@@ -22,12 +23,22 @@ import {
   normalizePushPreferencesForm,
   PUSH_GENDER_EXPLANATION,
   sendTestPushNotification,
+  shouldFetchPushSubscription,
   subscriptionToFormState,
   updatePushSubscriptionPreferences,
   urlBase64ToUint8Array,
   type ClientSubscriptionSummary,
   type FetchLike,
 } from "../src/lib/push/client";
+import {
+  formatStatusDurationMs,
+  formatStatusNumber,
+  formatStatusTimeOnly,
+  formatStatusTimestamp,
+  parseUtcIsoDate,
+  STATUS_LOCALE,
+  STATUS_TIME_ZONE,
+} from "../src/lib/status/format";
 import {
   buildBrandGroupStatuses,
   createStatusConfigMissingResult,
@@ -444,6 +455,120 @@ describe("Faz 10 — Sistem Durumu (/status) Veri Katmanı ve Güvenlik", () => 
       activeProductCount: 300,
     });
     assert.equal(okNote, null);
+
+    // 6. NO_ACTIVE_DISCOUNTS: mevcut aktif ürünü olan markada (ör. Lefties 591 ürün)
+    // "Aktif indirim bulunamadı" çelişkisi yerine mevcut indeksin korunduğunu açıklar
+    const leftiesNote = resolveBrandStatusNote({
+      enabled: true,
+      status: "partial",
+      budgetExhausted: false,
+      errorCode: "NO_ACTIVE_DISCOUNTS",
+      errorLabel: "Aktif indirim bulunamadı · Takip sürüyor",
+      scrapedCount: 0,
+      activeProductCount: 591,
+    });
+    assert.ok(leftiesNote);
+    assert.equal(leftiesNote.tone, "neutral");
+    assert.equal(leftiesNote.isCode, false);
+    assert.match(leftiesNote.text, /Mevcut indeks korundu/);
+    assert.ok(!leftiesNote.text.startsWith("Aktif indirim bulunamadı"));
+
+    const trulyEmptyNote = resolveBrandStatusNote({
+      enabled: true,
+      status: "partial",
+      budgetExhausted: false,
+      errorCode: "NO_ACTIVE_DISCOUNTS",
+      errorLabel: "Aktif indirim bulunamadı · Takip sürüyor",
+      scrapedCount: 0,
+      activeProductCount: 0,
+    });
+    assert.ok(trulyEmptyNote);
+    assert.equal(trulyEmptyNote.tone, "neutral");
+    assert.equal(trulyEmptyNote.text, "Aktif indirim bulunamadı · Takip sürüyor");
+  });
+
+  it("zaman dilimi kilitli biçimlendiriciler (Europe/Istanbul + tr-TR) UTC/TRT ortamlarında birebir aynı çıktıyı üretir", () => {
+    assert.equal(STATUS_LOCALE, "tr-TR");
+    assert.equal(STATUS_TIME_ZONE, "Europe/Istanbul");
+
+    const originalTz = process.env.TZ;
+    try {
+      const resultsByTz: Record<string, string[]> = {};
+      for (const tz of ["UTC", "Europe/Istanbul", "America/New_York"]) {
+        process.env.TZ = tz;
+        resultsByTz[tz] = [
+          formatStatusTimeOnly("2026-12-26T19:18:00.000Z"),
+          formatStatusTimestamp("2026-12-26T19:18:00.000Z"),
+          formatStatusTimeOnly("2026-12-26T21:05:00.000Z"),
+          formatStatusTimestamp("2026-12-26T21:05:00.000Z"),
+          // Zaman dilimi eki olmayan ISO dizeleri de yerel saate düşmeden UTC olarak yorumlanır
+          formatStatusTimeOnly("2026-12-26T19:18:00"),
+          formatStatusTimestamp("2026-12-26 19:18:00"),
+          formatStatusNumber(12424),
+          formatStatusDurationMs(75_000),
+        ];
+      }
+
+      assert.deepEqual(resultsByTz.UTC, [
+        "22:18",
+        "26 Ara 22:18",
+        "00:05",
+        "27 Ara 00:05",
+        "22:18",
+        "26 Ara 22:18",
+        "12.424",
+        "1 dk 15 sn",
+      ]);
+      assert.deepEqual(resultsByTz["Europe/Istanbul"], resultsByTz.UTC);
+      assert.deepEqual(resultsByTz["America/New_York"], resultsByTz.UTC);
+      assert.equal(parseUtcIsoDate("invalid-date"), null);
+      assert.equal(formatStatusTimeOnly(null), "—");
+      assert.equal(formatStatusTimestamp(null), "Henüz tarama yok");
+    } finally {
+      if (originalTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = originalTz;
+      }
+    }
+  });
+
+  it("/ ve /status ortalama indirim istatistiği aynı ortak hesaplama ve deterministik sorguyu paylaşır; StatusView iç DB view adını sızdırmaz", () => {
+    const sampleRows = [
+      { list_discount_rate: 40, discount_rate: 15, has_critical_stock: true },
+      { list_discount_rate: 0, discount_rate: 20, has_critical_stock: false },
+      { list_discount_rate: 24, discount_rate: 0, has_critical_stock: true },
+      { list_discount_rate: 0, discount_rate: 0, has_critical_stock: false },
+    ];
+    const stats = computeDiscountStatsFromRows(sampleRows);
+    // (40 + 20 + 24) / 3 = 28
+    assert.equal(stats.averageDiscountPercent, 28);
+    assert.equal(stats.discountedSampleCount, 3);
+    assert.equal(stats.criticalStockCount, 2);
+    assert.equal(stats.extraPriceDropCount, 2);
+
+    const statusViewSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/status/StatusView.tsx"),
+      "utf8"
+    );
+    assert.ok(
+      !statusViewSrc.includes("public_scrape_status"),
+      "StatusView kullanıcı arayüzünde iç DB view adını göstermemelidir"
+    );
+    assert.ok(statusViewSrc.includes('from "@/lib/status/format"'));
+
+    const statusRepoSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/status/repository.ts"),
+      "utf8"
+    );
+    const catalogRepoSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/catalog/repository.ts"),
+      "utf8"
+    );
+    assert.ok(statusRepoSrc.includes("computeDiscountStatsFromRows"));
+    assert.ok(catalogRepoSrc.includes("computeDiscountStatsFromRows"));
+    assert.ok(statusRepoSrc.includes("CATALOG_STATS_SAMPLE_RANGE_END"));
+    assert.ok(catalogRepoSrc.includes("CATALOG_STATS_SAMPLE_RANGE_END"));
   });
 });
 
@@ -771,6 +896,80 @@ describe("Faz 10 — Ayarlar (/settings) Web Push İstemci Mantığı ve no-stor
         `${call.url} same-origin olmalı`
       );
     }
+  });
+
+  it("/settings yalnızca oturumu doğrulanmış kullanıcılar için /api/push/subscriptions sorgular (çıkış yapılmış 401 önlenir)", () => {
+    assert.equal(
+      shouldFetchPushSubscription({ isLoading: true, authenticated: false }),
+      false
+    );
+    assert.equal(
+      shouldFetchPushSubscription({ isLoading: true, authenticated: true }),
+      false
+    );
+    assert.equal(
+      shouldFetchPushSubscription({ isLoading: false, authenticated: false }),
+      false
+    );
+    assert.equal(
+      shouldFetchPushSubscription({ isLoading: false, authenticated: true }),
+      true
+    );
+
+    const settingsClientSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/settings/SettingsClient.tsx"),
+      "utf8"
+    );
+    assert.ok(settingsClientSrc.includes("shouldFetchPushSubscription"));
+    assert.ok(settingsClientSrc.includes("isAccountLoading"));
+    assert.ok(
+      settingsClientSrc.includes("[isAccountLoading, session.authenticated]"),
+      "Push abonelik sorgusu oturum durumuna bağlı olmalıdır"
+    );
+  });
+
+  it("Üretim runtime sağlamlığı: / dinamik tazelik, Zod jitless + client ayrımı ve PWA <head> / SW temizliği", () => {
+    // 1. Ana sayfa (/) build-time eski PRERENDER anlık görüntüsü dondurmamak için connection() kullanır
+    const homePageSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/app/page.tsx"),
+      "utf8"
+    );
+    assert.ok(homePageSrc.includes("await connection()"));
+    assert.ok(homePageSrc.includes("<Suspense"));
+
+    // 2. /login ve /register istemci bileşeni Zod paketlemez; Zod şemaları jitless: true kullanır
+    const authFormSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/account/AuthFormClient.tsx"),
+      "utf8"
+    );
+    assert.ok(!authFormSrc.includes("@/lib/account/validation"));
+    assert.ok(authFormSrc.includes("@/lib/account/redirect"));
+
+    for (const rel of [
+      "src/lib/account/validation.ts",
+      "src/lib/push/validation.ts",
+    ]) {
+      const content = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+      assert.ok(
+        content.includes("z.config({ jitless: true })"),
+        `${rel} sıkı CSP uyumu için z.config({ jitless: true }) içermelidir`
+      );
+    }
+
+    // 3. layout.tsx çift mobile-web-app-capable meta etiketi üretmez ve ServiceWorkerRegistrar bağlar
+    const layoutSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/app/layout.tsx"),
+      "utf8"
+    );
+    assert.ok(!layoutSrc.includes('"mobile-web-app-capable"'));
+    assert.ok(layoutSrc.includes("ServiceWorkerRegistrar"));
+
+    const swRegistrarSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/pwa/ServiceWorkerRegistrar.tsx"),
+      "utf8"
+    );
+    assert.ok(swRegistrarSrc.includes("registerAppServiceWorker"));
+    assert.ok(!swRegistrarSrc.includes("requestPermission"));
   });
 });
 

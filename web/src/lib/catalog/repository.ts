@@ -19,6 +19,11 @@ import {
   sanitizeCatalogProduct,
 } from "./sanitize";
 import {
+  CATALOG_STATS_COLUMNS,
+  CATALOG_STATS_SAMPLE_RANGE_END,
+  computeDiscountStatsFromRows,
+} from "./stats";
+import {
   PRODUCT_CARD_COLUMNS,
   PRODUCT_COUNT_COLUMN,
   type CatalogFilteredStats,
@@ -29,8 +34,6 @@ import {
   type CatalogSortOption,
   type RawProductRow,
 } from "./types";
-
-const PRODUCT_STATS_COLUMNS = "list_discount_rate,discount_rate,has_critical_stock";
 
 export interface CatalogPageSlice {
   rows: RawProductRow[];
@@ -43,30 +46,13 @@ function computeFilteredStatsFromRows(
     Pick<RawProductRow, "list_discount_rate" | "discount_rate" | "has_critical_stock">
   >
 ): CatalogFilteredStats {
-  let discountSum = 0;
-  let discountCount = 0;
-  let criticalStockCount = 0;
-  let extraPriceDropCount = 0;
-
-  for (const row of rows) {
-    const listRate = Number(row.list_discount_rate) || 0;
-    const dropRate = Number(row.discount_rate) || 0;
-    const effective = listRate > 0 ? listRate : dropRate;
-    if (effective > 0) {
-      discountSum += effective;
-      discountCount += 1;
-    }
-    if (dropRate > 0) {
-      extraPriceDropCount += 1;
-    }
-    if (row.has_critical_stock === true) {
-      criticalStockCount += 1;
-    }
-  }
-
+  const {
+    averageDiscountPercent,
+    criticalStockCount,
+    extraPriceDropCount,
+  } = computeDiscountStatsFromRows(rows);
   return {
-    averageDiscountPercent:
-      discountCount > 0 ? Math.round(discountSum / discountCount) : 0,
+    averageDiscountPercent,
     criticalStockCount,
     extraPriceDropCount,
   };
@@ -109,12 +95,15 @@ export function matchesCatalogSizeFilters(
   query: CatalogQuery
 ): boolean {
   const hasSingleSize = query.size !== "";
+  const hasExplicitMultiSizes =
+    !hasSingleSize && Boolean(query.sizes && query.sizes.length > 0);
   const categorizedPrefs = getCategorizedPrefsFromQuery(query);
-  const hasCategorized = !hasSingleSize && hasAnyCategorizedSizes(categorizedPrefs);
-  const hasLegacySizes =
-    !hasSingleSize && !hasCategorized && Boolean(query.sizes && query.sizes.length > 0);
+  const hasCategorized =
+    !hasSingleSize &&
+    !hasExplicitMultiSizes &&
+    hasAnyCategorizedSizes(categorizedPrefs);
 
-  if (!hasSingleSize && !hasCategorized && !hasLegacySizes) {
+  if (!hasSingleSize && !hasExplicitMultiSizes && !hasCategorized) {
     return true;
   }
 
@@ -124,19 +113,19 @@ export function matchesCatalogSizeFilters(
     return doesProductMatchBucketSizes(row.in_stock_sizes, [query.size], bucket);
   }
 
-  if (hasCategorized) {
-    const targetSizes = resolveTargetSizesForBucket(categorizedPrefs, bucket);
-    if (targetSizes.length === 0) {
-      return false;
-    }
-    return doesProductMatchBucketSizes(row.in_stock_sizes, targetSizes, bucket);
+  if (hasExplicitMultiSizes) {
+    return doesProductMatchBucketSizes(
+      row.in_stock_sizes,
+      query.sizes ?? [],
+      bucket
+    );
   }
 
-  return doesProductMatchBucketSizes(
-    row.in_stock_sizes,
-    query.sizes ?? [],
-    bucket
-  );
+  const targetSizes = resolveTargetSizesForBucket(categorizedPrefs, bucket);
+  if (targetSizes.length === 0) {
+    return false;
+  }
+  return doesProductMatchBucketSizes(row.in_stock_sizes, targetSizes, bucket);
 }
 
 /**
@@ -203,6 +192,20 @@ export class SupabaseCatalogRepository implements CatalogRepository {
 
     if (query.onlyDiscounted) {
       builder = builder.gt("discount_rate", 0);
+    }
+
+    if (query.minDiscount !== undefined) {
+      builder = builder.or(
+        `list_discount_rate.gte.${query.minDiscount},discount_rate.gte.${query.minDiscount}`
+      );
+    }
+
+    if (query.minPrice !== undefined) {
+      builder = builder.gte("current_price", query.minPrice);
+    }
+
+    if (query.maxPrice !== undefined) {
+      builder = builder.lte("current_price", query.maxPrice);
     }
 
     if (query.onlyCritical) {
@@ -285,7 +288,9 @@ export class SupabaseCatalogRepository implements CatalogRepository {
     const [criticalRes, extraDropRes, ratesRes] = await Promise.all([
       buildFilteredBase(PRODUCT_COUNT_COLUMN, true).eq("has_critical_stock", true),
       buildFilteredBase(PRODUCT_COUNT_COLUMN, true).gt("discount_rate", 0),
-      buildFilteredBase(PRODUCT_STATS_COLUMNS, false).range(0, 999),
+      buildFilteredBase(CATALOG_STATS_COLUMNS, false)
+        .order("id", { ascending: true })
+        .range(0, CATALOG_STATS_SAMPLE_RANGE_END),
     ]);
 
     const rateRows = (ratesRes.data ?? []) as unknown as Array<
@@ -307,8 +312,12 @@ export class SupabaseCatalogRepository implements CatalogRepository {
   async fetchPage(query: CatalogQuery): Promise<CatalogPageSlice> {
     const explicitBucket = getExplicitSingleBucket(query);
     const categorizedPrefs = getCategorizedPrefsFromQuery(query);
+    const hasExplicitMultiSizes =
+      query.size === "" && Boolean(query.sizes && query.sizes.length > 0);
     const useCategorized =
-      query.size === "" && hasAnyCategorizedSizes(categorizedPrefs);
+      query.size === "" &&
+      !hasExplicitMultiSizes &&
+      hasAnyCategorizedSizes(categorizedPrefs);
 
     // Tek kova aktifken veya tek beden / eski düz liste filtresi varken doğrudan tek SQL sorgusu
     if (!useCategorized || explicitBucket !== null) {
@@ -585,6 +594,25 @@ export class InMemoryCatalogRepository implements CatalogRepository {
         return false;
       }
       if (query.onlyDiscounted && !(Number(row.discount_rate) > 0)) {
+        return false;
+      }
+      if (query.minDiscount !== undefined) {
+        const effectiveRate = Math.max(
+          Number(row.list_discount_rate) || 0,
+          Number(row.discount_rate) || 0
+        );
+        if (effectiveRate < query.minDiscount) return false;
+      }
+      if (
+        query.minPrice !== undefined &&
+        Number(row.current_price) < query.minPrice
+      ) {
+        return false;
+      }
+      if (
+        query.maxPrice !== undefined &&
+        Number(row.current_price) > query.maxPrice
+      ) {
         return false;
       }
       if (query.onlyCritical && row.has_critical_stock !== true) {

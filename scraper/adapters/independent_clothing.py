@@ -34,6 +34,7 @@ from scraper.config import BrandConfig
 from scraper.http_client import SSRFBlockedError, parse_json_response
 from scraper.models import ADULT_GENDERS, ProductCandidate, SizeStock
 from scraper.normalization import (
+    fix_turkish_title_casing_glitches,
     fold_turkish_text,
     is_kids_product,
     normalize_gender,
@@ -68,6 +69,100 @@ _CLOTHING_STATUS_MAP: dict[str, str] = {
 }
 
 _TL_PRICE_RE = re.compile(r"\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?\s*(?:TL|₺|TRY)", re.IGNORECASE)
+HM_IMAGE_DEFAULT_WIDTH = 768
+
+
+def optimize_hm_image_url(url: str | None, *, width: int = HM_IMAGE_DEFAULT_WIDTH) -> str | None:
+    """`image.hm.com` ham yüksek çözünürlüklü (2333×3500) görsellerine güvenli `imwidth` ölçeği ekler."""
+    if not isinstance(url, str) or not url.strip():
+        return url
+    cleaned = url.strip()
+    try:
+        parts = urlsplit(cleaned)
+    except ValueError:
+        return cleaned
+    if parts.scheme.lower() != "https" or (parts.hostname or "").lower() != "image.hm.com":
+        return cleaned
+    query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
+    if "imwidth" in query_items:
+        return cleaned
+    query_items["imwidth"] = str(max(200, int(width)))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query_items), ""))
+
+
+def parse_hm_search_size_entry(
+    entry: Mapping[str, Any],
+    *,
+    category_type: str = "clothing",
+    critical_threshold: int = 3,
+) -> SizeStock | None:
+    """H&M `api.hm.com` arama yanıtındaki kategorik `stock` kodunu (`0=tükendi, 1=kritik, 2=stokta`) dönüştürür.
+
+    H&M Search API'de `stock: 2` fiziksel adet değil 'stokta' (available) durum kodudur;
+    bunu adet olarak işlemek tüm H&M bedenlerini yanlışlıkla `Son Adet` (`critical`) yapıyordu.
+    """
+    raw_label = (
+        entry.get("size")
+        or entry.get("sizeName")
+        or entry.get("SizeName")
+        or entry.get("label")
+        or entry.get("name")
+        or entry.get("value")
+    )
+    if not raw_label or not str(raw_label).strip():
+        return None
+
+    has_explicit_status = any(
+        entry.get(k) is not None
+        for k in (
+            "status",
+            "stockStatus",
+            "stockLevelStatus",
+            "availability",
+            "Availability",
+            "fewPieceLeft",
+            "lowStock",
+            "inStock",
+            "in_stock",
+            "isAvailable",
+            "available",
+            "IsInStock",
+        )
+    )
+    raw_stock = entry.get("stock")
+    if (
+        not has_explicit_status
+        and isinstance(raw_stock, int)
+        and not isinstance(raw_stock, bool)
+        and entry.get("qty") is None
+        and entry.get("quantity") is None
+        and entry.get("stockLevel") is None
+    ):
+        if raw_stock <= 0:
+            mapped_status = "out_of_stock"
+            mapped_qty: int | None = 0
+        elif raw_stock == 1:
+            mapped_status = "critical"
+            mapped_qty = None
+        else:
+            mapped_status = "in_stock"
+            mapped_qty = None
+        try:
+            return normalize_size_stock(
+                str(raw_label),
+                status=mapped_status,
+                qty=mapped_qty,
+                critical_threshold=critical_threshold,
+                category_type=category_type,
+            )
+        except ValueError:
+            return None
+
+    return parse_clothing_size_entry(
+        entry,
+        category_type=category_type,
+        critical_threshold=critical_threshold,
+    )
 
 _CLOTHING_DEFAULT_MAX_PAGES: dict[str, int] = {
     "defacto": 8,
@@ -739,13 +834,15 @@ class IndependentClothingBaseScraper(BaseScraper):
         if not external_id:
             return None
 
-        title = str(
-            item.get("productName")
-            or item.get("title")
-            or item.get("name")
-            or item.get("ProductName")
-            or ""
-        ).strip()
+        title = fix_turkish_title_casing_glitches(
+            str(
+                item.get("productName")
+                or item.get("title")
+                or item.get("name")
+                or item.get("ProductName")
+                or ""
+            ).strip()
+        )
         if not title:
             return None
 
@@ -987,7 +1084,7 @@ class IndependentClothingBaseScraper(BaseScraper):
     ) -> None:
         detail_title = node.get("title") or node.get("name") or node.get("ProductName")
         if isinstance(detail_title, str) and detail_title.strip():
-            candidate.title = detail_title.strip()
+            candidate.title = fix_turkish_title_casing_glitches(detail_title.strip())
 
         detail_gender = node.get("gender") or node.get("Gender") or node.get("section")
         if isinstance(detail_gender, Mapping):
@@ -1090,6 +1187,46 @@ class HMScraper(IndependentClothingBaseScraper):
     """H&M Türkiye (`hm`, Grup 4) adaptörü (`api.hm.com` + `availability`/`fewPieceLeft` desteği)."""
 
     BRAND_SLUG = "hm"
+
+    def _resolve_image_url(self, item: Mapping[str, Any]) -> str | None:
+        resolved = super()._resolve_image_url(item)
+        if not resolved:
+            return None
+        optimized = optimize_hm_image_url(resolved)
+        if not optimized:
+            return None
+        try:
+            return self.http.validate_url(optimized)
+        except SSRFBlockedError:
+            return resolved
+
+    def _extract_sizes(self, item: Mapping[str, Any]) -> list[SizeStock]:
+        raw_entries: list[Mapping[str, Any]] = []
+        for key in (
+            "variantOptions",
+            "allSizeVariants",
+            "sizes",
+            "Sizes",
+            "variants",
+            "ProductSizes",
+            "sizeList",
+        ):
+            val = item.get(key)
+            if isinstance(val, list):
+                raw_entries.extend(e for e in val if isinstance(e, Mapping))
+                if raw_entries and key == "variantOptions":
+                    break
+
+        parsed: list[SizeStock] = []
+        for entry in raw_entries:
+            sz = parse_hm_search_size_entry(
+                entry,
+                category_type=self.brand_config.category_type,
+                critical_threshold=self.critical_stock_threshold,
+            )
+            if sz is not None:
+                parsed.append(sz)
+        return parsed
 
     def enrich_product_detail(self, candidate: ProductCandidate) -> ProductCandidate:
         # Canlı api.hm.com liste yanıtı beden, stok, redPrice/whitePrice ve görseli zaten içerir.

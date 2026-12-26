@@ -302,7 +302,11 @@ _STANDARD_SIZE_ALIASES: dict[str, str] = {
     "T.U.": "ONE SIZE",
     "FREE SIZE": "ONE SIZE",
     "FREESIZE": "ONE SIZE",
+    "FREE": "ONE SIZE",
+    "UNI": "ONE SIZE",
     "UNISIZE": "ONE SIZE",
+    "TEK EBAT": "ONE SIZE",
+    "STANDART BEDEN": "ONE SIZE",
     "NO SIZE": "ONE SIZE",
     "NOSIZE": "ONE SIZE",
     "NO-SIZE": "ONE SIZE",
@@ -321,7 +325,7 @@ _COMBINED_LETTER_SIZE_RE = re.compile(
     rf"^(?:(?:EUR|EU|TR)\s*)?({_LETTER_TOKEN_PATTERN})\s*[/\-]\s*({_LETTER_TOKEN_PATTERN})(?:\s*(?:EUR|EU|TR))?$"
 )
 _LETTER_WITH_NUMERIC_PAREN_RE = re.compile(
-    rf"^(?:(?:EUR|EU|TR)\s*)?({_LETTER_TOKEN_PATTERN})\s*\(\s*(?:(?:EUR|EU|TR)\s*)?\d{{2}}(?:\s*[-/]\s*\d{{2}})?\s*\)$"
+    rf"^(?:(?:EUR|EU|TR)\s*)?({_LETTER_TOKEN_PATTERN})\s*\(\s*(?:(?:EUR|EU|TR|US|UK|IT|FR)\s*)?(?:\d{{1,2}}(?:\s*[-/]\s*\d{{1,2}})?|{_LETTER_TOKEN_PATTERN})\s*\)$"
 )
 _PREF_SUFF_LETTER_RE = re.compile(
     rf"^(?:(?:EUR|EU|TR)\s+)({_LETTER_TOKEN_PATTERN})$|^({_LETTER_TOKEN_PATTERN})(?:\s+(?:EUR|EU|TR))$"
@@ -329,12 +333,15 @@ _PREF_SUFF_LETTER_RE = re.compile(
 _DENIM_WAIST_LENGTH_EXPLICIT_RE = re.compile(
     r"^W\s*(\d{2})\s*[/\-X\s]\s*L\s*(\d{2})$|^(\d{2})\s*W\s*[/\-X\s]\s*(\d{2})\s*L$"
 )
+_DENIM_WAIST_BOY_RE = re.compile(
+    r"^(?:W\s*)?(\d{2})\s*(?:[-/\s]+)\s*BOY\s*[:\-]?\s*(\d{2})$"
+)
 _DENIM_WAIST_LENGTH_NUMERIC_RE = re.compile(
     r"^(\d{2})\s*[/X]\s*(\d{2})$|^(\d{2})\s*-\s*(\d{2})$"
 )
 _DENIM_WAIST_ONLY_RE = re.compile(r"^W\s*(\d{2})$|^(\d{2})\s*W$")
 _CLOTHING_NUMERIC_TR_EU_RE = re.compile(
-    r"^(?:(?:EUR|EU|TR|FR)(?:\s*/\s*(?:EUR|EU|TR|FR))?\s*[:\-]?\s*)?(\d{2})(?:\s*(?:EUR|EU|TR|FR))?$"
+    r"^(?:(?:EUR|EU|TR|FR)(?:\s*/\s*(?:EUR|EU|TR|FR))?\s*[:\-]?\s*)?(\d{2})(?:\s*(?:EUR|EU|TR|FR))?(?:\s*\(\s*(?:(?:EUR|EU|TR|US|UK|IT|FR)\s*)?\d{1,2}\s*\))?$"
 )
 _CLOTHING_NUMERIC_RANGE_RE = re.compile(
     r"^(?:(?:EUR|EU|TR)\s*[:\-]?\s*)?(\d{2})\s*[-/]\s*(\d{2})(?:\s*(?:EUR|EU|TR))?$"
@@ -680,6 +687,12 @@ def normalize_clothing_size(raw_size: str) -> str:
         length = denim_explicit.group(2) or denim_explicit.group(4)
         return f"{int(waist)}/{int(length)}"
 
+    denim_boy = _DENIM_WAIST_BOY_RE.match(upper)
+    if denim_boy:
+        w_num, l_num = int(denim_boy.group(1)), int(denim_boy.group(2))
+        if 22 <= w_num <= 54 and l_num in _VALID_DENIM_LENGTHS:
+            return f"{w_num}/{l_num}"
+
     denim_waist = _DENIM_WAIST_ONLY_RE.match(upper)
     if denim_waist:
         waist = denim_waist.group(1) or denim_waist.group(2)
@@ -781,6 +794,7 @@ def normalize_size_label(raw_size: str, *, category_type: str = "clothing") -> s
             or _LETTER_WITH_NUMERIC_PAREN_RE.match(upper)
             or _PREF_SUFF_LETTER_RE.match(upper)
             or _DENIM_WAIST_LENGTH_EXPLICIT_RE.match(upper)
+            or _DENIM_WAIST_BOY_RE.match(upper)
             or _DENIM_WAIST_ONLY_RE.match(upper)
         ):
             return normalize_clothing_size(raw_size)
@@ -1000,12 +1014,29 @@ def normalize_candidate(
     ):
         return None
 
-    gender = normalize_gender(
-        candidate.gender,
+    if is_excluded_hosiery_or_socks(
+        candidate.title,
         category=candidate.category,
         url=candidate.product_url,
         detail_url=candidate.detail_url,
+        tags=candidate.tags,
+    ):
+        return None
+
+    locked_gender = infer_brand_locked_gender(
+        candidate.title,
+        url=candidate.product_url,
+        tags=candidate.tags,
     )
+    if locked_gender in ADULT_GENDERS:
+        gender: str | None = locked_gender
+    else:
+        gender = normalize_gender(
+            candidate.gender,
+            category=candidate.category,
+            url=candidate.product_url,
+            detail_url=candidate.detail_url,
+        )
     if gender not in ADULT_GENDERS:
         return None
 
@@ -1027,7 +1058,7 @@ def normalize_candidate(
     if len(currency) != 3 or not currency.isalpha():
         currency = "TRY"
 
-    title = re.sub(r"\s+", " ", candidate.title.strip())
+    title = fix_turkish_title_casing_glitches(re.sub(r"\s+", " ", candidate.title.strip()))
     external_id = candidate.external_id.strip()
     if not title or not external_id:
         return None
@@ -1113,6 +1144,9 @@ _DEDUPE_IGNORED_QUERY_KEYS: frozenset[str] = frozenset({
     "v1",
     "v2",
     "v3",
+    "pelement",
+    "colorid",
+    "c",
     "seller_id",
     "boutiqueid",
     "merchantid",
@@ -1130,6 +1164,392 @@ _DEDUPE_IGNORED_QUERY_KEYS: frozenset[str] = frozenset({
 _EXPLICIT_WOMEN_TITLE_RE = re.compile(r"\b(?:kadin|bayan|women|womens)\b")
 _EXPLICIT_MEN_TITLE_RE = re.compile(r"\b(?:erkek|mens|men)\b")
 _EXPLICIT_UNISEX_TITLE_RE = re.compile(r"\bunisex\b")
+
+# Çorap / külotlu çorap / tozluk hariç tutma (çorap bot / çorap çizme / sock boot hariç)
+_SOCK_FOOTWEAR_SAFE_RE = re.compile(
+    r"\b(?:"
+    r"corap\s+(?:bot\w*|cizme\w*|ayakkab\w*|topuklu\w*|sneaker\w*|gorunumlu\s+bot\w*)|"
+    r"sock\s+(?:boots?|sneakers?|trainers?|heels?|shoes?)"
+    r")\b"
+)
+_SOCKS_HOSIERY_TEXT_RE = re.compile(
+    r"\b(?:"
+    r"corap\w*|corab\w*|"
+    r"patik\s+corap\w*|babet\s+corab\w*|sneaker\s+corab\w*|kulotlu\s+corap\w*|"
+    r"dizalti\s+corap\w*|dizustu\s+corap\w*|soket\s+corap\w*|tenis\s+corab\w*|"
+    r"bambu\s+corap\w*|gorunmez\s+corap\w*|jartiyer\s+corab\w*|tozluk\w*|"
+    r"socks?|hosiery|tights|pantyhose|stockings?|footies"
+    r")\b"
+)
+_SOCKS_HOSIERY_URL_RE = re.compile(
+    r"(?:^|[-_/])(?:"
+    r"corap\w*|corab\w*|kulotlu|socks?|hosiery|tights|pantyhose|stockings?"
+    r")(?:$|[-_/])"
+)
+
+# Çok markalı vitrinlerde (örn. FashFed) yalnızca kadın koleksiyonu üreten markalar
+_WOMEN_ONLY_BRAND_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\byargici\b"),
+    re.compile(r"\bipekyol\b"),
+    re.compile(r"\bmachka\b"),
+    re.compile(r"\bnocturne\b"),
+    re.compile(r"\badilisik\b"),
+    re.compile(r"\boxxo\b"),
+    re.compile(r"\bdilvin\b"),
+    re.compile(r"\boysho\b"),
+    re.compile(r"\bstradivarius\b"),
+    re.compile(r"\bpenti\b"),
+    re.compile(r"\bsuwen\b"),
+    re.compile(r"\bwomen['’]?secret\b"),
+    re.compile(r"\bwomensecret\b"),
+    re.compile(r"\blovemybody\b"),
+    re.compile(r"\bvictoria['’]?s\s+secret\b"),
+)
+
+# Kategori ayrımı için elbise / tulum / etek kelime sınırı kalıpları
+_DRESS_TITLE_RE = re.compile(r"\b(?:elbise\w*|dress(?:es)?|tulum\w*|jumpsuit\w*|romper\w*)\b")
+_SKIRT_STANDALONE_RE = re.compile(r"\b(?:etek|etegi|etekler\w*|skirts?|skorts?)\b")
+_SKIRT_QUALIFIER_RE = re.compile(r"\b(?:etekli|etek\s+uc\w*)\b")
+
+# DeFacto vb. kaynaklarda Türkçe küçük-harf dönüşümünden bozulan İngilizce moda terimleri
+# (Büyük ASCII 'I' -> noktasız 'ı' hatası: "SLIM FIT" -> "Slım Fıt", "WIDE" -> "Wıde", "BASIC" -> "Basıc")
+_TURKISH_CASING_GLITCH_MAP: dict[str, str] = {
+    "slım": "slim",
+    "fıt": "fit",
+    "fıtness": "fitness",
+    "wıde": "wide",
+    "basıc": "basic",
+    "basıcs": "basics",
+    "denım": "denim",
+    "skınny": "skinny",
+    "mını": "mini",
+    "mıdı": "midi",
+    "maxı": "maxi",
+    "chıno": "chino",
+    "bıker": "biker",
+    "vıntage": "vintage",
+    "prınt": "print",
+    "prınted": "printed",
+    "knıt": "knit",
+    "knıtted": "knitted",
+    "knıtwear": "knitwear",
+    "lınen": "linen",
+    "pıque": "pique",
+    "strıpe": "stripe",
+    "strıped": "striped",
+    "hıgh": "high",
+    "mıd": "mid",
+    "sıde": "side",
+    "swım": "swim",
+    "swımwear": "swimwear",
+    "rıb": "rib",
+    "rıbbed": "ribbed",
+    "twıll": "twill",
+    "unısex": "unisex",
+    "actıve": "active",
+    "actıvewear": "activewear",
+    "classıc": "classic",
+    "oversıze": "oversize",
+    "oversızed": "oversized",
+    "shırt": "shirt",
+    "t-shırt": "t-shirt",
+    "tshırt": "tshirt",
+    "sweatshırt": "sweatshirt",
+    "overshırt": "overshirt",
+    "straıght": "straight",
+    "sergıo": "sergio",
+    "graphıc": "graphic",
+    "dıgital": "digital",
+    "dıgıtal": "digital",
+    "premıum": "premium",
+    "essentıal": "essential",
+    "essentıals": "essentials",
+    "orıgınal": "original",
+    "orıgınals": "originals",
+    "edıtıon": "edition",
+    "collectıon": "collection",
+    "vıscose": "viscose",
+    "elastıc": "elastic",
+    "technıcal": "technical",
+    "athletıc": "athletic",
+    "unıform": "uniform",
+    "cıty": "city",
+    "unıversıty": "university",
+    "studıo": "studio",
+    "spırıt": "spirit",
+    "lıght": "light",
+    "wınter": "winter",
+    "sprıng": "spring",
+    "mıx": "mix",
+    "stıtch": "stitch",
+    "zıp": "zip",
+    "zıpper": "zipper",
+    "slıp": "slip",
+    "slıpper": "slipper",
+    "chıc": "chic",
+    "pınk": "pink",
+    "whıte": "white",
+    "lılac": "lilac",
+    "olıve": "olive",
+    "beıge": "beige",
+    "ındıgo": "indigo",
+    "kıng": "king",
+    "mıcro": "micro",
+    "bıg": "big",
+    "calıfornıa": "california",
+    "mıamı": "miami",
+    "parıs": "paris",
+    "mılano": "milano",
+    "berlın": "berlin",
+    "chıcago": "chicago",
+    "unıted": "united",
+    "lımıted": "limited",
+    "desıgn": "design",
+    "fınest": "finest",
+    "lıfe": "life",
+    "lıne": "line",
+    "tımeless": "timeless",
+    "flıght": "flight",
+    "nıght": "night",
+    "shıne": "shine",
+    "shıny": "shiny",
+    "paısley": "paisley",
+    "mılıtary": "military",
+    "utılıty": "utility",
+    "qualıty": "quality",
+    "sılk": "silk",
+    "satın": "satin",
+    "sequın": "sequin",
+    "embroıdered": "embroidered",
+    "taılored": "tailored",
+    "fıtted": "fitted",
+    "unıque": "unique",
+    "solıd": "solid",
+    "medıum": "medium",
+    "mınımal": "minimal",
+    "mınımalıst": "minimalist",
+    "crınkle": "crinkle",
+    "quılted": "quilted",
+    "pıpıng": "piping",
+    "frınge": "fringe",
+    "ıcon": "icon",
+    "ıconıc": "iconic",
+    "fıeld": "field",
+    "trım": "trim",
+    "swıng": "swing",
+    "skı": "ski",
+    "bıke": "bike",
+    "trıple": "triple",
+    "sıngle": "single",
+    "multı": "multi",
+    "serıes": "series",
+    "musıc": "music",
+    "artıst": "artist",
+    "anımal": "animal",
+    "tıger": "tiger",
+    "dısney": "disney",
+    "mıckey": "mickey",
+    "mınnıe": "minnie",
+    "barbıe": "barbie",
+    "kıtty": "kitty",
+    "spıder": "spider",
+    "garfıeld": "garfield",
+    "boyfrıend": "boyfriend",
+    "gırlfrıend": "girlfriend",
+    "cardıgan": "cardigan",
+    "hoodıe": "hoodie",
+    "tracksuıt": "tracksuit",
+    "bodysuıt": "bodysuit",
+    "jumpsuıt": "jumpsuit",
+    "bıkını": "bikini",
+    "leggıng": "legging",
+    "leggıngs": "leggings",
+    "jeggıng": "jegging",
+    "jeggıngs": "jeggings",
+    "tunıc": "tunic",
+    "kımono": "kimono",
+    "gılet": "gilet",
+    "camı": "cami",
+    "camısole": "camisole",
+    "bustıer": "bustier",
+    "skırt": "skirt",
+    "beanıe": "beanie",
+    "espadrılle": "espadrille",
+    "stıletto": "stiletto",
+    "traıner": "trainer",
+    "hıkıng": "hiking",
+    "trekkıng": "trekking",
+    "runnıng": "running",
+    "traınıng": "training",
+    "walkıng": "walking",
+    "tennıs": "tennis",
+    "pılates": "pilates",
+    "cyclıng": "cycling",
+    "wındproof": "windproof",
+    "organıc": "organic",
+    "acrylıc": "acrylic",
+    "chıffon": "chiffon",
+    "poplın": "poplin",
+    "ınterlock": "interlock",
+    "plısse": "plisse",
+    "metallıc": "metallic",
+    "glıtter": "glitter",
+    "shımmer": "shimmer",
+    "botanıcal": "botanical",
+    "tropıcal": "tropical",
+    "geometrıc": "geometric",
+    "plaıd": "plaid",
+    "gıngham": "gingham",
+    "herrıngbone": "herringbone",
+    "frıll": "frill",
+    "twıst": "twist",
+    "slıt": "slit",
+    "dıstressed": "distressed",
+    "rıpped": "ripped",
+    "lıte": "lite",
+    "aır": "air",
+    "offıce": "office",
+    "busıness": "business",
+    "evenıng": "evening",
+    "cocktaıl": "cocktail",
+    "festıval": "festival",
+    "holıday": "holiday",
+    "indıe": "indie",
+    "athleısure": "athleisure",
+}
+
+_TURKISH_CASING_GLITCH_RE = re.compile(
+    r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])("
+    + "|".join(re.escape(k) for k in sorted(_TURKISH_CASING_GLITCH_MAP, key=len, reverse=True))
+    + r")(?![A-Za-zÇĞİÖŞÜçğıöşü])",
+    re.IGNORECASE,
+)
+
+
+def _preserve_word_case(source: str, replacement: str) -> str:
+    """Eşleşen kelimenin büyük/küçük harf desenini (Title / UPPER / lower) korur."""
+    if source.isupper():
+        return replacement.upper()
+    if len(source) > 1 and source[0].isupper() and source[1:].islower():
+        return replacement[0].upper() + replacement[1:]
+    if len(source) == 1 and source.isupper():
+        return replacement.upper()
+    # "T-Shırt" gibi tireli kelimelerde parça bazlı baş harf koru
+    if "-" in source and "-" in replacement:
+        src_parts = source.split("-")
+        rep_parts = replacement.split("-")
+        if len(src_parts) == len(rep_parts):
+            return "-".join(_preserve_word_case(sp, rp) for sp, rp in zip(src_parts, rep_parts))
+    return replacement
+
+
+def fix_turkish_title_casing_glitches(title: str) -> str:
+    """DeFacto vb. başlıklardaki `Slım`, `Fıt`, `Wıde`, `Basıc` gibi Türkçe `I->ı` hatalarını düzeltir.
+
+    Gerçek Türkçe kelimelere (`Kısa`, `Kırmızı`, `Baskılı`, `Yıkamalı`, `Dikişsiz`) dokunmaz.
+    """
+    if not title or "ı" not in title.lower():
+        return title
+
+    def _replace(match: re.Match[str]) -> str:
+        word = match.group(1)
+        if "ı" not in word:
+            return word
+        lowered = word.translate(_TR_LOWER_TABLE).lower()
+        if lowered not in _TURKISH_CASING_GLITCH_MAP:
+            return word
+        return word.replace("ı", "i")
+
+    return _TURKISH_CASING_GLITCH_RE.sub(_replace, title)
+
+
+def is_excluded_hosiery_or_socks(
+    title: str = "",
+    *,
+    category: str | None = None,
+    url: str | None = None,
+    detail_url: str | None = None,
+    tags: Iterable[str] | None = None,
+) -> bool:
+    """Çorap / külotlu çorap / patik çorap / babet çorabı / sneaker çorabı ürünlerini katalogdan eler.
+
+    `çorap bot`, `çorap çizme`, `sock boot` gibi gerçek ayakkabı/bot ürünlerinde yanlış-pozitif üretmez.
+    """
+    text_parts: list[str] = []
+    if title:
+        text_parts.append(title)
+    if category:
+        text_parts.append(category)
+    if tags:
+        text_parts.extend(str(t) for t in tags if t)
+
+    if text_parts:
+        folded = fold_turkish_text(" ".join(text_parts))
+        cleaned = _SOCK_FOOTWEAR_SAFE_RE.sub(" ", folded)
+        if _SOCKS_HOSIERY_TEXT_RE.search(cleaned):
+            return True
+
+    for raw_url in (url, detail_url):
+        if not isinstance(raw_url, str) or not raw_url.strip():
+            continue
+        try:
+            path = unquote(urlsplit(raw_url.strip()).path)
+        except ValueError:
+            path = raw_url.strip()
+        folded_path = fold_turkish_text(path)
+        spaced = folded_path.replace("-", " ").replace("_", " ")
+        cleaned_path = _SOCK_FOOTWEAR_SAFE_RE.sub(" ", spaced).strip().replace(" ", "-")
+        if cleaned_path and _SOCKS_HOSIERY_URL_RE.search(cleaned_path):
+            return True
+
+    return False
+
+
+def infer_brand_locked_gender(
+    title: str | None = None,
+    *,
+    url: str | None = None,
+    tags: Iterable[str] | None = None,
+    brand_hint: str | None = None,
+) -> str | None:
+    """Yalnızca kadın koleksiyonu üreten markalar (örn. YARGICI, İpekyol, Machka) için cinsiyeti `women` kilitler."""
+    parts: list[str] = []
+    if title:
+        parts.append(title)
+    if brand_hint:
+        parts.append(brand_hint)
+    if tags:
+        parts.extend(str(t) for t in tags if t)
+    if url:
+        try:
+            parts.append(unquote(urlsplit(url).path).replace("-", " ").replace("_", " "))
+        except ValueError:
+            parts.append(url)
+
+    combined = fold_turkish_text(" ".join(parts))
+    if not combined:
+        return None
+    for pat in _WOMEN_ONLY_BRAND_PATTERNS:
+        if pat.search(combined):
+            return "women"
+    return None
+
+
+def classify_clothing_category_from_title(title: str | None) -> str | None:
+    """Başlıktan çakışmasız giyim alt kategorisi çıkarır (`dress` vs `skirt`).
+
+    `Kloş Etekli ve Boyundan Askılı Elbise` gibi başlıklarda `elbise` her zaman önceliklidir
+    ve `etekli` ifadesi asla `skirt` / `Alt Giyim` olarak sınıflandırılmaz.
+    """
+    folded = fold_turkish_text(title or "")
+    if not folded:
+        return None
+    if _DRESS_TITLE_RE.search(folded):
+        return "dress"
+    cleaned = _SKIRT_QUALIFIER_RE.sub(" ", folded)
+    if _SKIRT_STANDALONE_RE.search(cleaned):
+        return "skirt"
+    return None
 
 
 def canonicalize_product_url(raw_url: str | None) -> str:

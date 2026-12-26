@@ -33,7 +33,9 @@ from scraper.models import (
 from scraper.normalization import (
     canonicalize_dedupe_title,
     canonicalize_product_url,
+    infer_brand_locked_gender,
     interleave_by_gender,
+    is_excluded_hosiery_or_socks,
     is_kids_product,
     normalize_candidate,
     normalize_gender,
@@ -47,6 +49,8 @@ from scraper.storage import (
     DeactivationGuardTriggeredError,
     DeactivationPartialError,
     StorageProtocol,
+    is_confirmed_catalog_drop_from_runs,
+    is_confirmed_no_discounts_from_runs,
 )
 
 _ERROR_CODE_SANITIZE_RE = re.compile(r"[^A-Z0-9_]+")
@@ -218,7 +222,21 @@ class BaseScraper(ABC):
                     skipped_kids += 1
                     continue
 
-                resolved_gender = normalize_gender(
+                if is_excluded_hosiery_or_socks(
+                    candidate.title,
+                    category=candidate.category,
+                    url=candidate.product_url,
+                    detail_url=candidate.detail_url,
+                    tags=candidate.tags,
+                ):
+                    continue
+
+                locked_gender = infer_brand_locked_gender(
+                    candidate.title,
+                    url=candidate.product_url,
+                    tags=candidate.tags,
+                )
+                resolved_gender = locked_gender or normalize_gender(
                     candidate.gender,
                     category=candidate.category,
                     url=candidate.product_url,
@@ -358,6 +376,15 @@ class BaseScraper(ABC):
                     skipped_kids += 1
                     continue
 
+                if is_excluded_hosiery_or_socks(
+                    enriched.title,
+                    category=enriched.category,
+                    url=enriched.product_url,
+                    detail_url=enriched.detail_url,
+                    tags=enriched.tags,
+                ):
+                    continue
+
                 normalized = normalize_candidate(
                     enriched,
                     default_category_type=self.brand_config.category_type,
@@ -404,13 +431,40 @@ class BaseScraper(ABC):
                 error_code = "SCRAPE_TRUNCATED"
                 deactivated_count = 0
             elif not seen_external_ids:
-                status = "partial"
-                error_code = (
-                    "NO_ACTIVE_DISCOUNTS"
-                    if (skipped_non_discounted > 0 or self._no_active_discounts_signal)
-                    else "EMPTY_SCRAPE_RESULT"
+                is_no_active_discounts = skipped_non_discounted > 0 or self._no_active_discounts_signal
+                recent_runs = (
+                    storage.fetch_recent_scrape_runs(self.brand_config.slug, limit=3)
+                    if is_no_active_discounts and hasattr(storage, "fetch_recent_scrape_runs")
+                    else []
                 )
-                deactivated_count = 0
+                if is_no_active_discounts and is_confirmed_no_discounts_from_runs(recent_runs):
+                    try:
+                        status = "complete"
+                        error_code = "NO_ACTIVE_DISCOUNTS"
+                        deactivated_count = storage.deactivate_unseen_products(
+                            self.brand_config.slug,
+                            effective_run_id,
+                            (),
+                            allow_empty_confirmed=True,
+                        )
+                    except DeactivationGuardTriggeredError as guard_exc:
+                        status = "partial"
+                        deactivated_count = 0
+                        error_code = guard_exc.reason_code
+                        error_detail = sanitize_error_detail(guard_exc)
+                    except DeactivationPartialError as partial_exc:
+                        status = "failed"
+                        deactivated_count = partial_exc.deactivated_so_far
+                        error_code = "DEACTIVATION_PARTIAL_ERROR"
+                        error_detail = sanitize_error_detail(partial_exc)
+                else:
+                    status = "partial"
+                    error_code = (
+                        "NO_ACTIVE_DISCOUNTS"
+                        if is_no_active_discounts
+                        else "EMPTY_SCRAPE_RESULT"
+                    )
+                    deactivated_count = 0
             else:
                 try:
                     status = "complete"
@@ -420,10 +474,41 @@ class BaseScraper(ABC):
                         tuple(seen_external_ids),
                     )
                 except DeactivationGuardTriggeredError as guard_exc:
-                    status = "partial"
-                    deactivated_count = 0
-                    error_code = guard_exc.reason_code
-                    error_detail = sanitize_error_detail(guard_exc)
+                    if (
+                        guard_exc.reason_code == "EXCESSIVE_DEACTIVATION_DROP"
+                        and hasattr(storage, "fetch_recent_scrape_runs")
+                    ):
+                        recent_runs = storage.fetch_recent_scrape_runs(
+                            self.brand_config.slug,
+                            limit=3,
+                        )
+                        if is_confirmed_catalog_drop_from_runs(
+                            recent_runs,
+                            len(seen_external_ids),
+                        ):
+                            try:
+                                status = "complete"
+                                deactivated_count = storage.deactivate_unseen_products(
+                                    self.brand_config.slug,
+                                    effective_run_id,
+                                    tuple(seen_external_ids),
+                                    allow_confirmed_drop=True,
+                                )
+                            except DeactivationPartialError as partial_exc:
+                                status = "failed"
+                                deactivated_count = partial_exc.deactivated_so_far
+                                error_code = "DEACTIVATION_PARTIAL_ERROR"
+                                error_detail = sanitize_error_detail(partial_exc)
+                        else:
+                            status = "partial"
+                            deactivated_count = 0
+                            error_code = guard_exc.reason_code
+                            error_detail = sanitize_error_detail(guard_exc)
+                    else:
+                        status = "partial"
+                        deactivated_count = 0
+                        error_code = guard_exc.reason_code
+                        error_detail = sanitize_error_detail(guard_exc)
                 except DeactivationPartialError as partial_exc:
                     status = "failed"
                     deactivated_count = partial_exc.deactivated_so_far

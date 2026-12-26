@@ -693,6 +693,18 @@ function mapErrorResponse(
 }
 
 /**
+ * `/settings` sayfasında oturum açmamış ziyaretçilerde gereksiz `401` konsol hatası
+ * üretmemek için `/api/push/subscriptions` sorgusunun yalnızca oturum yüklendikten
+ * ve kullanıcı doğrulandıktan sonra çalışmasını sağlar.
+ */
+export function shouldFetchPushSubscription(account: {
+  isLoading: boolean;
+  authenticated: boolean;
+}): boolean {
+  return !account.isLoading && account.authenticated;
+}
+
+/**
  * Mevcut cihaza ait push aboneliğini `ir_push_owner` HttpOnly çerezi üzerinden
  * `cache: "no-store"` ile sessizce sorgular.
  * `401` veya `404` durumunda hata değil `subscription: null` döner.
@@ -947,6 +959,30 @@ export async function sendTestPushNotification(
 }
 
 /**
+ * Uygulama açılışında `/sw.js` Service Worker kaydını bildirim izni istemeden
+ * sessizce başlatır (PWA uyumu; `Notification.requestPermission()` asla çağrılmaz).
+ */
+export async function registerAppServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (
+    typeof window === "undefined" ||
+    typeof navigator === "undefined" ||
+    !window.isSecureContext ||
+    !("serviceWorker" in navigator)
+  ) {
+    return null;
+  }
+
+  try {
+    return await navigator.serviceWorker.register("/sw.js", {
+      scope: "/",
+      updateViaCache: "none",
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
  * `/sw.js` Service Worker kaydını yapar ve tarayıcıdan Web Push aboneliğini alır.
  * Yalnızca kullanıcı "Bildirimleri Etkinleştir" düğmesine tıkladığında çağrılmalıdır.
  */
@@ -962,6 +998,7 @@ export async function registerServiceWorkerAndSubscribe(
 
   const registration = await navigator.serviceWorker.register("/sw.js", {
     scope: "/",
+    updateViaCache: "none",
   });
   await navigator.serviceWorker.ready;
 

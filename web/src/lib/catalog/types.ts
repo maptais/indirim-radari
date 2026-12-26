@@ -23,6 +23,9 @@ export const DEFAULT_PAGE_SIZE = 24;
 export const MAX_PAGE_SIZE = 48;
 export const MAX_SEARCH_LENGTH = 80;
 export const MAX_SIZE_LENGTH = 32;
+export const MAX_CATALOG_PRICE = 1_000_000;
+export const MAX_CATALOG_MIN_DISCOUNT = 95;
+export const CATALOG_MIN_DISCOUNT_PRESETS = [20, 30, 50, 70] as const;
 
 export const CATALOG_SORT_OPTIONS = [
   "discount_desc",
@@ -104,9 +107,14 @@ export const CATALOG_SUBCATEGORY_LABELS: Readonly<
 export interface FeedFilters {
   gender: CatalogGenderFilter;
   brand: BrandSlug | "";
+  brands?: BrandSlug[];
   categoryType?: CatalogCategoryFilter;
   subCategory?: CatalogSubcategoryFilter;
   size: string;
+  sizes?: string[];
+  minPrice?: number;
+  maxPrice?: number;
+  minDiscount?: number;
   q: string;
   onlyDiscounted: boolean;
   onlyCritical: boolean;

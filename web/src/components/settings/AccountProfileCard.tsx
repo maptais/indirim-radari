@@ -10,7 +10,11 @@ import {
   type ProfileGender,
   type UserProfile,
 } from "@/lib/account/types";
-import { BRAND_BY_SLUG, BRAND_GROUPS, type BrandSlug } from "@/lib/brands";
+import {
+  BRAND_BY_SLUG,
+  ENABLED_BRAND_GROUPS,
+  type BrandSlug,
+} from "@/lib/brands";
 import { CategorizedSizeSelector } from "./CategorizedSizeSelector";
 
 interface AccountProfileCardProps {
@@ -49,9 +53,9 @@ export function AccountProfileCard({
               Kişisel Hesap ve Profil Tercihleri
             </h2>
             <p className="max-w-xl text-[13px] leading-relaxed text-[var(--text-muted)]">
-              Giriş yaparak cinsiyet, giyim/ayakkabı bedenleri ve favori marka
-              tercihlerinizi kaydedin; beğendiğiniz ürünleri cihazlar arasında
-              senkronize edin.
+              Giriş yaparak beden ve marka tercihlerinizi kaydedin, beğendiğiniz
+              ürünleri cihazlar arasında senkronize edin ve kaydedilen
+              ürünlerinize özel anlık fiyat düşüşü bildirimlerini açın.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -349,9 +353,9 @@ function AuthenticatedProfileEditor({
 
           {brandsExpanded ? (
             <div className="mt-4 space-y-4">
-              {BRAND_GROUPS.map((group) => (
+              {ENABLED_BRAND_GROUPS.map((group) => (
                 <div key={group.id} className="space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                  <p className="text-[12px] font-semibold tracking-[0.02em] text-[var(--text-muted)]">
                     {group.label}
                   </p>
                   <div className="flex flex-wrap gap-1.5">

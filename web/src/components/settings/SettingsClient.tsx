@@ -12,6 +12,7 @@ import {
   fetchCurrentSubscription,
   registerServiceWorkerAndSubscribe,
   sendTestPushNotification,
+  shouldFetchPushSubscription,
   subscriptionToFormState,
   unsubscribeBrowserPush,
   updatePushSubscriptionPreferences,
@@ -19,8 +20,10 @@ import {
   type PushEnvironmentInfo,
   type PushPreferencesFormState,
 } from "@/lib/push/client";
+import { formatStatusTimestamp } from "@/lib/status/format";
 import { AccountProfileCard } from "./AccountProfileCard";
 import { IosPwaGuideCard } from "./IosPwaGuideCard";
+import { ThemePreferenceCard } from "./ThemePreferenceCard";
 
 type FeedbackKind = "success" | "info" | "warning" | "error";
 
@@ -31,16 +34,7 @@ interface FeedbackBanner {
 }
 
 function formatTimestamp(iso: string | null): string {
-  if (!iso) return "Henüz gönderilmedi";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("tr-TR", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Istanbul",
-  }).format(date);
+  return formatStatusTimestamp(iso, "Henüz gönderilmedi");
 }
 
 function getFeedbackClasses(kind: FeedbackKind): string {
@@ -57,7 +51,7 @@ function getFeedbackClasses(kind: FeedbackKind): string {
 
 export function SettingsClient() {
   const vapidPublicKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "").trim();
-  const { session } = useAccount();
+  const { session, isLoading: isAccountLoading } = useAccount();
 
   const [env, setEnv] = useState<PushEnvironmentInfo | null>(null);
   const [subscription, setSubscription] =
@@ -91,7 +85,40 @@ export function SettingsClient() {
       setEnv(detectPushEnvironment());
     });
 
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Yalnızca oturumu doğrulanmış kullanıcılar için /api/push/subscriptions sorgulanır
+  // (çıkış yapılmış ziyaretçilerde gereksiz 401 konsol hatasını önler).
+  useEffect(() => {
+    if (isAccountLoading) {
+      return;
+    }
+
+    let cancelled = false;
+
+    if (
+      !shouldFetchPushSubscription({
+        isLoading: isAccountLoading,
+        authenticated: session.authenticated,
+      })
+    ) {
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setSubscription(null);
+        setSavedForm(DEFAULT_PUSH_PREFERENCES);
+        setForm(DEFAULT_PUSH_PREFERENCES);
+        setIsCheckingSubscription(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     async function loadExisting() {
+      setIsCheckingSubscription(true);
       const result = await fetchCurrentSubscription();
       if (cancelled) return;
 
@@ -102,6 +129,9 @@ export function SettingsClient() {
           const syncedForm = subscriptionToFormState(activeSub);
           setSavedForm(syncedForm);
           setForm(syncedForm);
+        } else {
+          setSavedForm(DEFAULT_PUSH_PREFERENCES);
+          setForm(DEFAULT_PUSH_PREFERENCES);
         }
       } else {
         setFeedback({
@@ -119,7 +149,7 @@ export function SettingsClient() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isAccountLoading, session.authenticated]);
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
@@ -436,15 +466,13 @@ export function SettingsClient() {
   }, [env, isCheckingSubscription, subscription]);
 
   const bothSavedAlertsDisabled = !notifySavedPriceDrop && !notifySavedReminder;
+  const isGuest = !isAccountLoading && !session.authenticated;
 
   return (
     <section aria-labelledby="settings-heading" className="space-y-8 pb-6">
       {/* Üst Başlık */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div className="space-y-1">
-          <span className="font-mono text-[12px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
-            /settings · Kaydedilen Ürün Bildirimleri
-          </span>
           <h1
             id="settings-heading"
             className="font-editorial text-[26px] font-semibold leading-8 tracking-[-0.02em] text-[var(--text-primary)] md:text-[36px] md:leading-[42px]"
@@ -474,6 +502,9 @@ export function SettingsClient() {
 
       {/* Kişisel Hesap ve Profil Tercihleri */}
       <AccountProfileCard />
+
+      {/* Görünüm ve Tema Seçici */}
+      <ThemePreferenceCard />
 
       {/* Canlı Durum Geri Bildirimi */}
       {feedback ? (
@@ -566,163 +597,185 @@ export function SettingsClient() {
         className="space-y-6 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-5 sm:p-6"
       >
         <div className="border-b border-[var(--border-subtle)] pb-4">
-          <h2
-            id="push-controls-heading"
-            className="font-editorial text-[16px] font-semibold uppercase tracking-[0.04em] text-[var(--text-primary)]"
-          >
-            Bildirim Ayarları
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id="push-controls-heading"
+              className="font-editorial text-[16px] font-semibold uppercase tracking-[0.04em] text-[var(--text-primary)]"
+            >
+              Bildirim Ayarları
+            </h2>
+            {isGuest ? (
+              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                Hesap gerektirir
+              </span>
+            ) : null}
+          </div>
           <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
-            Kaydettiğiniz ürünlerin fiyat düşüşlerini ve indirim durumunu bu
-            cihazda otomatik takip edin.
+            {isGuest
+              ? "Kaydettiğiniz ürünler için anlık bildirim kontrollerini kullanmak üzere yukarıdaki hesap bölümünden giriş yapın."
+              : "Kaydettiğiniz ürünlerin fiyat düşüşlerini ve indirim durumunu bu cihazda otomatik takip edin."}
           </p>
         </div>
 
-        {!session.authenticated ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-[13px]">
-            <span className="text-[var(--text-secondary)]">
-              Kaydettiğiniz ürünlere özel bildirim almak için hesabınıza giriş
-              yapın.
-            </span>
-            <Link
-              href="/login?next=/settings"
-              className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] underline underline-offset-4"
+        <div
+          aria-disabled={isGuest || undefined}
+          className={isGuest ? "space-y-4 opacity-55" : "space-y-4"}
+        >
+          {/* Kontrol 1: Bildirimleri Etkinleştir / Kapat + Test Bildirimi */}
+          <div className="flex flex-col gap-4 border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-1">
+              <p className="text-[14px] font-semibold text-[var(--text-primary)]">
+                1. Bildirimleri Etkinleştir / Kapat
+              </p>
+              <p className="text-[12px] leading-relaxed text-[var(--text-muted)]">
+                {subscription
+                  ? `Bu cihaz bildirimlere kayıtlı · Son test: ${formatTimestamp(
+                      subscription.last_test_push_at
+                    )}`
+                  : isGuest
+                    ? "Giriş yaptıktan sonra tek dokunuşla cihaz bildirimlerini açabilirsiniz."
+                    : "Tarayıcı veya PWA bildirim iznini tek dokunuşla açın."}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {!subscription ? (
+                <button
+                  type="button"
+                  onClick={() => void handleEnableNotifications()}
+                  disabled={
+                    isGuest ||
+                    isAccountLoading ||
+                    isCheckingSubscription ||
+                    isSubmitting ||
+                    !vapidPublicKey ||
+                    env?.supportState !== "ready" ||
+                    env?.permission === "denied"
+                  }
+                  className="inline-flex h-10 items-center justify-center rounded-[2px] bg-[var(--accent)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {isSubmitting ? "Açılıyor…" : "Bildirimleri Etkinleştir"}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleSendTestPush()}
+                    disabled={
+                      isGuest ||
+                      isSendingTest ||
+                      isDeleting ||
+                      cooldownSeconds > 0
+                    }
+                    className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {isSendingTest
+                      ? "Gönderiliyor…"
+                      : cooldownSeconds > 0
+                        ? `Bekleme (${cooldownSeconds} sn)`
+                        : "Test Bildirimi Gönder"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteSubscription()}
+                    disabled={isGuest || isDeleting || isSubmitting}
+                    className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[var(--status-failed-border)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--status-failed-text)] transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {isDeleting ? "Kapatılıyor…" : "Bildirimleri Kapat"}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Kontrol 2 & Kontrol 3 */}
+          <div className="space-y-3">
+            <label
+              className={[
+                "flex items-start gap-3 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4 transition-colors",
+                isGuest
+                  ? "cursor-not-allowed"
+                  : "cursor-pointer hover:border-[var(--border-strong)]",
+              ].join(" ")}
             >
-              Giriş Yap
-            </Link>
-          </div>
-        ) : null}
+              <input
+                type="checkbox"
+                checked={notifySavedPriceDrop}
+                disabled={isGuest || isAccountLoading || isSubmitting || isDeleting}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  const nextForm: PushPreferencesFormState = {
+                    ...form,
+                    notifyPriceDrop: checked,
+                    notifySavedPriceDrop: checked,
+                  };
+                  setForm(nextForm);
+                  if (subscription) {
+                    void persistTogglePatch(nextForm);
+                  }
+                }}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)] disabled:cursor-not-allowed"
+              />
+              <span className="min-w-0">
+                <span className="block text-[14px] font-medium text-[var(--text-primary)]">
+                  2. Kaydettiğim ürün tekrar indirime girince bildir
+                </span>
+                <span className="mt-0.5 block text-[12px] leading-relaxed text-[var(--text-muted)]">
+                  Kaydettiğiniz bir ürünün fiyatı kaydedildiği tutarın veya
+                  önceki taramadaki fiyatın altına düştüğünde anında bildirim
+                  gönderilir.
+                </span>
+              </span>
+            </label>
 
-        {/* Kontrol 1: Push Bildirimlerini Aç/Kapat + Test Bildirimi */}
-        <div className="flex flex-col gap-4 border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 space-y-1">
-            <p className="text-[14px] font-semibold text-[var(--text-primary)]">
-              1. Push Bildirimlerini Aç / Kapat
-            </p>
-            <p className="text-[12px] leading-relaxed text-[var(--text-muted)]">
-              {subscription
-                ? `Bu cihaz bildirimlere kayıtlı · Son test: ${formatTimestamp(
-                    subscription.last_test_push_at
-                  )}`
-                : "Tarayıcı veya PWA bildirim iznini tek dokunuşla açın."}
-            </p>
-          </div>
+            <label
+              className={[
+                "flex items-start gap-3 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4 transition-colors",
+                isGuest
+                  ? "cursor-not-allowed"
+                  : "cursor-pointer hover:border-[var(--border-strong)]",
+              ].join(" ")}
+            >
+              <input
+                type="checkbox"
+                checked={notifySavedReminder}
+                disabled={isGuest || isAccountLoading || isSubmitting || isDeleting}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  const nextForm: PushPreferencesFormState = {
+                    ...form,
+                    notifySavedReminder: checked,
+                  };
+                  setForm(nextForm);
+                  if (subscription) {
+                    void persistTogglePatch(nextForm);
+                  }
+                }}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)] disabled:cursor-not-allowed"
+              />
+              <span className="min-w-0">
+                <span className="block text-[14px] font-medium text-[var(--text-primary)]">
+                  3. 3 günde bir &ldquo;Beğendiğiniz ürün hâlâ indirimde&rdquo;
+                  hatırlatması
+                </span>
+                <span className="mt-0.5 block text-[12px] leading-relaxed text-[var(--text-muted)]">
+                  Kaydettiğiniz ürün hâlâ aktif ve indirimdeyse her 72 saatte
+                  bir kez nazik hatırlatma gönderilir; daha sık tekrarlanmaz.
+                </span>
+              </span>
+            </label>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {!subscription ? (
-              <button
-                type="button"
-                onClick={() => void handleEnableNotifications()}
-                disabled={
-                  isCheckingSubscription ||
-                  isSubmitting ||
-                  !vapidPublicKey ||
-                  env?.supportState !== "ready" ||
-                  env?.permission === "denied"
-                }
-                className="inline-flex h-10 items-center justify-center rounded-[2px] bg-[var(--accent)] px-5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-on-solid)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+            {bothSavedAlertsDisabled ? (
+              <p
+                role="alert"
+                className="border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[12px] text-[var(--text-primary)]"
               >
-                {isSubmitting ? "Açılıyor…" : "Push Bildirimlerini Aç"}
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void handleSendTestPush()}
-                  disabled={isSendingTest || isDeleting || cooldownSeconds > 0}
-                  className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  {isSendingTest
-                    ? "Gönderiliyor…"
-                    : cooldownSeconds > 0
-                      ? `Bekleme (${cooldownSeconds} sn)`
-                      : "Test Bildirimi Gönder"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleDeleteSubscription()}
-                  disabled={isDeleting || isSubmitting}
-                  className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[var(--status-failed-border)] px-4 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--status-failed-text)] transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  {isDeleting ? "Kapatılıyor…" : "Bildirimleri Kapat"}
-                </button>
-              </>
-            )}
+                Her iki seçenek kapalıyken kaydedilen ürünleriniz için otomatik
+                bildirim gönderilmez.
+              </p>
+            ) : null}
           </div>
-        </div>
-
-        {/* Kontrol 2 & Kontrol 3 */}
-        <div className="space-y-3">
-          <label className="flex cursor-pointer items-start gap-3 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4 transition-colors hover:border-[var(--border-strong)]">
-            <input
-              type="checkbox"
-              checked={notifySavedPriceDrop}
-              disabled={isSubmitting || isDeleting}
-              onChange={(event) => {
-                const checked = event.target.checked;
-                const nextForm: PushPreferencesFormState = {
-                  ...form,
-                  notifyPriceDrop: checked,
-                  notifySavedPriceDrop: checked,
-                };
-                setForm(nextForm);
-                if (subscription) {
-                  void persistTogglePatch(nextForm);
-                }
-              }}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
-            />
-            <span className="min-w-0">
-              <span className="block text-[14px] font-medium text-[var(--text-primary)]">
-                2. Kaydettiğim ürün tekrar indirime girince bildir
-              </span>
-              <span className="mt-0.5 block text-[12px] leading-relaxed text-[var(--text-muted)]">
-                Kaydettiğiniz bir ürünün fiyatı kaydedildiği tutarın veya önceki
-                taramadaki fiyatın altına düştüğünde anında bildirim gönderilir.
-              </span>
-            </span>
-          </label>
-
-          <label className="flex cursor-pointer items-start gap-3 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4 transition-colors hover:border-[var(--border-strong)]">
-            <input
-              type="checkbox"
-              checked={notifySavedReminder}
-              disabled={isSubmitting || isDeleting}
-              onChange={(event) => {
-                const checked = event.target.checked;
-                const nextForm: PushPreferencesFormState = {
-                  ...form,
-                  notifySavedReminder: checked,
-                };
-                setForm(nextForm);
-                if (subscription) {
-                  void persistTogglePatch(nextForm);
-                }
-              }}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
-            />
-            <span className="min-w-0">
-              <span className="block text-[14px] font-medium text-[var(--text-primary)]">
-                3. 3 günde bir &ldquo;Beğendiğiniz ürün hâlâ indirimde&rdquo;
-                hatırlatması
-              </span>
-              <span className="mt-0.5 block text-[12px] leading-relaxed text-[var(--text-muted)]">
-                Kaydettiğiniz ürün hâlâ aktif ve indirimdeyse her 72 saatte bir
-                kez nazik hatırlatma gönderilir; daha sık tekrarlanmaz.
-              </span>
-            </span>
-          </label>
-
-          {bothSavedAlertsDisabled ? (
-            <p
-              role="alert"
-              className="border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[12px] text-[var(--text-primary)]"
-            >
-              Her iki seçenek kapalıyken kaydedilen ürünleriniz için otomatik
-              bildirim gönderilmez.
-            </p>
-          ) : null}
         </div>
 
         {/* Alt Gezinme & Manuel Kaydet (gerekirse) */}

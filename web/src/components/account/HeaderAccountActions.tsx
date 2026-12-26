@@ -70,6 +70,19 @@ export function HeaderAccountActions() {
       </Link>
 
       <Link
+        href="/settings"
+        aria-current={isSettingsActive ? "page" : undefined}
+        className={[
+          "hidden items-center gap-1.5 text-[13px] leading-[18px] transition-colors duration-[120ms] ease-out lg:inline-flex",
+          isSettingsActive
+            ? "text-[var(--text-primary)] underline underline-offset-4"
+            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+        ].join(" ")}
+      >
+        <span>Ayarlar</span>
+      </Link>
+
+      <Link
         href="/saved"
         aria-current={isSavedActive ? "page" : undefined}
         aria-label={

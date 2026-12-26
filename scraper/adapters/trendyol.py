@@ -112,9 +112,15 @@ TRENDYOL_BRAND_SPECS: dict[str, TrendyolBrandSpec] = {
 LIVE_TRENDYOL_EXTRA_PATHS: dict[str, tuple[tuple[str, str], ...]] = {
     "trendyolmilla": (
         ("women", "/sr?q=indirim&pi=1"),
-        ("women", "/kadin-gomlek-x-g1-c75?fl=indirimli-urunler&pi=1"),
-        ("women", "/kadin-elbise-x-g1-c56?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-sweatshirt-x-g1-c1179?fl=indirimli-urunler&pi=1"),
         ("women", "/kadin-tisort-x-g1-c73?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-gomlek-x-g1-c75?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-hirka-x-g1-c1070?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-elbise-x-g1-c56?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-pantolon-x-g1-c70?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-jean-x-g1-c120?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-ceket-x-g1-c1030?fl=indirimli-urunler&pi=1"),
+        ("women", "/kadin-mont-x-g1-c118?fl=indirimli-urunler&pi=1"),
         ("women", "/kadin-bluz-x-g1-c1019?fl=indirimli-urunler&pi=1"),
     ),
 }
@@ -650,6 +656,7 @@ class TrendyolBaseScraper(BaseScraper):
         visited_urls: set[str] = set()
         last_429_response: Any = None
         yielded_count = 0
+        ssr_pagination_duplicated = False
 
         while queue:
             gender, page_url, page_num = queue.popleft()
@@ -691,12 +698,17 @@ class TrendyolBaseScraper(BaseScraper):
 
             content_type = response.headers.get("content-type", "").lower()
             body_text = response.text or ""
-            if "json" in content_type or body_text.lstrip().startswith(("{", "[")):
+            is_html_ssr = not ("json" in content_type or body_text.lstrip().startswith(("{", "[")))
+            if not is_html_ssr:
                 payload = parse_json_response(response)
                 raw_items, next_url = self._extract_listing_items(payload)
             else:
                 raw_items = extract_trendyol_ssr_products(body_text)
-                next_url = _set_pi_param(page_url, page_num + 1) if len(raw_items) >= 24 else None
+                next_url = (
+                    _set_pi_param(page_url, page_num + 1)
+                    if (len(raw_items) >= 24 and not ssr_pagination_duplicated)
+                    else None
+                )
 
             raw_new_in_page = 0
             for raw_item in raw_items:
@@ -710,7 +722,12 @@ class TrendyolBaseScraper(BaseScraper):
                 yielded_count += 1
                 yield candidate
 
-            if next_url and raw_new_in_page > 0:
+            if is_live and is_html_ssr and page_num >= 2 and len(raw_items) >= 24 and raw_new_in_page == 0:
+                # TrendyolMilla SSR HTML `pi=2` sayfalarında `pi=1` ile birebir aynı ürünleri döndürür;
+                # boşuna tekrar istek atıp 429 hız sınırını tetiklememek için sonraki SSR pi>1'leri atla.
+                ssr_pagination_duplicated = True
+
+            if next_url and raw_new_in_page > 0 and not (is_html_ssr and ssr_pagination_duplicated):
                 resolved_next = self._safe_allowed_url(next_url, base_origin=self._api_origin)
                 if resolved_next and resolved_next not in visited_urls:
                     if page_num < self.max_pages_per_gender:

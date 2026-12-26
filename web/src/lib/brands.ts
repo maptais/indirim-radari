@@ -121,6 +121,10 @@ export const ENABLED_BRAND_CATALOG: readonly BrandMeta[] = BRAND_CATALOG.filter(
   (brand) => brand.enabled
 );
 
+export const ENABLED_BRAND_SET: ReadonlySet<string> = new Set(
+  ENABLED_BRAND_CATALOG.map((brand) => brand.slug)
+);
+
 export const VALID_BRAND_SET: ReadonlySet<string> = new Set(VALID_BRAND_SLUGS);
 
 export const BRAND_BY_SLUG: Readonly<Record<BrandSlug, BrandMeta>> =
@@ -131,6 +135,13 @@ export const BRAND_BY_SLUG: Readonly<Record<BrandSlug, BrandMeta>> =
     },
     {} as Record<BrandSlug, BrandMeta>
   );
+
+export const ENABLED_BRAND_GROUPS: readonly BrandGroupMeta[] = BRAND_GROUPS
+  .map((group) => ({
+    ...group,
+    brands: group.brands.filter((slug) => BRAND_BY_SLUG[slug].enabled),
+  }))
+  .filter((group) => group.brands.length > 0);
 
 export function getBrandDisplayName(slug: string): string {
   if (VALID_BRAND_SET.has(slug)) {

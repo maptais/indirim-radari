@@ -1,6 +1,12 @@
 import Link from "next/link";
 import type { BrandCategoryType } from "@/lib/brands";
 import {
+  formatStatusDurationMs as formatDurationMs,
+  formatStatusNumber as formatNumber,
+  formatStatusTimeOnly as formatTimeOnly,
+  formatStatusTimestamp as formatTimestamp,
+} from "@/lib/status/format";
+import {
   isHealthyOnlineBrandStatus,
   resolveBrandStatusNote,
 } from "@/lib/status/repository";
@@ -10,56 +16,6 @@ import type {
   SystemStatusResult,
 } from "@/lib/status/types";
 import { StatusRefreshButton } from "./StatusRefreshButton";
-
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat("tr-TR").format(value);
-}
-
-function formatTimestamp(iso: string | null): string {
-  if (!iso) {
-    return "Henüz tarama yok";
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return "Henüz tarama yok";
-  }
-  return new Intl.DateTimeFormat("tr-TR", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Istanbul",
-  }).format(date);
-}
-
-function formatTimeOnly(iso: string | null): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("tr-TR", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Istanbul",
-  }).format(date);
-}
-
-function formatDurationMs(durationMs: number | null): string {
-  if (durationMs === null || durationMs < 0) {
-    return "—";
-  }
-  if (durationMs < 1000) {
-    return `${durationMs} ms`;
-  }
-  const totalSeconds = durationMs / 1000;
-  if (totalSeconds < 60) {
-    return `${new Intl.NumberFormat("tr-TR", {
-      maximumFractionDigits: 1,
-    }).format(totalSeconds)} sn`;
-  }
-  const minutes = Math.floor(totalSeconds / 60);
-  const remainingSeconds = Math.round(totalSeconds % 60);
-  return `${minutes} dk ${remainingSeconds} sn`;
-}
 
 function getCategoryLabel(categoryType: BrandCategoryType): string {
   if (categoryType === "shoes") return "Ayakkabı";
@@ -145,7 +101,10 @@ function BrandStatusRow({ brand }: { brand: BrandScrapeStatus }) {
     >
       {/* Marka & Kategori */}
       <div className="col-span-2 flex min-w-0 flex-col gap-0.5 md:col-span-4">
-        <span className="font-editorial truncate text-[15px] font-semibold uppercase leading-[22px] tracking-[0.04em] text-[var(--text-primary)] sm:text-[16px]">
+        <span
+          lang="en"
+          className="font-editorial truncate text-[15px] font-semibold leading-[22px] tracking-[0.01em] text-[var(--text-primary)] sm:text-[16px]"
+        >
           {brand.name}
         </span>
         <span className="truncate text-[13px] leading-[18px] text-[var(--text-muted)]">
@@ -236,9 +195,9 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
         className="flex flex-wrap items-end justify-between gap-6 border-b border-[var(--border-subtle)] pb-6"
       >
         <div className="flex flex-col gap-1">
-          <span className="font-mono text-[12px] font-medium uppercase leading-4 tracking-[0.02em] text-[var(--text-muted)]">
-            /status · {summary.totalGroups} GRUP · {summary.enabledBrands} AKTİF MARKA
-            {summary.disabledCount > 0 ? ` · ${summary.disabledCount} PASİF` : ""}
+          <span className="font-mono text-[12px] font-medium leading-4 tracking-[0.02em] text-[var(--text-muted)]">
+            {summary.totalGroups} Grup · {summary.enabledBrands} Aktif Marka
+            {summary.disabledCount > 0 ? ` · ${summary.disabledCount} Pasif` : ""}
           </span>
           <h1
             id="status-heading"
@@ -247,11 +206,7 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
             Sistem Durumu
           </h1>
           <p className="text-[13px] leading-[18px] text-[var(--text-muted)]">
-            Mağaza tarama servisleri, aktif ürün indeksi ve çalışma süreleri (
-            <code className="font-mono text-[12px] text-[var(--text-secondary)]">
-              public_scrape_status
-            </code>
-            ).
+            Mağaza tarama servisleri, aktif ürün indeksi ve son çalışma süreleri.
           </p>
         </div>
 
@@ -313,13 +268,13 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
 
           <div className="flex flex-col gap-2 border-b border-r border-[var(--border-subtle)] p-4 sm:p-6">
             <span className="text-[11px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[var(--text-muted)] sm:text-[12px]">
-              İndirimli Ürün
+              İndekslenen Ürün
             </span>
             <span className="font-editorial text-[26px] font-semibold leading-[32px] tracking-[-0.02em] text-[var(--text-primary)] tabular-nums md:text-[36px] md:leading-[42px]">
               {formatNumber(catalog.totalActive)}
             </span>
             <span className="text-[12px] leading-[18px] text-[var(--text-muted)] sm:text-[13px]">
-              Yetişkin indirim kataloğu
+              Aktif yetişkin kataloğu
             </span>
           </div>
 
@@ -334,7 +289,10 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
             </span>
             <span className="text-[12px] leading-[18px] text-[var(--text-muted)] sm:text-[13px]">
               {averageDiscountPercent > 0
-                ? `${formatNumber(discountedProductCount)} aktif indirimli ürün`
+                ? discountedProductCount > 0 &&
+                  discountedProductCount < catalog.totalActive
+                  ? `${formatNumber(discountedProductCount)} / ${formatNumber(catalog.totalActive)} üründe aktif indirim`
+                  : `${formatNumber(catalog.totalActive)} aktif üründe ortalama`
                 : "Canlı mağaza indirimi"}
             </span>
           </div>
@@ -367,11 +325,11 @@ export function StatusView({ result }: { result: SystemStatusResult }) {
               <div className="flex items-center justify-between gap-4 border-b border-[var(--border-strong)] pb-2">
                 <h2
                   id={`group-heading-${group.id}`}
-                  className="text-[12px] font-semibold uppercase leading-4 tracking-[0.06em] text-[var(--text-primary)]"
+                  className="text-[13px] font-semibold leading-4 tracking-[0.02em] text-[var(--text-primary)]"
                 >
                   {group.label}
                 </h2>
-                <span className="text-[12px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[var(--text-muted)] tabular-nums">
+                <span className="text-[12px] font-medium leading-[14px] tracking-[0.03em] text-[var(--text-muted)] tabular-nums">
                   {groupActiveCount} / {group.summary.enabledBrands} Aktif
                   {group.summary.disabledCount > 0
                     ? ` · ${group.summary.disabledCount} Pasif`

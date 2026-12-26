@@ -21,6 +21,8 @@ import {
   DEFAULT_CATALOG_QUERY,
   DEFAULT_FEED_FILTERS,
   DEFAULT_PAGE_SIZE,
+  MAX_CATALOG_MIN_DISCOUNT,
+  MAX_CATALOG_PRICE,
   MAX_PAGE_SIZE,
   MAX_SEARCH_LENGTH,
   MAX_SIZE_LENGTH,
@@ -126,6 +128,32 @@ export function parsePositiveInt(
   return Math.min(Math.trunc(num), max);
 }
 
+export function parseOptionalPrice(raw: unknown): number | undefined {
+  if (raw === null || raw === undefined || raw === "") return undefined;
+  const num =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && /^\d+(?:[.,]\d{1,2})?$/.test(raw.trim())
+        ? Number(raw.trim().replace(",", "."))
+        : Number.NaN;
+
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  return Math.min(Math.round(num), MAX_CATALOG_PRICE);
+}
+
+export function parseOptionalMinDiscount(raw: unknown): number | undefined {
+  if (raw === null || raw === undefined || raw === "") return undefined;
+  const num =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && /^\d+$/.test(raw.trim())
+        ? Number.parseInt(raw.trim(), 10)
+        : Number.NaN;
+
+  if (!Number.isFinite(num) || num < 1) return undefined;
+  return Math.min(Math.trunc(num), MAX_CATALOG_MIN_DISCOUNT);
+}
+
 export function sanitizeFeedFilters(input: unknown): FeedFilters {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return { ...DEFAULT_FEED_FILTERS };
@@ -141,9 +169,23 @@ export function sanitizeFeedFilters(input: unknown): FeedFilters {
 
   const rawBrand =
     typeof record.brand === "string" ? record.brand.trim().toLowerCase() : "";
-  const brand: BrandSlug | "" = VALID_BRAND_SET.has(rawBrand)
+  let brand: BrandSlug | "" = VALID_BRAND_SET.has(rawBrand)
     ? (rawBrand as BrandSlug)
     : "";
+
+  const parsedBrands = sanitizeBrandListParam(record.brands);
+  let brands: BrandSlug[] | undefined;
+  if (parsedBrands && parsedBrands.length > 0) {
+    if (brand && !parsedBrands.includes(brand)) {
+      brands = [brand, ...parsedBrands].slice(0, 20);
+      brand = "";
+    } else if (parsedBrands.length === 1) {
+      brand = parsedBrands[0];
+    } else {
+      brand = "";
+      brands = parsedBrands;
+    }
+  }
 
   // Eski `clothing` / `giyim` veya geçersiz değerler güvenle `all` (Tümü) varsayılanına düşer.
   const rawCategory =
@@ -166,7 +208,28 @@ export function sanitizeFeedFilters(input: unknown): FeedFilters {
       ? (rawSubCategory as CatalogSubcategoryFilter)
       : "all";
 
-  const size = normalizeSizeInput(record.size);
+  let size = normalizeSizeInput(record.size);
+  const parsedSizes = sanitizeSizeListParam(record.sizes);
+  let sizes: string[] | undefined;
+  if (parsedSizes && parsedSizes.length > 0) {
+    if (size && !parsedSizes.includes(size)) {
+      sizes = [size, ...parsedSizes].slice(0, 30);
+      size = "";
+    } else if (parsedSizes.length === 1) {
+      size = parsedSizes[0];
+    } else {
+      size = "";
+      sizes = parsedSizes;
+    }
+  }
+
+  let minPrice = parseOptionalPrice(record.minPrice);
+  let maxPrice = parseOptionalPrice(record.maxPrice);
+  if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+    [minPrice, maxPrice] = [maxPrice, minPrice];
+  }
+  const minDiscount = parseOptionalMinDiscount(record.minDiscount);
+
   const q = normalizeSearchQuery(record.q);
   const onlyDiscounted = parseBooleanParam(record.onlyDiscounted);
   const onlyCritical = parseBooleanParam(record.onlyCritical);
@@ -186,6 +249,22 @@ export function sanitizeFeedFilters(input: unknown): FeedFilters {
     onlyCritical,
     sort,
   };
+
+  if (brands && brands.length > 0) {
+    base.brands = brands;
+  }
+  if (sizes && sizes.length > 0) {
+    base.sizes = sizes;
+  }
+  if (minPrice !== undefined) {
+    base.minPrice = minPrice;
+  }
+  if (maxPrice !== undefined) {
+    base.maxPrice = maxPrice;
+  }
+  if (minDiscount !== undefined) {
+    base.minDiscount = minDiscount;
+  }
 
   if (categoryType !== "all") {
     base.categoryType = categoryType;
@@ -283,6 +362,9 @@ export function normalizeCatalogQuery(
           outerwearSizes: input.get("outerwearSizes") ?? undefined,
           pantsSizes: input.get("pantsSizes") ?? undefined,
           shoeSizes: input.get("shoeSizes") ?? undefined,
+          minPrice: input.get("minPrice") ?? undefined,
+          maxPrice: input.get("maxPrice") ?? undefined,
+          minDiscount: input.get("minDiscount") ?? undefined,
           q: input.get("q") ?? undefined,
           onlyDiscounted: input.get("onlyDiscounted") ?? undefined,
           onlyCritical: input.get("onlyCritical") ?? undefined,
@@ -294,7 +376,7 @@ export function normalizeCatalogQuery(
 
   const filters = sanitizeFeedFilters(rawObj);
   const genders = sanitizeGenderList(rawObj.genders);
-  const sizes = sanitizeSizeListParam(rawObj.sizes);
+  const sizes = filters.sizes ?? sanitizeSizeListParam(rawObj.sizes);
   const clothingSizes = sanitizeSizeListParam(rawObj.clothingSizes, "tops");
   const outerwearSizes = sanitizeSizeListParam(
     rawObj.outerwearSizes,
@@ -302,7 +384,7 @@ export function normalizeCatalogQuery(
   );
   const pantsSizes = sanitizeSizeListParam(rawObj.pantsSizes, "pants");
   const shoeSizes = sanitizeSizeListParam(rawObj.shoeSizes, "shoes");
-  const brands = sanitizeBrandListParam(rawObj.brands);
+  const brands = filters.brands ?? sanitizeBrandListParam(rawObj.brands);
   const page = parsePositiveInt(rawObj.page, 1, 10_000);
   const pageSize = parsePositiveInt(
     rawObj.pageSize,
@@ -316,12 +398,16 @@ export function normalizeCatalogQuery(
     pageSize,
   };
   if (genders) normalized.genders = genders;
-  if (sizes) normalized.sizes = sizes;
+  if (sizes && sizes.length > 0 && filters.size === "") {
+    normalized.sizes = sizes;
+  }
   if (clothingSizes) normalized.clothingSizes = clothingSizes;
   if (outerwearSizes) normalized.outerwearSizes = outerwearSizes;
   if (pantsSizes) normalized.pantsSizes = pantsSizes;
   if (shoeSizes) normalized.shoeSizes = shoeSizes;
-  if (brands) normalized.brands = brands;
+  if (brands && brands.length > 0 && filters.brand === "") {
+    normalized.brands = brands;
+  }
 
   return normalized;
 }
@@ -330,9 +416,14 @@ export function hasActiveFilters(filters: FeedFilters): boolean {
   return (
     filters.gender !== DEFAULT_FEED_FILTERS.gender ||
     filters.brand !== DEFAULT_FEED_FILTERS.brand ||
+    (filters.brands?.length ?? 0) > 0 ||
     (filters.categoryType ?? "all") !== "all" ||
     (filters.subCategory ?? "all") !== "all" ||
     filters.size !== DEFAULT_FEED_FILTERS.size ||
+    (filters.sizes?.length ?? 0) > 0 ||
+    filters.minPrice !== undefined ||
+    filters.maxPrice !== undefined ||
+    filters.minDiscount !== undefined ||
     filters.q !== DEFAULT_FEED_FILTERS.q ||
     filters.onlyDiscounted !== DEFAULT_FEED_FILTERS.onlyDiscounted ||
     filters.onlyCritical !== DEFAULT_FEED_FILTERS.onlyCritical ||
@@ -343,10 +434,14 @@ export function hasActiveFilters(filters: FeedFilters): boolean {
 export function countActiveFilters(filters: FeedFilters): number {
   let count = 0;
   if (filters.gender !== "all") count += 1;
-  if (filters.brand !== "") count += 1;
+  if (filters.brand !== "" || (filters.brands?.length ?? 0) > 0) count += 1;
   if ((filters.categoryType ?? "all") !== "all") count += 1;
   if ((filters.subCategory ?? "all") !== "all") count += 1;
-  if (filters.size !== "") count += 1;
+  if (filters.size !== "" || (filters.sizes?.length ?? 0) > 0) count += 1;
+  if (filters.minPrice !== undefined || filters.maxPrice !== undefined) {
+    count += 1;
+  }
+  if (filters.minDiscount !== undefined) count += 1;
   if (filters.q !== "") count += 1;
   if (filters.onlyDiscounted) count += 1;
   if (filters.onlyCritical) count += 1;
